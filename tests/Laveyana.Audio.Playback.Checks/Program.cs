@@ -53,6 +53,7 @@ internal static partial class Program
         {
             CheckNativeOutputCounter();
             CheckRenderMetrics();
+            CheckRenderTimeline();
             CheckSystemAudioFileNames();
             CheckQueuePreservesOrderOnDirectSelection();
             CheckQueueChangesDuringPreparation();

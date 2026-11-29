@@ -45,6 +45,7 @@ public sealed partial class PlayerView : Grid
     public void StartFrameMeasurement() => Spectrum.StartMeasurement();
     public void StopFrameMeasurement() => Spectrum.StopMeasurement();
     public (long Ticks, long Updates, long Invalidations) FrameMeasurement => Spectrum.Measurement;
+    public (long Calls, long Ticks, long MaxTicks) SpectrumDrawMeasurement => Spectrum.DrawMeasurement;
 
     public PlayerView()
     {

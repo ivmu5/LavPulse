@@ -7,19 +7,28 @@ internal readonly record struct RenderTiming(
 
 // Render writes fixed counters. A control thread can sample concurrently;
 // the distribution is based on the buckets visible during that snapshot.
-internal sealed class PlaybackRenderMetrics
+internal sealed class PlaybackRenderMetrics(PlaybackRenderTimeline? timeline = null)
 {
     private const int BinsPerSecond = 4000;
     private readonly long[] _bins = new long[257];
     private long _maximum, _late;
 
-    public void Record(long elapsedTicks, int frames)
+    public void Record(long elapsedTicks, int frames, long completedAt = 0)
     {
-        int bin = (int)Math.Min(_bins.Length - 1, elapsedTicks * BinsPerSecond / Stopwatch.Frequency);
+        if (elapsedTicks < 0 || frames <= 0) return;
+        int bin = elapsedTicks >= Stopwatch.Frequency
+            ? _bins.Length - 1 : (int)Math.Min(_bins.Length - 1, elapsedTicks * BinsPerSecond / Stopwatch.Frequency);
         if (elapsedTicks > _maximum) Volatile.Write(ref _maximum, elapsedTicks);
         Interlocked.Increment(ref _bins[bin]);
         if (elapsedTicks > Stopwatch.Frequency * frames / PlaybackFormat.SampleRate)
             Interlocked.Increment(ref _late);
+        timeline?.Record(completedAt, elapsedTicks, frames);
+    }
+
+    internal void Clear()
+    {
+        Array.Clear(_bins);
+        _maximum = _late = 0;
     }
 
     public RenderTiming Snapshot()

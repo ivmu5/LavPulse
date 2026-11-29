@@ -1,4 +1,5 @@
 using Laveyana.Audio.Playback;
+using System.Diagnostics;
 
 namespace Laveyana.LavPulse.Controls;
 
@@ -15,22 +16,26 @@ public sealed partial class MasterSpectrumView : ContentView
     private Action<double>? _drawUi;
     private VisualElement? _uiFrameTarget;
     private bool _frameLoopRunning;
-    private bool _measureFrames;
-    private long _ticks, _updates, _invalidations;
+    private volatile bool _measureFrames;
+    private long _ticks, _updates, _invalidations, _drawCount, _drawTicks, _maxDrawTicks;
     internal void StartMeasurement()
     {
         _ticks = _updates = _invalidations = 0;
+        _drawCount = _drawTicks = _maxDrawTicks = 0;
         _measureFrames = true;
     }
     internal void StopMeasurement() => _measureFrames = false;
-    internal (long Ticks, long Updates, long Invalidations) Measurement => (_ticks, _updates, _invalidations);
+    internal (long Ticks, long Updates, long Invalidations) Measurement =>
+        (Volatile.Read(ref _ticks), Volatile.Read(ref _updates), Volatile.Read(ref _invalidations));
+    internal (long Calls, long Ticks, long MaxTicks) DrawMeasurement =>
+        (Volatile.Read(ref _drawCount), Volatile.Read(ref _drawTicks), Volatile.Read(ref _maxDrawTicks));
     private bool IsSpectrumActive => _getSource is not null && IsVisible;
 
     public MasterSpectrumView()
     {
         InputTransparent = true;
         QueueDrawable = new QueueSpectrum(_drawable);
-        _graphics = new PlaybackGraphicsView { Drawable = _drawable, InputTransparent = true };
+        _graphics = new PlaybackGraphicsView { Drawable = new MeasuredSpectrum(this), InputTransparent = true };
         Content = _graphics;
         ObserveNativeGraphicsView();
     }
@@ -134,12 +139,12 @@ public sealed partial class MasterSpectrumView : ContentView
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DisplayTick");
 #endif
-        if (_measureFrames) _ticks++;
+        if (_measureFrames) Interlocked.Increment(ref _ticks);
         if (!_frameClock.TryAdvance(time, _framesPerSecond, out float elapsed)) return;
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var update = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.Update");
 #endif
-        if (_measureFrames) _updates++;
+        if (_measureFrames) Interlocked.Increment(ref _updates);
         _drawUi?.Invoke(time);
         if (!IsVisible) return;
         if (_getSource?.Invoke() is not { } mix)
@@ -173,7 +178,7 @@ public sealed partial class MasterSpectrumView : ContentView
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Spectrum.Invalidate");
 #endif
-        if (_measureFrames) _invalidations++;
+        if (_measureFrames) Interlocked.Increment(ref _invalidations);
         _graphics.Invalidate();
     }
 
@@ -185,6 +190,27 @@ public sealed partial class MasterSpectrumView : ContentView
             using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.QueueSpectrum.Draw");
 #endif
             source.DrawQueueBackground(canvas, dirtyRect);
+        }
+    }
+
+    private sealed class MeasuredSpectrum(MasterSpectrumView owner) : IDrawable
+    {
+        public void Draw(ICanvas canvas, RectF dirtyRect)
+        {
+            if (!owner._measureFrames)
+            {
+                owner._drawable.Draw(canvas, dirtyRect);
+                return;
+            }
+            long start = Stopwatch.GetTimestamp();
+            try { owner._drawable.Draw(canvas, dirtyRect); }
+            finally
+            {
+                long elapsed = Stopwatch.GetTimestamp() - start;
+                Interlocked.Increment(ref owner._drawCount);
+                Interlocked.Add(ref owner._drawTicks, elapsed);
+                if (elapsed > owner._maxDrawTicks) Volatile.Write(ref owner._maxDrawTicks, elapsed);
+            }
         }
     }
 
