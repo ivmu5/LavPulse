@@ -51,6 +51,7 @@ public sealed partial class MainPage
 #endif
                 ));
         if (settings is null) return false;
+        settings.ExportCompactReport = audio => ExportReportZipAsync(audio, compact: true);
         settings.PaletteEditingChanged += editing =>
         {
             if (editing) RecordOpeningScreen();

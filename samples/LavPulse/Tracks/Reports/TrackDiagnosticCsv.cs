@@ -10,8 +10,10 @@ namespace Laveyana.LavPulse.Tracks;
 /// exact PCM frame positions, no sampling beyond the analyzer's own limits.</summary>
 internal static class TrackDiagnosticCsv
 {
+    internal const string AuditColumns = "frame,band_30_100,band_100_220,band_220_600,band_600_2000,band_2000_7900";
+
     internal static async Task WriteAsync(ZipArchive zip, string prefix, TrackIssueReport report,
-        TrackDiagnosticSnapshot snapshot, CancellationToken token)
+        TrackDiagnosticSnapshot snapshot, CancellationToken token, bool compact = false)
     {
         var waveform = snapshot.Waveform;
         var trace = snapshot.Trace;
@@ -46,9 +48,23 @@ internal static class TrackDiagnosticCsv
             Rows("frame,sub_20_60,bass_60_150,low_mid_150_400,mid_400_2000,high_2000_16000",
                 trace.SpectralFlux.Select(f => string.Create(CultureInfo.InvariantCulture,
                     $"{f.Frame},{f.Sub:R},{f.Bass:R},{f.LowMid:R},{f.Mid:R},{f.High:R}"))), token).ConfigureAwait(false);
-        await Write(zip, prefix + "audit-flux.csv", Rows("frame,band_30_100,band_100_220,band_220_600,band_600_2000,band_2000_7900",
-            trace.AuditFlux.Select(f => string.Create(CultureInfo.InvariantCulture,
-                $"{f.Frame},{f.Sub:R},{f.Bass:R},{f.LowMid:R},{f.Mid:R},{f.High:R}"))), token).ConfigureAwait(false);
+        if (compact && CanEncodeAudit(trace.AuditFlux, token))
+        {
+            string manifest = "{\"version\":1,\"tables\":{\"audit-flux\":{\"path\":\"audit-flux.lptr\",\"encoding\":\"lptr-v2\",\"featureVersion\":" +
+                RhythmAuditFlux.Version.ToString(CultureInfo.InvariantCulture) + ",\"hopFrames\":" +
+                RhythmAuditFlux.HopFrames.ToString(CultureInfo.InvariantCulture) + "}}}";
+            await Write(zip, prefix + "tables.json", [manifest], token).ConfigureAwait(false);
+            var entry = zip.CreateEntry(prefix + "audit-flux.lptr", CompressionLevel.NoCompression);
+            using var binary = entry.Open();
+            BlockTrace.WriteRegularFloat32(binary, AuditColumns.Split(','), trace.AuditFlux.Count, trace.AuditFlux[0].Frame,
+                RhythmAuditFlux.HopFrames, (row, band) => trace.AuditFlux[row].Band(band), token);
+        }
+        else
+        {
+            await Write(zip, prefix + "audit-flux.csv", Rows(AuditColumns,
+                trace.AuditFlux.Select(f => string.Create(CultureInfo.InvariantCulture,
+                    $"{f.Frame},{f.Sub:R},{f.Bass:R},{f.LowMid:R},{f.Mid:R},{f.High:R}"))), token).ConfigureAwait(false);
+        }
         foreach (var (name,path) in new[] { ("audit-baseline",trace.AuditResult.Baseline),
             ("joint",trace.AuditResult.Joint), ("joint-alternative",trace.AuditResult.Alternative),
             ("hybrid-tempogram", trace.AuditResult.HybridTempogram) }
@@ -227,6 +243,22 @@ internal static class TrackDiagnosticCsv
                     NullableFrame(tap.NearestTransientFrame), Number(tap.LocalBpm), NullableFrame(nearest),
                     Number(delta), Number(grid?.BpmAt(tap.Frame)));
             })), token).ConfigureAwait(false);
+    }
+
+    private static bool CanEncodeAudit(IReadOnlyList<RhythmSpectrumFrame> rows, CancellationToken token)
+    {
+        if (rows.Count < 512 || rows.Count > RhythmAuditFlux.MaxFrames || rows[0].Frame < 0) return false;
+        long first = rows[0].Frame;
+        if (first > long.MaxValue - (rows.Count - 1L) * RhythmAuditFlux.HopFrames) return false;
+        for (int row = 0; row < rows.Count; row++)
+        {
+            if ((row & 255) == 0) token.ThrowIfCancellationRequested();
+            var frame = rows[row];
+            if (frame.Frame != first + row * (long)RhythmAuditFlux.HopFrames) return false;
+            for (int band = 0; band < 5; band++)
+                if (!float.IsFinite(frame.Band(band)) || frame.Band(band) < 0) return false;
+        }
+        return true;
     }
 
     private static IEnumerable<string> TempoRows(TrackRhythmTrace trace, float[,] scores)
