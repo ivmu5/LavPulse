@@ -49,7 +49,7 @@ public sealed partial class MainPage
 #if WINDOWS
                 , openDefaultApps: WinUI.WindowsFileAssociation.OpenDefaultAppsAsync
 #endif
-                ));
+                , performanceReport: CreatePerformanceView));
         if (settings is null) return false;
         settings.PaletteEditingChanged += editing =>
         {

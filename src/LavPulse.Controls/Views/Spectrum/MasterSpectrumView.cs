@@ -15,6 +15,15 @@ public sealed partial class MasterSpectrumView : ContentView
     private Action<double>? _drawUi;
     private VisualElement? _uiFrameTarget;
     private bool _frameLoopRunning;
+    private bool _measureFrames;
+    private long _ticks, _updates, _invalidations;
+    internal void StartMeasurement()
+    {
+        _ticks = _updates = _invalidations = 0;
+        _measureFrames = true;
+    }
+    internal void StopMeasurement() => _measureFrames = false;
+    internal (long Ticks, long Updates, long Invalidations) Measurement => (_ticks, _updates, _invalidations);
     private bool IsSpectrumActive => _getSource is not null && IsVisible;
 
     public MasterSpectrumView()
@@ -125,10 +134,12 @@ public sealed partial class MasterSpectrumView : ContentView
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DisplayTick");
 #endif
+        if (_measureFrames) _ticks++;
         if (!_frameClock.TryAdvance(time, _framesPerSecond, out float elapsed)) return;
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var update = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.Update");
 #endif
+        if (_measureFrames) _updates++;
         _drawUi?.Invoke(time);
         if (!IsVisible) return;
         if (_getSource?.Invoke() is not { } mix)
@@ -162,6 +173,7 @@ public sealed partial class MasterSpectrumView : ContentView
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Spectrum.Invalidate");
 #endif
+        if (_measureFrames) _invalidations++;
         _graphics.Invalidate();
     }
 

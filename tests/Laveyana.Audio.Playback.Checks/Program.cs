@@ -23,6 +23,23 @@ internal static partial class Program
             "Genuine unsigned counter wrap was lost.");
     }
 
+    private static void CheckRenderMetrics()
+    {
+        var metrics = new PlaybackRenderMetrics();
+        Require(metrics.Snapshot().Blocks == 0, "An empty audio histogram was populated.");
+        long ticks = System.Diagnostics.Stopwatch.Frequency / 1000;
+        metrics.Record(ticks, 1024);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) metrics.Record(ticks, 1024);
+        Require(GC.GetAllocatedBytesForCurrentThread() == before, "Audio timing allocated managed memory.");
+        metrics.Record(ticks * 70, 1024);
+        var sampled = metrics.Snapshot();
+        Require(sampled.Blocks == 10002 && sampled.LateBlocks == 1 &&
+            sampled.MedianMs >= .999 && sampled.MedianMs <= 1.25 && sampled.MaxMs >= 69.9,
+            "The audio timing histogram lost samples or missed a nominal deadline.");
+        Console.WriteLine("OK: bounded allocation-free managed render histogram.");
+    }
+
     private static async Task Main(string[] args)
     {
         if (args.Length >= 2 && args[0] == "--rhythm-report")
@@ -34,6 +51,7 @@ internal static partial class Program
         try
         {
             CheckNativeOutputCounter();
+            CheckRenderMetrics();
             CheckSystemAudioFileNames();
             CheckQueuePreservesOrderOnDirectSelection();
             CheckQueueChangesDuringPreparation();

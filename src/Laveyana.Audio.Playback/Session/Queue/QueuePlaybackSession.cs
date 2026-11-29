@@ -10,6 +10,9 @@ public sealed class QueuePlaybackSession : IDisposable
     private readonly object _spectrumSettings = new();
     private bool _spectrumEnabled = true;
     private MixedPlayback? _mix;
+    private PlaybackRenderMetrics? _metrics;
+
+    internal void SetRenderMetrics(PlaybackRenderMetrics? metrics) => Volatile.Write(ref _metrics, metrics);
     private const int Idle = 0, Running = 1, Disposed = 2;
     private int _lifecycle;
     private int _visualDelayMilliseconds;
@@ -102,7 +105,8 @@ public sealed class QueuePlaybackSession : IDisposable
 
         try
         {
-            var mix = new MixedPlayback(_equalizer, startMilliseconds, _queue.Snapshot, () => _queue.Snapshot);
+            var mix = new MixedPlayback(_equalizer, startMilliseconds, _queue.Snapshot,
+                () => _queue.Snapshot, () => Volatile.Read(ref _metrics));
             _equalizer.Reset();
             using var stopSpectrum = CancellationTokenSource.CreateLinkedTokenSource(token);
             lock (_spectrumSettings)
