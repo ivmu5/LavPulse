@@ -8,8 +8,33 @@ internal static partial class Program
     {
         CheckMalformedInputs(directory, first);
         CheckRandomizedTransport(first, second);
+        CheckSteadyQueueAllocations(first);
         await CheckRepeatedOutputRunsAsync(first);
         Console.WriteLine("OK: malformed PCM/profile inputs, 512 deterministic transport edits and repeated output lifecycle.");
+    }
+
+    private static void CheckSteadyQueueAllocations(CachedTrack track)
+    {
+        using var queue = new QueueSource();
+        queue.SetFirst(track);
+        queue.SetRepeatOne(true);
+        var pcm = new float[BlockSize * PlaybackFormat.Channels];
+        for (int i = 0; i < 128; i++) queue.Read(pcm);
+
+        Require(queue.TrySeek(track, track.Waveform.TotalFrames - 1), "Could not prepare a wrap.");
+        Require(queue.Read(pcm) == BlockSize, "A pending seek did not render through the wrap.");
+        var previous = queue.Snapshot;
+        Require(previous.Current?.Position == BlockSize - 1, "The repeated track exposed the wrong cursor.");
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 256; i++)
+        {
+            Require(queue.Read(pcm) == BlockSize && queue.Snapshot.Current?.Track == track,
+                "A steady block lost PCM or its current source.");
+        }
+        Require(GC.GetAllocatedBytesForCurrentThread() == before, "Steady queue rendering allocated managed memory.");
+        Require(previous.Current?.Position == BlockSize - 1, "An earlier snapshot changed after rendering.");
+        Console.WriteLine("OK: steady queue rendering and repeat wraps allocate no managed memory.");
     }
 
     private static void CheckMalformedInputs(string directory, CachedTrack track)

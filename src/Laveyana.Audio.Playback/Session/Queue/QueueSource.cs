@@ -28,17 +28,41 @@ internal sealed class QueueSource : IPcmSource, IDisposable
         public long? SeekFrame;
     }
 
-    // An immutable publication owns its state value. A render lease prevents
-    // control CAS from replacing/disposing a reader while it is being used.
-    private sealed class Publication(State state)
+    // A render lease prevents control CAS from replacing or disposing a voice
+    // in use. Only the position of a single-deck publication can change in place.
+    private sealed class Publication
     {
-        public readonly State State = state;
-        public readonly QueueSnapshot Snapshot = new(
-            state.Current is { } current ? new PlayingTrack(current.Track,
-                state.SeekFrame ?? current.Cursor.Position, current.Deck, state.Speed) : null,
-            state.FadeLength != 0 && state.Next is { } next
-                ? new PlayingTrack(next.Track, next.Cursor.Position, next.Deck) : null)
-        { MixPending = state.Manual };
+        private readonly long _incomingPosition;
+        private long _currentPosition;
+        private int _replaceOnRender;
+
+        public Publication(State state)
+        {
+            State = state;
+            _currentPosition = state.SeekFrame ?? state.Current?.Cursor.Position ?? 0;
+            if (state.FadeLength != 0 && state.Next is { } next)
+                _incomingPosition = next.Cursor.Position;
+        }
+
+        public readonly State State;
+
+        public QueueSnapshot Snapshot => new(
+            State.Current is { } current ? new PlayingTrack(current.Track,
+                Volatile.Read(ref _currentPosition), current.Deck, State.Speed) : null,
+            State.FadeLength != 0 && State.Next is { } next
+                ? new PlayingTrack(next.Track, _incomingPosition, next.Deck) : null)
+            { MixPending = State.Manual };
+
+        public void PrepareControlEdit() => Interlocked.Exchange(ref _replaceOnRender, 1);
+
+        public bool TryRefreshPosition()
+        {
+            // Order the position update before checking for a racing edit. A
+            // control edit that missed this check will sample the new cursor.
+            if (State.Current is { } current)
+                Interlocked.Exchange(ref _currentPosition, current.Cursor.Position);
+            return Volatile.Read(ref _replaceOnRender) == 0;
+        }
     }
 
     // Reusable lease marker; only the single render owner publishes its predecessor.
@@ -75,8 +99,13 @@ internal sealed class QueueSource : IPcmSource, IDisposable
         }
     }
 
-    private bool Publish(Publication expected, State state) =>
-        ReferenceEquals(Interlocked.CompareExchange(ref _published, new Publication(state), expected), expected);
+    private bool Publish(Publication expected, State state)
+    {
+        // Prevent reuse if rendering advances a cursor while this edit captures
+        // its snapshot. CAS then rejects a publication built from that older state.
+        expected.PrepareControlEdit();
+        return ReferenceEquals(Interlocked.CompareExchange(ref _published, new Publication(state), expected), expected);
+    }
 
     internal void DrainRetired()
     {
@@ -222,7 +251,7 @@ internal sealed class QueueSource : IPcmSource, IDisposable
             {
                 if (state.SeekFrame is long frame && state.Current is { } current)
                 {
-                    current.Cursor.Seek(frame);
+                    current.Source.Reposition(frame);
                     state.SeekFrame = null;
                 }
                 return ReadBlock(destination, ref state, ref retired);
@@ -230,7 +259,10 @@ internal sealed class QueueSource : IPcmSource, IDisposable
             finally
             {
                 if (retired is not null) _retired.Enqueue(retired);
-                Volatile.Write(ref _published, new Publication(state));
+                bool unchanged = retired is null && state.FadeLength == 0 &&
+                    expected.State is { FadeLength: 0, Manual: false, SeekFrame: null };
+                Volatile.Write(ref _published, unchanged && expected.TryRefreshPosition()
+                    ? expected : new Publication(state));
             }
         }
         finally { Volatile.Write(ref _renderOwner, 0); }
@@ -285,7 +317,7 @@ internal sealed class QueueSource : IPcmSource, IDisposable
 
             if (state.RepeatOne && remaining == 0 && current.Cursor.Length > 0)
             {
-                current.Cursor.Seek(0);
+                current.Source.Reposition(0);
                 continue;
             }
             int read = current.Source.ReadAtRate(output[..(requested * PlaybackFormat.Channels)], state.Speed);
