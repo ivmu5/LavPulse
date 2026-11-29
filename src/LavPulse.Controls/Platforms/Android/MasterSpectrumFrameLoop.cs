@@ -4,7 +4,11 @@ namespace Laveyana.LavPulse.Controls;
 
 public sealed partial class MasterSpectrumView
 {
+#if LAVEYANA_SHARED_UI
+    private Laveyana.Maui.UI.Android.Display.UiAndroidFrameLoop? _displayCallback;
+#else
     private DisplayFrameCallback? _displayCallback;
+#endif
 
     partial void ObserveNativeGraphicsView() =>
         _graphics.HandlerChanged += (_, _) => ApplyNativeFrameRateHint(force: true);
@@ -48,6 +52,12 @@ public sealed partial class MasterSpectrumView
     partial void StartFrameLoop()
     {
         if (_displayCallback is not null) return;
+#if LAVEYANA_SHARED_UI
+#if LAVPULSE_PERF_TRACE
+        using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.LoopStart");
+#endif
+        _displayCallback = Laveyana.Maui.UI.Android.Display.UiAndroidFrameLoop.Start(DrawFrame);
+#else
         var choreographer = Choreographer.Instance;
         if (choreographer is null)
         {
@@ -59,6 +69,7 @@ public sealed partial class MasterSpectrumView
 #endif
         _displayCallback = new DisplayFrameCallback(choreographer, DrawFrame);
         _displayCallback.Start();
+#endif
     }
 
     /// <summary>Removes the display callback and releases its Java peer.</summary>
@@ -67,11 +78,14 @@ public sealed partial class MasterSpectrumView
 #if LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.LoopStop");
 #endif
+#if !LAVEYANA_SHARED_UI
         _displayCallback?.Stop();
+#endif
         _displayCallback?.Dispose();
         _displayCallback = null;
     }
 
+#if !LAVEYANA_SHARED_UI
     private sealed class DisplayFrameCallback(Choreographer choreographer, Action<double> draw)
         : Java.Lang.Object, Choreographer.IFrameCallback
     {
@@ -101,4 +115,5 @@ public sealed partial class MasterSpectrumView
             }
         }
     }
+#endif
 }

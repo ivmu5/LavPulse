@@ -8,6 +8,12 @@ internal static class IconContrast
     private static readonly double MutedDark = Luminance(38d/255, 52d/255, 79d/255);
     private static readonly double MutedLight = Luminance(179d/255, 190d/255, 224d/255);
 
+#if LAVEYANA_SHARED_UI
+    public static double Luminance(double red, double green, double blue) =>
+        Laveyana.Maui.UI.Themes.UiContrast.Luminance(red, green, blue);
+
+    public static double Contrast(double a, double b) => Laveyana.Maui.UI.Themes.UiContrast.Ratio(a, b);
+#else
     public static double Luminance(double red, double green, double blue)
     {
         static double Linear(double value) => value <= .04045 ? value / 12.92 : Math.Pow((value + .055) / 1.055, 2.4);
@@ -16,6 +22,8 @@ internal static class IconContrast
 
     public static double Contrast(double a, double b) =>
         (Math.Max(a, b) + .05) / (Math.Min(a, b) + .05);
+
+#endif
 
     public static bool DarkText(double background) =>
         Contrast(background, 0) >= Contrast(background, 1);
@@ -42,10 +50,14 @@ internal static class IconContrast
 
     private static double DarkWeight(double background, double dark, double light)
     {
+#if LAVEYANA_SHARED_UI
+        return Laveyana.Maui.UI.Themes.UiContrast.DarkWeight(background, dark, light);
+#else
         // Equal contrast for a surface between the two foreground luminances.
         double center = Math.Sqrt((dark + .05) * (light + .05)) - .05;
         double t = Math.Clamp((background - center + .035) / .07, 0, 1);
         return t * t * (3 - 2 * t);
+#endif
     }
 
     public static bool UseLightSuffix(string file, bool darkIcon)

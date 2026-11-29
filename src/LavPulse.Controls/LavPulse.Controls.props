@@ -7,9 +7,19 @@
   <ItemGroup>
     <ProjectReference Include="../Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
-    <PackageReference Include="Laveyana.Maui.UI" Version="[$(LaveyanaMauiUiVersion)]" />
+    <PackageReference Include="Laveyana.Maui.UI" Version="[$(LaveyanaMauiUiVersion)]"
+                      Condition="'$(LaveyanaMauiUiSource)' == ''" />
     <PackageReference Include="Laveyana.Maui.UI.Windows" Version="[$(LaveyanaMauiUiVersion)]"
+                      Condition="'$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'" />
+    <PackageReference Include="Laveyana.Maui.UI.Android" Version="[$(LaveyanaMauiUiVersion)]"
+                      Condition="'$(LaveyanaMauiUiSource)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LaveyanaMauiUiSource)' != ''">
+    <ProjectReference Include="$(LaveyanaMauiUiSource)/src/Laveyana.Maui.UI/Laveyana.Maui.UI.csproj" />
+    <ProjectReference Include="$(LaveyanaMauiUiSource)/src/Laveyana.Maui.UI.Windows/Laveyana.Maui.UI.Windows.csproj"
                       Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'" />
+    <ProjectReference Include="$(LaveyanaMauiUiSource)/src/Laveyana.Maui.UI.Android/Laveyana.Maui.UI.Android.csproj"
+                      Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="Platforms/**/*.cs" />

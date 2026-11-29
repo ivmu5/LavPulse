@@ -57,6 +57,11 @@ internal readonly record struct AdaptivePanelLayout(double Width, double SideWid
 
     public static AdaptivePanelLayout Measure(double width, double height)
     {
+#if LAVEYANA_SHARED_UI
+        var layout = Laveyana.Maui.UI.Layout.UiRailLayout.Measure(width, height, Padding, Gap,
+            CompactWidth, MinimumSide, MaximumSide, MinimumContent, MinimumCompactSide, MinimumCompactContent);
+        return new(layout.Width, layout.SideWidth, layout.HasSingleRail);
+#else
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
             return default;
         if (width <= height || width < MinimumTwoColumnWidth)
@@ -74,5 +79,6 @@ internal readonly record struct AdaptivePanelLayout(double Width, double SideWid
 
         double rail = Math.Clamp((total - CompactWidth - 2 * Gap) / 2, MinimumSide, MaximumSide);
         return new(total, rail);
+#endif
     }
 }

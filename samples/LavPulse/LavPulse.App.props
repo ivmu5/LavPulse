@@ -56,7 +56,8 @@
   </ItemGroup>
 
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
-    <PackageReference Include="Laveyana.Maui.UI.Android" Version="[$(LaveyanaMauiUiVersion)]" />
+    <PackageReference Include="Laveyana.Maui.UI.Android" Version="[$(LaveyanaMauiUiVersion)]"
+                      Condition="'$(LaveyanaMauiUiSource)' == ''" />
   </ItemGroup>
 
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">

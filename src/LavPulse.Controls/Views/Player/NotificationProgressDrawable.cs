@@ -1,4 +1,4 @@
-#if WINDOWS
+#if WINDOWS && !LAVEYANA_SHARED_UI
 using Microsoft.Maui.Graphics;
 
 namespace Laveyana.LavPulse.Controls;

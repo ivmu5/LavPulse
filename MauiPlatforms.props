@@ -4,7 +4,9 @@
     <!-- Match the minimum Controls dependency of the published shared UI packages.
          Keep the app and all MAUI library projects on the same version. -->
     <MauiVersion>10.0.120</MauiVersion>
-    <LaveyanaMauiUiVersion>0.26.11.3</LaveyanaMauiUiVersion>
+    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">0.26.11.3</LaveyanaMauiUiVersion>
+    <UseSharedLaveyanaUi Condition="'$(LaveyanaMauiUiSource)' != ''">true</UseSharedLaveyanaUi>
+    <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVEYANA_SHARED_UI</DefineConstants>
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
