@@ -73,6 +73,7 @@ internal static partial class Program
             await CheckReplaceSuccessor(first, second);
             await CheckClearingPlaybackSuccessor(first, second);
             await CheckRepeatOne(first, second);
+            CheckCrossfadeVectorParity();
             await CheckConcurrentQueueControl(first);
             await CheckStressAsync(directory, first, second);
             await CheckMasterEqualizer(directory);
