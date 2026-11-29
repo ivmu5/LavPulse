@@ -105,7 +105,11 @@ internal sealed class RhythmBandEvidence
         int maxLag = Math.Min(end - start - 1, (int)Math.Ceiling(rate * 60 / 40) + 1);
         if (maxLag < 1) return new([], rate);
         var maximum = new double[maxLag + 1];
-        var sum = new double[maxLag + 1];
+        Span<double> sum = maxLag < 128 ? stackalloc double[maxLag + 1] : new double[maxLag + 1];
+        sum.Clear();
+        Span<double> dots = maxLag < 128 ? stackalloc double[maxLag + 1] : new double[maxLag + 1];
+        int length = end - start;
+        Span<double> centered = length <= 512 ? stackalloc double[length] : new double[length];
         foreach (float[] band in _flux)
         {
             double mean = 0;
@@ -114,17 +118,14 @@ internal sealed class RhythmBandEvidence
             double norm = 0;
             for (int i = start; i < end; i++)
             {
-                double value = band[i] - mean;
+                double value = centered[i - start] = band[i] - mean;
                 norm += value * value;
             }
             if (norm <= 1e-12) continue;
+            RhythmLagDotProducts.Measure(centered, dots, 1, token);
             for (int lag = 1; lag <= maxLag; lag++)
             {
-                token.ThrowIfCancellationRequested();
-                double dot = 0;
-                for (int i = start; i < end - lag; i++)
-                    dot += (band[i] - mean) * (band[i + lag] - mean);
-                double value = Math.Clamp(dot / norm, 0, 1);
+                double value = Math.Clamp(dots[lag] / norm, 0, 1);
                 sum[lag] += value;
                 maximum[lag] = Math.Max(maximum[lag], value);
             }

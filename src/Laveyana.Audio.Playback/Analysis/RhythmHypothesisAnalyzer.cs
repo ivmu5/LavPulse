@@ -5,6 +5,7 @@ namespace Laveyana.Audio.Playback;
 internal static class RhythmHypothesisAnalyzer
 {
     private const int Block = 600, MinimumBlock = 250, MaxHypotheses = 4096, MaxBeats = 32768;
+    private const int LagCount = 77;
     private const double Rate = (double)PlaybackFormat.SampleRate / RhythmSpectralFlux.Hop;
     private static readonly double[] Weights = [.24, .25, .19, .17, .15];
 
@@ -13,6 +14,8 @@ internal static class RhythmHypothesisAnalyzer
     {
         var result = new List<TrackRhythmHypothesis>();
         var additional = new List<TrackRhythmHypothesis>();
+        Span<double> centered = stackalloc double[Block];
+        Span<double> dots = stackalloc double[LagCount];
         int totalBeats = 0, additionalBeats = 0, window = 0;
         for (int start = 0; start + MinimumBlock <= frames.Count; start += Block)
         {
@@ -21,7 +24,7 @@ internal static class RhythmHypothesisAnalyzer
             int length = end - start;
             var bands = new double[5, length];
             var pulse = new double[length];
-            var correlations = new double[76 + 1];
+            var correlations = new double[LagCount];
             double activity = 0;
             for (int b = 0; b < 5; b++)
             {
@@ -44,15 +47,15 @@ internal static class RhythmHypothesisAnalyzer
                     mean += normalized / length;
                 }
                 double norm = 0;
-                for (int i = 0; i < length; i++) norm += Math.Pow(bands[b,i] - mean, 2);
-                if (norm < 1e-9) continue;
-                for (int lag = 12; lag < correlations.Length; lag++)
+                for (int i = 0; i < length; i++)
                 {
-                    double dot = 0;
-                    for (int i = 0; i < length - lag; i++)
-                        dot += (bands[b,i] - mean) * (bands[b,i + lag] - mean);
-                    correlations[lag] += Weights[b] * Math.Clamp(dot / norm, 0, 1);
+                    double value = centered[i] = bands[b,i] - mean;
+                    norm += Math.Pow(value, 2);
                 }
+                if (norm < 1e-9) continue;
+                RhythmLagDotProducts.Measure(centered[..length], dots, 12, token);
+                for (int lag = 12; lag < correlations.Length; lag++)
+                    correlations[lag] += Weights[b] * Math.Clamp(dots[lag] / norm, 0, 1);
             }
             if (activity < 1e-7) continue;
             double Periodicity(double bpm)
