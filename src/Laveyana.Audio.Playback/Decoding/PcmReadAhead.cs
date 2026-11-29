@@ -20,15 +20,17 @@ internal sealed class PcmReadAhead : IDisposable
     private readonly Page[] _pages = Enumerable.Range(0, PageCount).Select(_ => new Page()).ToArray();
     private readonly AutoResetEvent _wake = new(false);
     private readonly long _length;
+    private readonly Action? _beforeStaleLeaseRelease;
     private long _version, _requiredFrame;
     private int _stopping;
     private ReadFailure? _fault;
 
-    public PcmReadAhead(Stream input, long length, long frame)
+    public PcmReadAhead(Stream input, long length, long frame, Action? beforeStaleLeaseRelease = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(length, long.MaxValue / FrameBytes);
         _length = length;
+        _beforeStaleLeaseRelease = beforeStaleLeaseRelease;
         _requiredFrame = frame;
         Completion = Task.Factory.StartNew(() => Load(input), CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -69,15 +71,26 @@ internal sealed class PcmReadAhead : IDisposable
             if (Interlocked.CompareExchange(ref page.State, Reading, Ready) == Ready)
             {
                 matched = page.Version == version && page.Number == number;
-                if (matched && copy)
-                    page.Bytes.AsSpan(start * FrameBytes, count * FrameBytes).CopyTo(destination);
-                Volatile.Write(ref page.State, Ready);
+                try
+                {
+                    if (!matched) _beforeStaleLeaseRelease?.Invoke();
+                    else if (copy) page.Bytes.AsSpan(start * FrameBytes, count * FrameBytes).CopyTo(destination);
+                }
+                finally
+                {
+                    Volatile.Write(ref page.State, Ready);
+                    // A seek can leave an old page in the requested slot. The
+                    // worker may have skipped it while we held the read lease.
+                    if (!matched) _wake.Set();
+                }
             }
 
             if (!matched)
             {
                 if (Volatile.Read(ref _fault) is { } error && error.Version == version)
                     throw new IOException("Unable to read the PCM cache asynchronously.", error.Error);
+                if (Completion.IsFaulted)
+                    throw new IOException("The PCM cache worker stopped unexpectedly.", Completion.Exception!.GetBaseException());
                 return false;
             }
             if (copy) destination = destination[(count * FrameBytes)..];
@@ -145,7 +158,11 @@ internal sealed class PcmReadAhead : IDisposable
         if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
         _wake.Set();
         // File and wait-handle lifetimes extend through any outstanding read.
-        _ = Completion.ContinueWith(static (_, state) => ((AutoResetEvent)state!).Dispose(), _wake,
+        _ = Completion.ContinueWith(static (worker, state) =>
+        {
+            if (worker.IsFaulted) _ = worker.Exception;
+            ((AutoResetEvent)state!).Dispose();
+        }, _wake,
             CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }

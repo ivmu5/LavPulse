@@ -11,3 +11,15 @@ If the incoming deck is still warming, a requested transition waits while the cu
 Флаг `LavPulseExperimentalPcmPrefetch=true` подключает рабочую очередь к фоновому читателю. Старый режим используется по умолчанию. На источник выделяется 24 КиБ PCM. Вместо опроса каждые 4 мс воркер просыпается по событию. Неиспользуемая страница старого поколения может быть перезаписана без потребителя. Слот после публикации доступен только через аренду. Перемотка применяется на границе блока. Единственная начатая файловая операция всё ещё может задержать подготовку новой позиции.
 
 При нехватке PCM активный кроссфейд удерживает обе позиции и фазу. Неизрасходованная часть заполняется тишиной и считается отдельно. Через 128 кадров восстановление достигает обычной громкости. Ошибка накопителя и EOF отличаются от нехватки. Позиция после перемотки относится к программному аудиотракту. Задержка до слышимого изменения, щелчки и энергопотребление требуют измерения на устройстве.
+
+## Progress after a seek
+
+A reader can briefly lease an old-generation ready page before finding the tag mismatch. If the worker skips that slot, releasing the stale lease signals the worker. A normal matching read retains the existing page-boundary wake policy. A faulted worker reports an I/O error on a missing read, including when the worker stopped unexpectedly outside a normal per-generation read error.
+
+The deterministic regression pauses the old worker and the stale reader, then observes the worker reading the next slot. It requires the first requested page to load after the lease is released, without another read or cursor advance.
+
+## Продвижение после перемотки
+
+Читатель может ненадолго арендовать готовую страницу старого поколения до проверки её метки. Если работник пропустил слот, освобождение аренды после несовпадения будит работника. Для успешного чтения сигнал по-прежнему отправляется на границе страницы. Аварийное завершение работника обнаруживается как ошибка I/O при отсутствии запрошенных данных.
+
+Регрессия управляет моментом старого чтения и освобождения аренды. Запрошенная страница должна заполняться без второго запроса и без продвижения курсора.
