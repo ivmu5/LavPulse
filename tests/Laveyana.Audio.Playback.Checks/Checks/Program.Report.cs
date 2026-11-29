@@ -140,6 +140,10 @@ internal static partial class Program
             trace.TempoScores is not null && trace.Attempts.Any(a => a.Decision is "accepted" or "accepted_with_gaps"),
             "Opt-in trace lost evidence or changed the actual analysis.");
         var wave = new TrackWaveform([], total, hop) { Rhythm = traced };
+        var auditFlux = energy.Select((e, i) => new RhythmSpectrumFrame((long)i * hop,
+            e.Low, e.Low, e.Mid, e.High, e.High)).ToArray();
+        trace.AuditFlux = auditFlux;
+        trace.AuditResult = RhythmJointDecoder.Analyze(auditFlux, total, default);
         var captured = ManualBeatTap.Capture(traced.BeatFrames[0] + 13, origin, 240, wave, "test-version");
         Require(captured.NearestBeatFrame == traced.BeatFrames[0] && captured.AppVersion == "test-version",
             "Manual taps did not preserve frame-accurate observed grid context.");
@@ -177,6 +181,10 @@ internal static partial class Program
                 Read("section-attempts.csv").Contains("accepted") &&
                 Read("tap-comparison.csv").Contains(captured.Frame.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 "Full tempo alternatives, section decisions or tap comparison are missing.");
+            var phaseAgreement = Read("phase-agreement.csv");
+            Require(phaseAgreement.Contains(",audit-baseline,hybrid-tempogram,", StringComparison.Ordinal) &&
+                phaseAgreement.Contains(",hybrid-tempogram,legacy-confirmed,", StringComparison.Ordinal),
+                "Phase diagnostics omitted the hybrid tempogram.");
             var raw = JsonSerializer.Deserialize(Read("annotations.json"), TrackReportJson.Default.ListTrackIssueReport);
             Require(raw?.Single().BeatTaps[^1] == captured &&
                 Read("analysis.txt") == "SAVED MACHINE ANALYSIS",
@@ -212,6 +220,41 @@ internal static partial class Program
                     "Audio option changed diagnostic bytes: " + entry.FullName);
             }
         }
+        string rhythmUnavailableZip = Path.Combine(root, "rhythm-unavailable.zip");
+        int rhythmUnavailableErrors = await TrackReportArchive.CreateAsync([diagnosticReport], rhythmUnavailableZip,
+            key => Path.Combine(root, key + ".mp3"), default,
+            (_, _) => Task.FromResult(new TrackDiagnosticSnapshot(wave with { Rhythm = null }, null, trace)));
+        using (var rhythmUnavailable = ZipFile.OpenRead(rhythmUnavailableZip))
+        {
+            using var phaseReader = new StreamReader(rhythmUnavailable.Entries.Single(e => e.Name == "phase-agreement.csv").Open());
+            using var annotationReader = new StreamReader(rhythmUnavailable.Entries.Single(e => e.Name == "annotations.json").Open());
+            var annotations = JsonSerializer.Deserialize(await annotationReader.ReadToEndAsync(),
+                TrackReportJson.Default.ListTrackIssueReport);
+            var rows = (await phaseReader.ReadToEndAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var legacyRows = rows.Where(row => row.Contains(",legacy-confirmed,", StringComparison.Ordinal)).ToArray();
+            Require(rhythmUnavailableErrors == 0 &&
+                annotations?.Single().BeatTaps[^1] == captured && legacyRows.Length > 0 &&
+                legacyRows.All(row => row.TrimEnd().EndsWith(",insufficient", StringComparison.Ordinal)) &&
+                rows.Any(row => row.Contains(",audit-baseline,hybrid-tempogram,", StringComparison.Ordinal)),
+                "A missing production grid lost audit results or produced phase confidence.");
+        }
+        using var replayOutput = new StringWriter();
+        var consoleOutput = Console.Out;
+        try
+        {
+            Console.SetOut(replayOutput);
+            RhythmReportReplay.Run(rhythmUnavailableZip);
+        }
+        finally
+        {
+            Console.SetOut(consoleOutput);
+        }
+        string replay = replayOutput.ToString();
+        Require(replay.Contains("Archived confirmed BeatGrid unavailable", StringComparison.Ordinal) &&
+            replay.Contains("replayed-confirmed 70ms series:", StringComparison.Ordinal) &&
+            replay.Contains("hybrid-tempogram 70ms series:", StringComparison.Ordinal) &&
+            !replay.Contains("exported-confirmed", StringComparison.Ordinal),
+            "Replaying an archive without a confirmed grid should score the paths recomputed from the trace.");
         string missingZip = Path.Combine(root, "missing-original.zip");
         int missingErrors = await TrackReportArchive.CreateAsync([diagnosticReport], missingZip,
             _ => throw new FileNotFoundException("/private/path"), default,

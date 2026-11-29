@@ -9,7 +9,7 @@ internal readonly record struct RhythmPhaseAgreementRow(long StartFrame,long End
 /// one-to-one match and circular phase measurement at compatible tempos.</summary>
 internal static class RhythmPhaseAgreement
 {
-    internal const int Version=2;
+    internal const int Version=3;
     internal const long BlockFrames=8L*PlaybackFormat.SampleRate;
     internal static RhythmPhaseAgreementRow[] Analyze(RhythmAuditResult result,long[] legacy,long total,CancellationToken token)
     {
@@ -24,11 +24,14 @@ internal static class RhythmPhaseAgreement
             ["legacy-confirmed"]=legacy
         };
         foreach(var path in result.EnvelopePaths)paths.Add(path.Name,path.Path.Beats.Select(b=>b.Frame).ToArray());
+        if (result.HybridTempogram.States.Length > 0)
+            paths.Add("hybrid-tempogram", result.HybridTempogram.Beats.Select(b => b.Frame).ToArray());
         (string Left,string Right)[] pairs=[
             ("audit-baseline","joint"),("audit-baseline","legacy-confirmed"),
             ("audit-baseline","envelope-decay"),("envelope-decay","legacy-confirmed"),
             ("audit-baseline","envelope-refined-decay"),("envelope-decay","envelope-refined-decay"),
-            ("envelope-refined-decay","legacy-confirmed")];
+            ("envelope-refined-decay","legacy-confirmed"),
+            ("audit-baseline","hybrid-tempogram"),("hybrid-tempogram","legacy-confirmed")];
         var rows=new List<RhythmPhaseAgreementRow>();
         foreach(var (left,right) in pairs)
         {
@@ -87,18 +90,29 @@ internal static class RhythmPhaseAgreement
     {
         int index = 0, count = 0;
         double real = 0, imaginary = 0;
+        double minInterval = .67 * period, maxInterval = 1.5 * period;
         foreach (long frame in observations)
         {
             if (frame < grid[0]) continue;
             if (frame > grid[^1]) break;
             while (index+2 < grid.Length && grid[index+1] < frame) index++;
             long interval = grid[index+1] - grid[index];
-            if (interval < .67 * period || interval > 1.5 * period) continue;
-
-            double angle = sign * Math.Tau * (frame - grid[index]) / interval;
-            (double sine, double cosine) = Math.SinCos(angle);
-            real += cosine;
-            imaginary += sine;
+            if (interval < minInterval || interval > maxInterval)
+            {
+                // A shared beat can start a regular interval after a gap.
+                // Its phase is exactly zero on the interval that follows it.
+                if (frame != grid[index+1] || index+2 == grid.Length) continue;
+                long followingInterval = grid[index+2] - frame;
+                if (followingInterval < minInterval || followingInterval > maxInterval) continue;
+                real += 1;
+            }
+            else
+            {
+                double angle = sign * Math.Tau * (frame - grid[index]) / interval;
+                (double sine, double cosine) = Math.SinCos(angle);
+                real += cosine;
+                imaginary += sine;
+            }
             count++;
         }
         return (count, real, imaginary);

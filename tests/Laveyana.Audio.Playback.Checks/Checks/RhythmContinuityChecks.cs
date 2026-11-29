@@ -335,6 +335,11 @@ internal static partial class Program
         long[] insideGap = [96000, 120000, 144000, 168000, 192000, 216000];
         Require(RhythmPhaseAgreement.Compare(0, 384000, "a", "b", acrossGap, insideGap).Status ==
             "insufficient_overlap", "A gap supplied interpolated phase observations.");
+        long[] sharedRestart = [192000, 216000, 240000, 264000, 288000];
+        var restart = RhythmPhaseAgreement.Compare(0, 384000, "a", "b", acrossGap, sharedRestart);
+        Require(restart.Status == "near_phase" && restart.Matches70 == 3 &&
+            Math.Abs(restart.OffsetCycles) < 1e-8 && restart.Concentration > .99,
+            "The shared restart beat did not supply phase evidence on the regular post-gap interval.");
 
         var delayedPhase = regularPhase.Select(frame => frame + 2400).ToArray();
         var forwardPhase = RhythmPhaseAgreement.Compare(0, 384000, "a", "b", regularPhase, delayedPhase);
