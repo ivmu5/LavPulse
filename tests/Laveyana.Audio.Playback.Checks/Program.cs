@@ -42,9 +42,10 @@ internal static partial class Program
 
     private static async Task Main(string[] args)
     {
-        if (args.Length >= 2 && args[0] == "--rhythm-report")
+        if (args.Length >= 2 && args[0] is "--rhythm-report" or "--rhythm-report-fixed-window")
         {
-            foreach (string archive in args.Skip(1)) RhythmReportReplay.Run(archive);
+            bool fixedObservationWindow = args[0] == "--rhythm-report-fixed-window";
+            foreach (string archive in args.Skip(1)) RhythmReportReplay.Run(archive, fixedObservationWindow);
             return;
         }
         string directory = Directory.CreateTempSubdirectory("lavpulse-checks-").FullName;

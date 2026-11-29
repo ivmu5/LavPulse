@@ -35,9 +35,10 @@ BANDS = ("flux_30_100", "flux_100_220", "flux_220_600", "flux_600_2000",
 PHASE_FEATURES = tuple("onbeat_" + b for b in BANDS) + tuple("onbeat_minus_half_" + b for b in BANDS)
 
 
-def f1(beats, taps, ms):
+def f1(beats, taps, ms, *, observation_padding=None):
     """Chronological one-to-one matching inside annotated runs only."""
-    matched, predicted, count = series_counts(beats, taps, ms * RATE // 1000, RATE)
+    matched, predicted, count = series_counts(beats, taps, ms * RATE // 1000, RATE,
+                                               observation_padding=observation_padding)
     return 2 * matched / (predicted + count) if count else 0.0
 
 
@@ -131,7 +132,7 @@ def index_reports(paths):
     return sources, sorted(replaced)
 
 
-def load_reports(sources, with_phase=False):
+def load_reports(sources, with_phase=False, *, observation_padding=None):
     """Read features only after the split and record tracks without usable evidence."""
     grouped = {}
     for ident, (path, entry, annotation) in sources.items():
@@ -198,7 +199,8 @@ def load_reports(sources, with_phase=False):
                     x = features(beats, event_frames, strengths, total, base_period)
                     if trace is not None:
                         x = np.r_[x, phase_features(beats, trace)]
-                    y = np.array([f1(beats, taps, ms) for ms in TOLERANCES])
+                    y = np.array([f1(beats, taps, ms, observation_padding=observation_padding)
+                                  for ms in TOLERANCES])
                     rows.append((name, x, y))
                 tracks[ident] = (annotation["Title"], rows, len(taps), artist_group(annotation))
     return tracks, skipped
@@ -274,17 +276,20 @@ def main():
                         help="Exclude known train/development IDs from cumulative test reports")
     parser.add_argument("--phase-features", action="store_true",
                         help="Experimental 16 additional onset/half-beat contrast features (not the default)")
+    parser.add_argument("--fixed-observation-window", action="store_true",
+                        help="Apply one ±180 ms observation padding at every F1 tolerance")
     parser.add_argument("--output", type=Path, help="Optional private JSON evaluation/model output")
     parser.epilog = "Within each split, list cumulative archives from oldest to newest."
     args = parser.parse_args()
+    padding = max(TOLERANCES) * RATE // 1000 if args.fixed_observation_window else None
     try:
         train_sources, train_replaced = index_reports(args.train)
         dev_sources, dev_replaced = index_reports(args.development)
         test_sources, test_replaced = index_reports(args.test)
         test_sources, excluded = split_test(train_sources, dev_sources, test_sources, args.test_new_only)
-        train, train_skipped = load_reports(train_sources, args.phase_features)
-        development, dev_skipped = load_reports(dev_sources, args.phase_features)
-        test, test_skipped = load_reports(test_sources, args.phase_features)
+        train, train_skipped = load_reports(train_sources, args.phase_features, observation_padding=padding)
+        development, dev_skipped = load_reports(dev_sources, args.phase_features, observation_padding=padding)
+        test, test_skipped = load_reports(test_sources, args.phase_features, observation_padding=padding)
     except (KeyError, OSError, ValueError, zipfile.BadZipFile) as error:
         parser.error(str(error))
     replaced = {"train": train_replaced, "development": dev_replaced, "test": test_replaced}
@@ -294,7 +299,8 @@ def main():
     if len(train) < 3 or not test:
         parser.error("Need usable evidence for at least three training songs and one new test song.")
     report = {"feature_names": FEATURES + (PHASE_FEATURES if args.phase_features else ()),
-              "tolerances_ms": TOLERANCES, "train_tracks": len(train),
+              "tolerances_ms": TOLERANCES, "observation_padding_ms": max(TOLERANCES) if padding else None,
+              "train_tracks": len(train),
               "development_tracks": len(development), "test_tracks": len(test),
               "excluded_known_test_ids": excluded, "superseded_track_ids": replaced,
               "skipped_tracks": skipped, "experiments": []}

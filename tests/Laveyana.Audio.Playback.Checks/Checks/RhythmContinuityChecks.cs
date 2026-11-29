@@ -519,6 +519,13 @@ internal static partial class Program
         var metric=RhythmReportReplay.SeriesMetrics([0,48000,240000,480000],
             [0,48000,480000],3360);
         Require(metric.F1==1,"Series metrics counted beats outside annotated runs.");
+        long[] edgeBeats = [46_560, 50_400, 100_000], edgeTap = [48_000];
+        var narrow = RhythmReportReplay.SeriesMetrics(edgeBeats, edgeTap, 1_440);
+        Require(narrow.F1 == 1, "Historical observation window changed.");
+        var fixed30 = RhythmReportReplay.SeriesMetrics(edgeBeats, edgeTap, 1_440, 8_640);
+        var fixed50 = RhythmReportReplay.SeriesMetrics(edgeBeats, edgeTap, 2_400, 8_640);
+        Require(fixed30 == fixed50 && fixed30.F1 == 2d / 3,
+            "Fixed observation windows must keep the same prediction count at all tolerances.");
         var regular=Enumerable.Range(0,40).Select(i=>i*24000L).ToArray();
         Require(RhythmReportReplay.PhaseNull(regular,regular,3360)<.5,
             "Phase-null control did not distinguish a regular exact grid.");
