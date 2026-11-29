@@ -310,14 +310,7 @@ internal sealed class QueueSource : IPcmSource, IDisposable
         second[(inFrames * PlaybackFormat.Channels)..].Clear();
         outgoing.ApplyGain(buffer, normalize);
         incoming.ApplyGain(second, normalize);
-        for (int frame = 0; frame < buffer.Length / PlaybackFormat.Channels; frame++)
-        {
-            float progress = (float)(fadePosition + frame) / (fadeLength - 1);
-            (float enter, float leave) = HyperbolicFade.Gains(progress);
-            int index = frame * PlaybackFormat.Channels;
-            buffer[index] = buffer[index] * leave + second[index] * enter;
-            buffer[index + 1] = buffer[index + 1] * leave + second[index + 1] * enter;
-        }
+        HyperbolicFade.Mix(buffer, second, fadePosition, fadeLength);
     }
 
     /// <summary>Transfers ownership of the incoming reader to the current deck.</summary>
