@@ -32,6 +32,16 @@ class RankingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             split_test(train, train, test, True)
 
+    def test_fixed_observation_window_preserves_the_denominator(self):
+        taps = np.array([48_000])
+        beats = np.array([46_560, 50_400, 100_000])
+        self.assertEqual(series_counts(beats, taps, 1_440, 48_000), (1, 1, 1))
+        self.assertEqual(series_counts(beats, taps, 2_400, 48_000), (1, 2, 1))
+
+        for tolerance in (1_440, 2_400, 3_360, 4_800, 8_640):
+            self.assertEqual(series_counts(beats, taps, tolerance, 48_000,
+                                            observation_padding=8_640), (1, 2, 1))
+
     def test_cumulative_archives_are_split_before_features_are_loaded(self):
         known, updated, unavailable = ("A" * 64, "B" * 64, "C" * 64)
         with tempfile.TemporaryDirectory() as directory:

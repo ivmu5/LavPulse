@@ -7,9 +7,11 @@ using Laveyana.LavPulse.Tracks;
 /// <summary>Replays private diagnostic envelopes locally; never uploads audio or reports.</summary>
 internal static class RhythmReportReplay
 {
-    public static void Run(string path)
+    public static void Run(string path, bool fixedObservationWindow = false)
     {
         Console.WriteLine($"Report: {Path.GetFileName(path)}");
+        long? observationPadding = fixedObservationWindow ? PlaybackFormat.SampleRate * 180 / 1000 : null;
+        string seriesLabel = fixedObservationWindow ? "fixed observed series" : "series";
         using var zip = ZipFile.OpenRead(path);
         foreach (var entry in zip.Entries.Where(e => e.FullName.EndsWith("/diagnostics/energy.csv", StringComparison.Ordinal)))
         {
@@ -227,10 +229,10 @@ internal static class RhythmReportReplay
                     foreach (int ms in new[]{30,50,70,100,180})
                     {
                         long allowed=PlaybackFormat.SampleRate*ms/1000;
-                        var metric=SeriesMetrics(frames,taps,allowed);
-                        double nullF1=PhaseNull(frames,taps,allowed);
+                        var metric=SeriesMetrics(frames,taps,allowed,observationPadding);
+                        double nullF1=PhaseNull(frames,taps,allowed,observationPadding);
                         Console.WriteLine(FormattableString.Invariant(
-                            $"  {name} {ms}ms series: P/R/F1 {metric.P:F3}/{metric.R:F3}/{metric.F1:F3}; phase-null {nullF1:F3}, beats {frames.Length}"));
+                            $"  {name} {ms}ms {seriesLabel}: P/R/F1 {metric.P:F3}/{metric.R:F3}/{metric.F1:F3}; phase-null {nullF1:F3}, beats {frames.Length}"));
                     }
             int ClosePredicted = Close(grid.PredictedBeatFrames);
             long covered = grid.Sections.Sum(s => s.EndFrame - s.StartFrame);
@@ -269,7 +271,7 @@ internal static class RhythmReportReplay
 
     // Shift every beat by the same offset over one typical period, retaining
     // density, interval pattern and the original annotated runs.
-    internal static double PhaseNull(long[] beats,long[] taps,long tolerance)
+    internal static double PhaseNull(long[] beats,long[] taps,long tolerance,long? observationPadding=null)
     {
         if(beats.Length<2||taps.Length==0)return 0;
         var intervals=new List<long>();
@@ -287,20 +289,22 @@ internal static class RhythmReportReplay
         {
             long offset=(long)Math.Round((i/32d-.5)*period);
             for(int j=0;j<beats.Length;j++)shifted[j]=beats[j]+offset;
-            sum+=SeriesMetrics(shifted,taps,tolerance).F1;
+            sum+=SeriesMetrics(shifted,taps,tolerance,observationPadding).F1;
         }
         return sum/32;
     }
 
-    internal static (double P,double R,double F1) SeriesMetrics(long[] beats,long[] taps,long tolerance)
+    internal static (double P,double R,double F1) SeriesMetrics(long[] beats,long[] taps,long tolerance,
+        long? observationPadding=null)
     {
         if (taps.Length==0) return default;
+        long padding=observationPadding??tolerance;
         int matches=0,predictions=0,cursor=0;
         for (int start=0;start<taps.Length;)
         {
             int end=start+1;
             while (end<taps.Length && taps[end]-taps[end-1]<=2L*PlaybackFormat.SampleRate) end++;
-            long lo=taps[start]-tolerance,hi=taps[end-1]+tolerance;
+            long lo=taps[start]-padding,hi=taps[end-1]+padding;
             while (cursor<beats.Length && beats[cursor]<lo) cursor++;
             int first=cursor;
             while (cursor<beats.Length && beats[cursor]<=hi) cursor++;

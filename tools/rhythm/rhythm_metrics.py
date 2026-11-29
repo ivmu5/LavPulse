@@ -2,19 +2,23 @@
 import numpy as np
 
 
-def series_counts(beats, taps, tolerance, rate):
+def series_counts(beats, taps, tolerance, rate, *, observation_padding=None):
     """Return match, prediction and tap counts within tap series.
 
     Inputs must be sorted. The chronological greedy match maximizes cardinality
-    at fixed tolerance. Use timing_errors for minimum-error residuals.
+    at fixed tolerance. Pass the same observation_padding (in frames) at
+    every tolerance to compare F1 on a fixed set of predictions. The default
+    uses the historical tolerance-dependent padding. Use timing_errors for
+    minimum-error residuals.
     """
     if not len(taps):
         return 0, 0, 0
     matches = predicted = 0
     prediction_end = 0
+    padding = tolerance if observation_padding is None else observation_padding
     for run in np.split(taps, np.flatnonzero(np.diff(taps) > 2 * rate) + 1):
-        first = max(prediction_end, np.searchsorted(beats, run[0] - tolerance, side="left"))
-        prediction_end = np.searchsorted(beats, run[-1] + tolerance, side="right")
+        first = max(prediction_end, np.searchsorted(beats, run[0] - padding, side="left"))
+        prediction_end = np.searchsorted(beats, run[-1] + padding, side="right")
         predicted += prediction_end - first
         i = first
         j = 0
