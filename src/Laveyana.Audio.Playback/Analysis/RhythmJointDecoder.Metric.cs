@@ -112,7 +112,7 @@ internal static partial class RhythmJointDecoder
                 double best=double.NegativeInfinity;int parent=0;
                 for(int i=0;i<k;i++)
                 {
-                    double value=previous[i]-.35*Math.Abs(WrapSigned((bins[j]-bins[i])/(double)PhaseCount));
+                    double value=previous[i]-DiscretePhaseCost(bins[j],bins[i]);
                     if(value>best){best=value;parent=i;}
                 }
                 current[j]=best+observations[w][bins[j]];
