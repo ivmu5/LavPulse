@@ -2,7 +2,8 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Laveyana.Audio.Playback;
-using Laveyana.LavPulse.Controls;
+using Laveyana.Maui.UI.Themes;
+using SharedUi = Laveyana.Maui.UI.Controls.Ui;
 
 namespace Laveyana.LavPulse;
 
@@ -29,18 +30,18 @@ public sealed partial class MainPage
 
     private View CreatePerformanceView()
     {
-        var status = MixerStyle.Label("", 12, MixerColor.Muted);
+        var status = SharedUi.Text("", 12, UiColorRole.Muted);
         var detailed = new CheckBox { IsChecked = _performance?.Detailed ?? false };
         SemanticProperties.SetDescription(detailed, "Дополнительно измерять обновления экрана и память");
-        var explanation = MixerStyle.Label("Расширенный сбор добавляет экранные счётчики и выборки памяти. " +
-            "Экспорт копирует JSON в буфер обмена по запросу.", 11, MixerColor.Muted);
+        var explanation = SharedUi.Text("Расширенный сбор добавляет экранные счётчики и выборки памяти. " +
+            "Экспорт копирует JSON в буфер обмена по запросу.", 11, UiColorRole.Muted);
         var comment = new Entry { Placeholder = "Комментарий к проблеме (необязательно)", MaxLength = 160 };
-        var start = MixerStyle.Button("Начать новую сессию", primary: true);
-        var finish = MixerStyle.Button("Завершить сбор");
-        var reset = MixerStyle.Button("Сбросить");
-        var mark = MixerStyle.Button("Отметить проблему");
-        var refresh = MixerStyle.Button("Обновить показатели");
-        var export = MixerStyle.Button("Копировать системный JSON");
+        var start = SharedUi.Button("Начать новую сессию", primary: true);
+        var finish = SharedUi.Button("Завершить сбор");
+        var reset = SharedUi.Button("Сбросить");
+        var mark = SharedUi.Button("Отметить проблему");
+        var refresh = SharedUi.Button("Обновить показатели");
+        var export = SharedUi.Button("Копировать системный JSON");
 
         void Refresh()
         {
