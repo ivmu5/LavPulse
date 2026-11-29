@@ -87,21 +87,48 @@ internal static partial class Program
 
     private static void CheckAuditAutocorrelation()
     {
-        var ac=new RhythmAuditAutocorrelation();
-        var rng=new Random(20261128);
-        foreach(int count in new[]{1,17,128,801,1601})
+        var autocorrelation = new RhythmAuditAutocorrelation();
+        var rng = new Random(20261128);
+        int[] bins = [0, 1, 27, 87, 163, RhythmAuditAutocorrelation.Size / 2];
+        foreach (int count in new[] { 1, 17, 128, 801, 1601 })
         {
-            var samples=Enumerable.Range(0,count).Select(_=>rng.NextDouble()*2-1).ToArray();
-            var actual=new double[451];
-            ac.Accumulate(samples,actual,.37,default);
-            for(int lag=0;lag<actual.Length;lag++)
+            var expected = new double[451];
+            var actual = new double[expected.Length];
+            var spectralPower = new double[bins[^1] + 1];
+            var expectedPower = new double[bins.Length];
+            autocorrelation.Reset();
+            foreach (double scale in new[] { .37, .05, 1.1 })
             {
-                double expected=0;
-                for(int i=0;i+lag<count;i++)expected+=samples[i]*samples[i+lag]*.37;
-                Require(Math.Abs(expected-actual[lag])<=1e-8*Math.Max(1,Math.Abs(expected)),
-                    "FFT autocorrelation differs from the linear direct reference.");
+                var samples = Enumerable.Range(0, count).Select(_ => rng.NextDouble() * 2 - 1).ToArray();
+                autocorrelation.AddBand(samples, scale, default, spectralPower);
+                for (int lag = 0; lag < expected.Length; lag++)
+                    for (int i = 0; i + lag < count; i++)
+                        expected[lag] += scale * samples[i] * samples[i + lag];
+                for (int k = 0; k < expectedPower.Length; k++)
+                {
+                    double real = 0, imaginary = 0;
+                    for (int i = 0; i < count; i++)
+                    {
+                        double angle = -Math.Tau * bins[k] * i / RhythmAuditAutocorrelation.Size;
+                        (double sine, double cosine) = Math.SinCos(angle);
+                        real += cosine * samples[i];
+                        imaginary += sine * samples[i];
+                    }
+                    expectedPower[k] += real * real + imaginary * imaginary;
+                }
+                autocorrelation.CopyCorrelation(actual, default);
+                Require(actual.Zip(expected).All(p => WithinRoundoff(p.First, p.Second)),
+                    "Weighted FFT autocorrelation differs from the linear direct reference.");
+                Require(bins.Select(k => spectralPower[k]).Zip(expectedPower).All(p => WithinRoundoff(p.First, p.Second)),
+                    "Fourier tempogram power differs from the unweighted direct reference.");
             }
+            autocorrelation.Reset();
+            autocorrelation.CopyCorrelation(actual, default);
+            Require(actual.All(value => value == 0), "An empty autocorrelation window reused prior bands.");
         }
+
+        static bool WithinRoundoff(double actual, double expected) =>
+            Math.Abs(actual - expected) <= 1e-10 * Math.Max(1, Math.Abs(expected));
     }
 
     private static void CheckRoleSelector(RhythmAuditResult result)
