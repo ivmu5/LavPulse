@@ -39,6 +39,21 @@ internal static partial class Program
         }
         Require(gated.Closed, "The prefetch worker did not close its own stream.");
 
+        await CheckPrefetchStaleLease(bytes, length, token);
+
+        var failedWorker = new PcmReadAhead(new ObservedPcmStream(bytes,
+            _ => throw new InvalidOperationException("Failed file worker.")), length, 0);
+        try
+        {
+            try { await failedWorker.Completion.WaitAsync(token); }
+            catch (InvalidOperationException error) when (error.Message == "Failed file worker.") { }
+            bool reported = false;
+            try { _ = failedWorker.HasFrames(0, 1); }
+            catch (IOException error) { reported = error.InnerException is InvalidOperationException; }
+            Require(reported, "An unexpectedly stopped worker was treated as transient starvation.");
+        }
+        finally { failedWorker.Dispose(); }
+
         var shortFile = new PcmReadAhead(new MemoryStream(new byte[4]), 2, 0);
         try
         {
@@ -130,6 +145,66 @@ internal static partial class Program
     private static async Task WaitForPrefetch(Func<bool> ready, CancellationToken token)
     {
         while (!ready()) await Task.Delay(1, token);
+    }
+
+    private static async Task CheckPrefetchStaleLease(byte[] bytes, int length, CancellationToken token)
+    {
+        const int oldBlock = PcmReadAhead.PageFrames;
+        const int target = 6 * PcmReadAhead.PageFrames;
+        using var finishOld = new ManualResetEventSlim();
+        using var finishLease = new ManualResetEventSlim();
+        var oldStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var staleLease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workerSkippedTarget = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var targetStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stream = new ObservedPcmStream(bytes, frame =>
+        {
+            if (frame == oldBlock)
+            {
+                oldStarted.TrySetResult();
+                finishOld.Wait(token);
+            }
+            else if (frame == target + PcmReadAhead.PageFrames) workerSkippedTarget.TrySetResult();
+            else if (frame == target) targetStarted.TrySetResult();
+        });
+        var loader = new PcmReadAhead(stream, length, 0, () =>
+        {
+            staleLease.TrySetResult();
+            finishLease.Wait(token);
+        });
+        Task<bool>? reader = null;
+        try
+        {
+            await oldStarted.Task.WaitAsync(token);
+            loader.Reposition(target);
+            reader = Task.Run(() => loader.HasFrames(target, 1), token);
+            await staleLease.Task.WaitAsync(token);
+            finishOld.Set();
+            await workerSkippedTarget.Task.WaitAsync(token);
+            Require(!targetStarted.Task.IsCompleted, "Worker overwrote a page while it was leased.");
+            finishLease.Set();
+            Require(!await reader.WaitAsync(token), "The stale lease returned frames from the wrong generation.");
+            // Do not issue a second read or advance the cursor to rescue the worker.
+            await targetStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+            await WaitForPrefetch(() => loader.HasFrames(target, 1), token);
+        }
+        finally
+        {
+            finishOld.Set();
+            finishLease.Set();
+            if (reader is not null) await reader.WaitAsync(token);
+            loader.Dispose();
+            await loader.Completion.WaitAsync(token);
+        }
+    }
+
+    private sealed class ObservedPcmStream(byte[] bytes, Action<long> beforeRead) : MemoryStream(bytes)
+    {
+        public override int Read(Span<byte> buffer)
+        {
+            beforeRead(Position / PlaybackFormat.Pcm16FrameBytes);
+            return base.Read(buffer);
+        }
     }
 
     private sealed class GatedPcmStream(byte[] bytes) : MemoryStream(bytes)
