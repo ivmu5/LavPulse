@@ -55,7 +55,9 @@ public sealed partial class MainPage
             // Do not serialize the growing report on the UI thread. Accepted taps are
             // drained on normal shutdown, even after the playback lifetime is cancelled.
             int count = await Task.Run(() => _reports.AppendBeatTapAsync(id, track.Name, track.Title, track.Artist,
-                analysis, tap, CancellationToken.None));
+                analysis, tap, CancellationToken.None, track.Waveform));
+            var saved = await _reports.ReadTrackAsync(id, CancellationToken.None);
+            if (!_closed && saved is not null) ShowAdaptiveGrid(track, saved);
             if (!_closed && count == 1) NotifyStatus("Диагностика", $"«{track.Title}» добавлен в отчёт.");
         }
         catch (Exception ex)
@@ -78,17 +80,49 @@ public sealed partial class MainPage
             var file = _library.Find(track);
             if (file?.LocalPath is not { } path) return;
             string id = Path.GetFileNameWithoutExtension(path);
-            var reports = await _reports.ReadAllAsync(_lifetime.Token);
-            if (_closed) return;
-            var saved = reports.FirstOrDefault(item => item.Id == id);
-            if (saved is not null)
-                deck.RestoreBassTaps(track, (saved.BeatTaps ?? []).Select(item => item.Frame).ToArray());
+            await _pendingBeatWrites;
+            var saved = await _reports.ReadTrackAsync(id, _lifetime.Token);
+            if (_closed || saved is null) return;
+            var frames = (saved.BeatTaps ?? []).Select(item => item.Frame).ToArray();
+            _view.CurrentDeck.RestoreBassTaps(track, frames);
+            _view.IncomingDeck.RestoreBassTaps(track, frames);
+            ShowAdaptiveGrid(track, saved);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
         {
             if (!_closed) System.Diagnostics.Debug.WriteLine("Could not restore manual beats: " + ex);
         }
+    }
+
+    private void ShowAdaptiveGrid(CachedTrack track, TrackIssueReport report)
+    {
+        var result = report.AdaptiveGrid;
+        var grid = report.UseAdaptiveGrid && result?.TotalFrames == track.Waveform.TotalFrames &&
+            result?.Version == AdaptiveGridAnalyzer.Version ? result.Grid : null;
+        int count = report.BeatTaps?.Count ?? 0;
+        _view.CurrentDeck.SetAdaptiveGrid(track, grid, count);
+        _view.IncomingDeck.SetAdaptiveGrid(track, grid, count);
+    }
+
+    private void SelectAdaptiveGrid(CachedTrack track, bool enabled)
+    {
+        if (_closed) return;
+        _pendingBeatWrites = SelectAdaptiveGridAsync(_pendingBeatWrites, track, enabled);
+    }
+
+    private async Task SelectAdaptiveGridAsync(Task previous, CachedTrack track, bool enabled)
+    {
+        try
+        {
+            await previous;
+            if (_library.Find(track) is not { LocalPath: { } path }) return;
+            string id = Path.GetFileNameWithoutExtension(path);
+            await Task.Run(() => _reports.SetAdaptiveGridEnabledAsync(id, enabled, CancellationToken.None));
+            var saved = await _reports.ReadTrackAsync(id, CancellationToken.None);
+            if (!_closed && saved is not null) ShowAdaptiveGrid(track, saved);
+        }
+        catch (Exception ex) { NotifyStatus("Ритм", "Не удалось изменить сетку: " + ex.Message); }
     }
 
     private async Task<bool> AddReportMarkAsync(CachedTrack track, TrackReportSelection selection)

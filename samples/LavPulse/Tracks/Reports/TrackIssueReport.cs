@@ -22,6 +22,8 @@ internal sealed record TrackIssueReport(
 {
     /// <summary>Individual user-tapped bass attacks in the order they were heard.</summary>
     public List<ManualBeatTap> BeatTaps { get; init; } = [];
+    public AdaptiveGridResult? AdaptiveGrid { get; init; }
+    public bool UseAdaptiveGrid { get; init; } = true;
 }
 
 /// <summary>

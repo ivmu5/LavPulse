@@ -90,7 +90,7 @@ internal sealed class TrackReportStore(string filePath)
 
     /// <summary>Stores a bass tap and auto-enrolls its track in a single atomic operation.</summary>
     public async Task<int> AppendBeatTapAsync(string id, string fileName, string title, string? artist,
-        string analysis, ManualBeatTap tap, CancellationToken token)
+        string analysis, ManualBeatTap tap, CancellationToken token, Laveyana.Audio.Playback.TrackWaveform? waveform = null)
     {
         ValidateId(id);
         if (tap.Frame < 0 || tap.TimingToleranceMilliseconds is < 0 or > 1500 ||
@@ -114,13 +114,41 @@ internal sealed class TrackReportStore(string filePath)
             {
                 FileName = fileName, Title = title, Artist = artist,
                 Analysis = index < 0 ? analysis : item.Analysis,
-                BeatTaps = taps
+                BeatTaps = taps,
+                AdaptiveGrid = waveform is null ? item.AdaptiveGrid : AdaptiveGridAnalyzer.Analyze(waveform, taps)
             };
             if (index < 0) _items.Add(item);
             else _items[index] = item;
             try { await PersistAsync(token).ConfigureAwait(false); }
             catch { _items = before; throw; }
             return taps.Count;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<TrackIssueReport?> ReadTrackAsync(string id, CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await EnsureLoadedAsync(token).ConfigureAwait(false);
+            return _items!.FirstOrDefault(x => x.Id == id);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task SetAdaptiveGridEnabledAsync(string id, bool enabled, CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await EnsureLoadedAsync(token).ConfigureAwait(false);
+            int index = _items!.FindIndex(x => x.Id == id);
+            if (index < 0) return;
+            var previous = _items[index];
+            _items[index] = previous with { UseAdaptiveGrid = enabled };
+            try { await PersistAsync(token).ConfigureAwait(false); }
+            catch { _items[index] = previous; throw; }
         }
         finally { _gate.Release(); }
     }
