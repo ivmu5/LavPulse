@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -13,21 +14,121 @@ const int blockFrames = PlaybackFormat.BlockFrames;
 const int channels = PlaybackFormat.Channels;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 string target = args.Length == 0 ? "all" : args[0];
-if (args.Length > 1 || target is not ("all" or "tempo" or "equalizer" or "queue" or "analysis" or "archive"))
+if (args.Length > 1 || target is not ("all" or "tempo" or "equalizer" or "queue" or "analysis" or "archive" or
+    "fft" or "audit" or "crossfade" or "mixer"))
 {
-    Console.Error.WriteLine("Usage — LavPulse.Benchmarks [all|tempo|equalizer|queue|analysis|archive]");
+    Console.Error.WriteLine("Usage — LavPulse.Benchmarks [all|tempo|equalizer|queue|analysis|archive|fft|audit|crossfade|mixer]");
     return 2;
 }
 var version = typeof(TrackWaveform).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 Console.Error.WriteLine($"{RuntimeInformation.FrameworkDescription} {RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture}");
 Console.Error.WriteLine($"LavPulse {version}");
-Console.WriteLine("scenario,repeats,mean_ms,p50_ms,p95_ms,p99_ms,mean_allocated_bytes,gen0,gen1,gen2,peak_process_mib,median_rtf,operations_per_sec,zip_bytes,sha256");
+Console.WriteLine("scenario,repeats,mean_ms,p50_ms,p95_ms,p99_ms,mean_allocated_bytes,gen0,gen1,gen2,peak_process_mib,median_rtf,operations_per_sec,zip_bytes,sha256,max_ms");
 if (target is "all" or "tempo") RunTempo();
 if (target is "all" or "equalizer") RunEqualizer();
 if (target is "all" or "queue") RunQueue();
 if (target is "all" or "analysis") RunAnalysis();
 if (target is "all" or "archive") RunArchive();
+if (target is "all" or "fft") RunFft();
+if (target is "all" or "audit") RunAudit();
+if (target is "all" or "crossfade") RunCrossfade();
+if (target is "all" or "mixer") RunMixer();
 return 0;
+
+static void RunFft()
+{
+    foreach (int size in new[] { 512, 2048, 4096, 8192 })
+    {
+        var plan = new RhythmFftPlan(size);
+        var input = new Complex[size];
+        var work = new Complex[size];
+        var signal = StereoSignal(size);
+        for (int i = 0; i < size; i++)
+            input[plan.Reverse(i)] = new Complex(signal[2 * i], signal[2 * i + 1]);
+        Measure($"radix2-fft-{size}", 128, 1024, () =>
+        {
+            input.AsSpan().CopyTo(work);
+            plan.Transform(work);
+        }, () => Hash<Complex>(work));
+    }
+}
+
+static void RunAudit()
+{
+    const int seconds = 120;
+    int count = seconds * RhythmAuditFlux.Rate;
+    int hop = RhythmAuditFlux.HopFrames;
+    var spectrum = new RhythmSpectrumFrame[count];
+    var env = new RhythmEnergy[count];
+    var random = new Random(291126);
+    double phase = 0;
+    for (int i = 0; i < count; i++)
+    {
+        phase += 1d / (i < count / 2 ? 49 : 40);
+        float pulse = (float)Math.Exp(-10 * (phase - Math.Floor(phase)));
+        float noise = random.NextSingle() * .04f;
+        spectrum[i] = new RhythmSpectrumFrame((long)i * hop, pulse, .7f * pulse, .2f * pulse + noise, noise, .5f * pulse);
+        env[i] = new RhythmEnergy(pulse, .4f * pulse, .1f * pulse + noise);
+    }
+
+    RhythmAuditResult? result = null;
+    Measure("diagnostic-audit-decoder", 3, 18,
+        () => result = RhythmJointDecoder.Analyze(spectrum, (long)count * hop, default, env, hop),
+        () => Hash<long>(new[] { result!.Baseline, result.Joint, result.HybridTempogram, result.Alternative }
+            .Concat(result.MetricPaths.Select(path => path.Path))
+            .Concat(result.RefinedMetricPaths.Select(path => path.Path))
+            .SelectMany(path => path.Beats.Select(beat => beat.Frame).Prepend(path.Beats.LongLength)).ToArray()),
+        inputSeconds: seconds);
+}
+
+static void RunCrossfade()
+{
+    var outgoing = StereoSignal(blockFrames);
+    var incoming = StereoSignal(blockFrames + 1)[..outgoing.Length];
+    var block = new float[outgoing.Length];
+    // Use the same runner to compare source revisions before Mix was present.
+    var method = typeof(HyperbolicFade).GetMethod("Mix", BindingFlags.NonPublic | BindingFlags.Static);
+    CrossfadeMix mix = method is null ? ScalarMix : method.CreateDelegate<CrossfadeMix>();
+    const int fadeLength = 12 * rate;
+    int position = 0;
+    void Render(float[] output)
+    {
+        outgoing.AsSpan().CopyTo(output);
+        mix(output, incoming, position, fadeLength);
+        position = (position + blockFrames) % (fadeLength - blockFrames + 1);
+    }
+    Measure("hyperbolic-crossfade", 512, 4096, () => Render(block), () =>
+    {
+        position = 0;
+        return HashAudio(Render, block, 4096);
+    }, inputSeconds: blockFrames / (double)rate);
+
+    static void ScalarMix(Span<float> output, ReadOnlySpan<float> input, int first, int length)
+    {
+        for (int i = 0; i < output.Length / 2; i++)
+        {
+            var (enter, leave) = HyperbolicFade.Gains((float)(first + i) / (length - 1));
+            output[2 * i] = output[2 * i] * leave + input[2 * i] * enter;
+            output[2 * i + 1] = output[2 * i + 1] * leave + input[2 * i + 1] * enter;
+        }
+    }
+}
+
+static void RunMixer()
+{
+    var block = new float[blockFrames * channels];
+    var tracks = new[] { 1021, 1019, 1009, 997 }.Select(StereoSignal).ToArray();
+    foreach (int decks in new[] { 2, 4 })
+    {
+        PcmMixer Create() => new(tracks.Take(decks).Select(samples => new PcmInput(new RepeatPcm(samples), .2f)));
+        var mixer = Create();
+        Measure($"pcm-mixer-{decks}-decks", 512, 4096, () => mixer.Render(block), () =>
+        {
+            var fresh = Create();
+            return HashAudio(buffer => fresh.Render(buffer), block, 4096);
+        }, inputSeconds: blockFrames / (double)rate);
+    }
+}
 
 static void RunTempo()
 {
@@ -54,13 +155,22 @@ static void RunEqualizer()
     var block = new float[blockFrames * channels];
     foreach (int bands in new[] { 0, 1, 6, 10 })
     {
-        var eq = new MasterEqualizerSource(new RepeatPcm(pcm));
         var profile = EqualizerSettings.Flat.WithEnabled(bands > 0);
         for (int i = 0; i < bands; i++) profile = profile.WithGain(i, (i & 1) == 0 ? 8 : -7);
-        eq.Configure(profile);
-        eq.Reset();
+        MasterEqualizerSource Create()
+        {
+            var filter = new MasterEqualizerSource(new RepeatPcm(pcm));
+            filter.Configure(profile);
+            filter.Reset();
+            return filter;
+        }
+        var eq = Create();
         Measure($"master-equalizer-{bands}", 512, 4096,
-            () => ReadBlock(eq, block), () => Hash<float>(block), inputSeconds: blockFrames / (double)rate);
+            () => ReadBlock(eq, block), () =>
+            {
+                var fresh = Create();
+                return HashAudio(buffer => ReadBlock(fresh, buffer), block, 4096);
+            }, inputSeconds: blockFrames / (double)rate);
     }
 }
 
@@ -75,11 +185,39 @@ static void RunQueue()
         using (var writer = new BinaryWriter(File.Create(path)))
             for (int repeat = 0; repeat < 128; repeat++)
                 foreach (float sample in pcm) writer.Write((short)Math.Round(sample * 32767));
-        using var queue = new QueueSource();
-        queue.SetFirst(new CachedTrack("Synthetic", path, new TrackWaveform([], 128L * blockFrames, blockFrames)));
-        queue.SetRepeatOne(true);
+        var track = new CachedTrack("Synthetic", path, new TrackWaveform([], 128L * blockFrames, blockFrames));
+        QueueSource Create()
+        {
+            var source = new QueueSource();
+            source.SetFirst(track);
+            source.SetRepeatOne(true);
+            return source;
+        }
+        using var queue = Create();
         Measure("pcm-queue-single-deck", 512, 4096,
-            () => ReadBlock(queue, block), () => Hash<float>(block), inputSeconds: blockFrames / (double)rate);
+            () => ReadBlock(queue, block), () => Signature(seek: false), inputSeconds: blockFrames / (double)rate);
+        int position = 0;
+        Measure("pcm-queue-with-seek", 512, 4096,
+            () => SeekAndRead(queue, block, ref position), () => Signature(seek: true),
+            inputSeconds: blockFrames / (double)rate);
+
+        string Signature(bool seek)
+        {
+            using var fresh = Create();
+            int start = 0;
+            return HashAudio(buffer =>
+            {
+                if (seek) SeekAndRead(fresh, buffer, ref start);
+                else ReadBlock(fresh, buffer);
+            }, block, 4096);
+        }
+
+        void SeekAndRead(QueueSource source, float[] buffer, ref int index)
+        {
+            index = (index + 8191) % (127 * blockFrames);
+            if (!source.TrySeek(track, index)) throw new InvalidOperationException("The benchmark seek was refused.");
+            ReadBlock(source, buffer);
+        }
     }
     finally
     {
@@ -173,7 +311,7 @@ static void Measure(string scenario, int warmup, int repetitions, Action operati
     long? size = archiveSize?.Invoke();
     using var process = Process.GetCurrentProcess();
     double peak = process.PeakWorkingSet64 / 1048576d;
-    Console.WriteLine($"{scenario},{repetitions},{elapsed.Average():F6},{median:F6},{Percentile(.95):F6},{Percentile(.99):F6},{allocated / (double)repetitions:F0},{gen0},{gen1},{gen2},{peak:F1},{rtf:F6},{1000 / elapsed.Average():F3},{size},{signature()}");
+    Console.WriteLine($"{scenario},{repetitions},{elapsed.Average():F6},{median:F6},{Percentile(.95):F6},{Percentile(.99):F6},{allocated / (double)repetitions:F0},{gen0},{gen1},{gen2},{peak:F1},{rtf:F6},{1000 / elapsed.Average():F3},{size},{signature()},{elapsed[^1]:F6}");
 
     double Percentile(double p) => elapsed[(int)Math.Ceiling(p * elapsed.Length) - 1];
 }
@@ -191,6 +329,17 @@ static float[] StereoSignal(int frames)
 
 static string Hash<T>(T[] data) where T : unmanaged =>
     Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(data.AsSpan())));
+
+static string HashAudio(Action<float[]> render, float[] block, int repeats)
+{
+    using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    for (int i = 0; i < repeats; i++)
+    {
+        render(block);
+        hash.AppendData(MemoryMarshal.AsBytes(block.AsSpan()));
+    }
+    return Convert.ToHexString(hash.GetHashAndReset());
+}
 
 static void ReadBlock(IPcmSource source, float[] block)
 {
@@ -219,3 +368,5 @@ sealed class RepeatPcm(float[] data, int totalFrames = int.MaxValue) : IPcmSourc
         return frames;
     }
 }
+
+delegate void CrossfadeMix(Span<float> output, ReadOnlySpan<float> input, int fadePosition, int fadeLength);

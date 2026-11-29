@@ -8,6 +8,8 @@ dotnet run --project tools/benchmark/LavPulse.Benchmarks.csproj -c Release -- al
 
 Choose `tempo`, `equalizer`, `queue`, `analysis` or `archive` to isolate a scenario in a fresh process. The input is generated with fixed seeds. The CSV includes latency percentiles, allocation and GC counters, process peak working set, throughput, real-time factor, ZIP size and a result hash where applicable. Hashes are intended for comparisons on the same platform and runtime. For ZIPs the hash covers decompressed entry contents other than build metadata.
 
+The `fft` scenario measures the shared radix-two kernel at 512, 2048, 4096 and 8192 points. `audit` starts from generated, variable-tempo envelopes. `crossfade` measures only the mixing kernel. `mixer` exercises two or four PCM inputs at the shared sample rate. `queue` also includes a deterministic seek workload. CSV includes the maximum observed duration. Audio checksums cover 4096 replayed blocks from a fresh state. Validation and hashing run outside the timed section.
+
 Build the same harness against each checked-out revision. Pass an absolute source directory in `LavPulseSourceRoot` and different output directories for the two builds.
 
 ```sh
@@ -22,3 +24,5 @@ Compare alternating runs with the same runtime, CPU affinity and tiered compilat
 Команда выше запускает синтетические сценарии с фиксированными входами. Запуск отдельного сценария в новом процессе позволяет сравнить время, перцентили, аллокации, GC, пиковую память процесса и скорость обработки. Для анализа и аудиоблоков указывается отношение времени обработки к длительности входного PCM. Контрольная сумма рассчитана на сравнение одной платформы и версии рантайма.
 
 Параметр `LavPulseSourceRoot` задаёт абсолютный путь к проверяемому checkout. Собирайте один и тот же тестовый проект для двух версий. Чередуйте прогоны после прогрева с одинаковыми настройками CPU и JIT. Чтение PCM измеряется с прогретым файловым кэшем, а ZIP формируется в памяти. Задержки визуализации, пропуски на системном аудиовыходе и энергопотребление измеряются на целевом устройстве отдельно.
+
+Дополнительные сценарии измеряют FFT четырёх размеров, диагностическое декодирование готовых огибающих, ядро кроссфейда, смесь двух или четырёх PCM-источников и очередь с частой перемоткой. CSV содержит максимальную длительность блока. Контрольная сумма аудио охватывает 4096 блоков отдельного воспроизводимого прогона вне замера.
