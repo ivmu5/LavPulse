@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Laveyana.Audio.Playback;
 
-/// <summary>Shared immutable radix-2 plan; callers own their scratch arrays.
+/// <summary>Shared immutable FFT plan; callers own their scratch arrays.
 /// Different sample rates, windows and hop clocks remain separate.</summary>
 internal sealed class RhythmFftPlan
 {
@@ -16,12 +16,9 @@ internal sealed class RhythmFftPlan
         _size=size;
         _twiddle=Enumerable.Range(0,size/2)
             .Select(i=>Complex.FromPolarCoordinates(1,-Math.Tau*i/size)).ToArray();
-        _reverse=Enumerable.Range(0,size).Select(value=>
-        {
-            int x=value,r=0;
-            for(int j=1;j<size;j<<=1){r=(r<<1)|(x&1);x>>=1;}
-            return r;
-        }).ToArray();
+        _reverse = new int[size];
+        for (int i = 1; i < size; i++)
+            _reverse[i] = (_reverse[i >> 1] >> 1) | ((i & 1) * (size / 2));
     }
 
     internal int Reverse(int index)=>_reverse[index];
@@ -32,16 +29,36 @@ internal sealed class RhythmFftPlan
     internal void Transform(Span<Complex> buffer,CancellationToken token=default)
     {
         if(buffer.Length!=_size)throw new ArgumentException("FFT scratch size.",nameof(buffer));
-        for(int length=2;length<=_size;length<<=1)
+        // Fuse pairs of radix-2 stages. Intermediate butterflies stay in
+        // locals and still use the original twiddles and order of operations.
+        int length = 2;
+        for (; length <= _size / 2; length *= 4)
         {
             token.ThrowIfCancellationRequested();
-            int half=length/2,step=_size/length;
-            for(int start=0;start<_size;start+=length)
-                for(int j=0;j<half;j++)
+            int quarter = length / 2, group = 2 * length, step = _size / group;
+            for (int start = 0; start < _size; start += group)
+                for (int j = 0; j < quarter; j++)
                 {
-                    Complex even=buffer[start+j],odd=buffer[start+j+half]*_twiddle[j*step];
-                    buffer[start+j]=even+odd;buffer[start+j+half]=even-odd;
+                    int i = start + j, k = i + quarter;
+                    Complex a = buffer[i], b = buffer[k] * _twiddle[j * step * 2];
+                    Complex c = buffer[i + length], d = buffer[k + length] * _twiddle[j * step * 2];
+                    Complex low = a + b, high = a - b;
+                    Complex lowRotated = (c + d) * _twiddle[j * step];
+                    Complex highRotated = (c - d) * _twiddle[(j + quarter) * step];
+                    buffer[i] = low + lowRotated;
+                    buffer[i + length] = low - lowRotated;
+                    buffer[k] = high + highRotated;
+                    buffer[k + length] = high - highRotated;
                 }
+            if (group == _size) return;
+        }
+        token.ThrowIfCancellationRequested();
+        int half = _size / 2;
+        for (int j = 0; j < half; j++)
+        {
+            Complex even = buffer[j], odd = buffer[j + half] * _twiddle[j];
+            buffer[j] = even + odd;
+            buffer[j + half] = even - odd;
         }
     }
 }

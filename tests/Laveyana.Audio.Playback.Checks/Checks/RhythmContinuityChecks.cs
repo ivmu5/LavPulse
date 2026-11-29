@@ -280,7 +280,7 @@ internal static partial class Program
 
     private static void CheckSharedRhythmFft()
     {
-        foreach(int size in new[]{512,2048,4096})
+        foreach(int size in new[]{2,4,8,512,2048,4096,8192})
         {
             var plan=new RhythmFftPlan(size);
             var original=Enumerable.Range(0,size).Select(i=>new System.Numerics.Complex(
@@ -306,7 +306,9 @@ internal static partial class Program
                     }
             }
             plan.Transform(actual);
-            Require(actual.SequenceEqual(old),"Shared FFT changed reference arithmetic.");
+            Require(System.Runtime.InteropServices.MemoryMarshal.AsBytes(actual.AsSpan()).SequenceEqual(
+                System.Runtime.InteropServices.MemoryMarshal.AsBytes(old.AsSpan())),
+                $"Shared FFT changed reference arithmetic at size {size}.");
         }
     }
 
