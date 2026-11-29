@@ -110,24 +110,54 @@ def artist_group(annotation):
     return " ".join(artist.casefold().split()) or "<unknown>"
 
 
-def load_reports(paths, with_phase=False):
-    tracks = {}
+def index_reports(paths):
+    """Read only the annotations. For cumulative exports, the last archive wins."""
+    sources, replaced = {}, set()
     for path in paths:
         with zipfile.ZipFile(path) as archive:
+            seen = set()
             for entry in archive.namelist():
                 if not entry.endswith("/annotations.json"):
                     continue
                 annotation = json.loads(archive.read(entry))[0]
                 ident = annotation["Id"].upper()
-                if ident in tracks:
-                    raise ValueError("Duplicate track SHA-256: " + ident)
+                if ident in seen:
+                    raise ValueError(f"Duplicate track SHA-256 within {path.name}: {ident}")
+                seen.add(ident)
+                if ident in sources:
+                    replaced.add(ident)
+                sources[ident] = (path, entry, annotation)
+    return sources, sorted(replaced)
+
+
+def load_reports(sources, with_phase=False):
+    """Read features only after the split and record tracks without usable evidence."""
+    grouped = {}
+    for ident, (path, entry, annotation) in sources.items():
+        grouped.setdefault(path, []).append((ident, entry, annotation))
+    required = ("metadata.txt", "rhythm-events.csv", "audit-baseline-beats.csv")
+    if with_phase:
+        required += ("audit-flux.csv", "energy.csv")
+    tracks = {}
+    skipped = {}
+    for path, members in grouped.items():
+        with zipfile.ZipFile(path) as archive:
+            names = set(archive.namelist())
+            for ident, entry, annotation in members:
+                taps = np.sort(np.array([t["Frame"] for t in annotation.get("BeatTaps") or []], dtype=np.int64))
+                if not len(taps):
+                    skipped[ident] = "no manual taps"
+                    continue
                 prefix = entry.removesuffix("annotations.json") + "diagnostics/"
+                missing = [name for name in required if prefix + name not in names]
+                if missing:
+                    skipped[ident] = "missing " + ", ".join(missing)
+                    continue
+
                 def read(name):
                     with archive.open(prefix + name + ".csv") as stream:
                         return pd.read_csv(stream)
-                taps = np.sort(np.array([t["Frame"] for t in annotation["BeatTaps"]], dtype=np.int64))
-                if not len(taps):
-                    raise ValueError("No manual taps for " + ident)
+
                 meta = archive.read(prefix + "metadata.txt").decode()
                 match = re.search(r"Sample rate: (\d+); total PCM frames: (\d+)", meta)
                 if not match or int(match[1]) != RATE or int(match[2]) <= 0:
@@ -137,16 +167,24 @@ def load_reports(paths, with_phase=False):
                 event_frames = events.frame.to_numpy(dtype=np.int64)
                 strengths = events[["strength", "kick_proxy", "snare_proxy",
                                     "hat_proxy", "bass_tail_proxy"]].to_numpy()
-                baseline = read("audit-baseline-beats").frame.to_numpy(dtype=np.int64)
-                if len(baseline) < 4 or not strictly_ordered(baseline) or not strictly_ordered(event_frames):
-                    raise ValueError("Insufficient or unordered evidence for " + ident)
+                baseline_data = read("audit-baseline-beats")
+                baseline = baseline_data.frame.to_numpy(dtype=np.int64)
+                if len(baseline) < 4 or not len(event_frames):
+                    skipped[ident] = "insufficient baseline beats or acoustic events"
+                    continue
+                if not strictly_ordered(baseline) or not strictly_ordered(event_frames):
+                    raise ValueError("Unordered evidence for " + ident)
                 if not np.isfinite(strengths).all():
                     raise ValueError("Nonfinite event evidence for " + ident)
                 base_period = np.median(np.diff(baseline))
-                candidates = [(name, read("beats" if name == "legacy" else name + "-beats"))
-                              for name in CONTROLS]
+                candidates = [("audit-baseline", baseline_data)]
+                for name in CONTROLS[1:]:
+                    file = "beats" if name == "legacy" else name + "-beats"
+                    if prefix + file + ".csv" in names:
+                        candidates.append((name, read(file)))
                 for name in ("metric-beats", "refined-metric-beats"):
-                    candidates.extend((name + ":" + str(i), g) for i, g in read(name).groupby("id"))
+                    if prefix + name + ".csv" in names:
+                        candidates.extend((name + ":" + str(i), g) for i, g in read(name).groupby("id"))
                 trace = phase_trace(read("audit-flux"), read("energy")) if with_phase else None
                 rows = []
                 for name, data in candidates:
@@ -161,7 +199,7 @@ def load_reports(paths, with_phase=False):
                     y = np.array([f1(beats, taps, ms) for ms in TOLERANCES])
                     rows.append((name, x, y))
                 tracks[ident] = (annotation["Title"], rows, len(taps), artist_group(annotation))
-    return tracks
+    return tracks, skipped
 
 
 def prepare(rows, all_paths):
@@ -235,20 +273,29 @@ def main():
     parser.add_argument("--phase-features", action="store_true",
                         help="Experimental 16 additional onset/half-beat contrast features (not the default)")
     parser.add_argument("--output", type=Path, help="Optional private JSON evaluation/model output")
+    parser.epilog = "Within each split, list cumulative archives from oldest to newest."
     args = parser.parse_args()
-    train = load_reports(args.train, args.phase_features)
-    development = load_reports(args.development, args.phase_features)
-    test = load_reports(args.test, args.phase_features)
     try:
-        test, excluded = split_test(train, development, test, args.test_new_only)
-    except ValueError as error:
+        train_sources, train_replaced = index_reports(args.train)
+        dev_sources, dev_replaced = index_reports(args.development)
+        test_sources, test_replaced = index_reports(args.test)
+        test_sources, excluded = split_test(train_sources, dev_sources, test_sources, args.test_new_only)
+        train, train_skipped = load_reports(train_sources, args.phase_features)
+        development, dev_skipped = load_reports(dev_sources, args.phase_features)
+        test, test_skipped = load_reports(test_sources, args.phase_features)
+    except (KeyError, OSError, ValueError, zipfile.BadZipFile) as error:
         parser.error(str(error))
+    replaced = {"train": train_replaced, "development": dev_replaced, "test": test_replaced}
+    skipped = {"train": train_skipped, "development": dev_skipped, "test": test_skipped}
+    print("Superseded track IDs", {split: len(ids) for split, ids in replaced.items()})
+    print("Tracks without usable evidence", {split: len(ids) for split, ids in skipped.items()})
     if len(train) < 3 or not test:
-        parser.error("Need at least three training songs and one new test song.")
+        parser.error("Need usable evidence for at least three training songs and one new test song.")
     report = {"feature_names": FEATURES + (PHASE_FEATURES if args.phase_features else ()),
               "tolerances_ms": TOLERANCES, "train_tracks": len(train),
               "development_tracks": len(development), "test_tracks": len(test),
-              "excluded_known_test_ids": excluded, "experiments": []}
+              "excluded_known_test_ids": excluded, "superseded_track_ids": replaced,
+              "skipped_tracks": skipped, "experiments": []}
     print("Training", len(train), "development", len(development), "test", len(test), "excluded", len(excluded))
     for all_paths in (False, True):
         loo = []
