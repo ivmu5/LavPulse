@@ -22,17 +22,17 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
     private struct State
     {
         public Voice? Current, Next;
-        public int FadeLength, FadePosition, CrossfadeFrames;
+        public int FadeLength, CrossfadeFrames;
         public bool Manual, AutoMix, RepeatOne, QueueEnabled, Disposed, NormalizeLoudness;
         public double Speed;
         public long? SeekFrame;
     }
 
     // A render lease prevents control CAS from replacing or disposing a voice
-    // in use. Only the position of a single-deck publication can change in place.
+    // in use. Transport fields are immutable within a publication.
     private sealed class Publication
     {
-        private readonly long _incomingPosition;
+        private readonly FadePositions? _fade;
         private long _currentPosition;
         private int _replaceOnRender;
 
@@ -41,17 +41,22 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
             State = state;
             _currentPosition = state.SeekFrame ?? state.Current?.Cursor.Position ?? 0;
             if (state.FadeLength != 0 && state.Next is { } next)
-                _incomingPosition = next.Cursor.Position;
+                _fade = new(_currentPosition, next.Cursor.Position);
         }
 
         public readonly State State;
 
-        public QueueSnapshot Snapshot => new(
-            State.Current is { } current ? new PlayingTrack(current.Track,
-                Volatile.Read(ref _currentPosition), current.Deck, State.Speed) : null,
-            State.FadeLength != 0 && State.Next is { } next
-                ? new PlayingTrack(next.Track, _incomingPosition, next.Deck) : null)
-            { MixPending = State.Manual };
+        public QueueSnapshot Snapshot
+        {
+            get
+            {
+                var (outgoing, incoming) = _fade?.Read() ?? (Volatile.Read(ref _currentPosition), 0L);
+                return new(
+                    State.Current is { } current ? new PlayingTrack(current.Track, outgoing, current.Deck, State.Speed) : null,
+                    _fade is not null && State.Next is { } next ? new PlayingTrack(next.Track, incoming, next.Deck) : null)
+                    { MixPending = State.Manual };
+            }
+        }
 
         public void PrepareControlEdit() => Interlocked.Exchange(ref _replaceOnRender, 1);
 
@@ -60,8 +65,56 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
             // Order the position update before checking for a racing edit. A
             // control edit that missed this check will sample the new cursor.
             if (State.Current is { } current)
-                Interlocked.Exchange(ref _currentPosition, current.Cursor.Position);
+            {
+                if (_fade is { } fade) fade.Write(current.Cursor.Position, State.Next!.Cursor.Position);
+                else Interlocked.Exchange(ref _currentPosition, current.Cursor.Position);
+            }
             return Volatile.Read(ref _replaceOnRender) == 0;
+        }
+    }
+
+    // The render owner writes the inactive slot. Readers validate its stamp
+    // across both loads because a slot can become inactive during a read.
+    private sealed class FadePositions(long outgoing, long incoming)
+    {
+        private struct Slot
+        {
+            public long Stamp, Outgoing, Incoming;
+        }
+
+        private Slot _first = new() { Outgoing = outgoing, Incoming = incoming };
+        private Slot _second;
+        private int _active;
+
+        private ref Slot At(int index) => ref (index == 0 ? ref _first : ref _second);
+
+        public void Write(long outgoingPosition, long incomingPosition)
+        {
+            int index = 1 - _active;
+            ref Slot slot = ref At(index);
+            long stamp = Interlocked.Increment(ref slot.Stamp);
+            Volatile.Write(ref slot.Outgoing, outgoingPosition);
+            Volatile.Write(ref slot.Incoming, incomingPosition);
+            Volatile.Write(ref slot.Stamp, stamp + 1);
+            Volatile.Write(ref _active, index);
+        }
+
+        public (long Outgoing, long Incoming) Read()
+        {
+            var spin = new SpinWait();
+            while (true)
+            {
+                ref Slot slot = ref At(Volatile.Read(ref _active));
+                long stamp = Volatile.Read(ref slot.Stamp);
+                if ((stamp & 1) == 0)
+                {
+                    long outgoingPosition = Volatile.Read(ref slot.Outgoing);
+                    long incomingPosition = Volatile.Read(ref slot.Incoming);
+                    Thread.MemoryBarrier();
+                    if (stamp == Volatile.Read(ref slot.Stamp)) return (outgoingPosition, incomingPosition);
+                }
+                spin.SpinOnce();
+            }
         }
     }
 
@@ -78,7 +131,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
     private readonly float[] _other = new float[PlaybackFormat.BlockFrames * PlaybackFormat.Channels];
 
     private const int RecoveryFrames = 128;
-    private int _recovery;
+    private int _recovery, _fadePosition; // Render-owner only.
     private long _readyFrames, _replacedFrames, _starvedReads;
 
     internal PcmPrefetchStatistics PrefetchStatistics => new(Interlocked.Read(ref _readyFrames),
@@ -266,8 +319,8 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
             finally
             {
                 if (retired is not null) _retired.Enqueue(retired);
-                bool unchanged = retired is null && state.FadeLength == 0 &&
-                    expected.State is { FadeLength: 0, Manual: false, SeekFrame: null };
+                bool unchanged = retired is null && expected.State.SeekFrame is null &&
+                    state.FadeLength == expected.State.FadeLength && state.Manual == expected.State.Manual;
                 Volatile.Write(ref _published, unchanged && expected.TryRefreshPosition()
                     ? expected : new Publication(state));
             }
@@ -311,6 +364,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
                             continue;
                         }
                         state.FadeLength = length;
+                        _fadePosition = 0;
                     }
                 }
 
@@ -318,7 +372,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
                 {
                     // Callers may request more than the native block size.
                     int frames = Math.Min(Math.Min(requested, _other.Length / PlaybackFormat.Channels),
-                        state.FadeLength - state.FadePosition);
+                        state.FadeLength - _fadePosition);
                     var fade = output[..(frames * PlaybackFormat.Channels)];
                     if (!current.Source.ReadyFor(frames, state.Speed) || !next.Source.ReadyFor(frames, 1))
                     {
@@ -326,11 +380,11 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
                         written += frames;
                         continue;
                     }
-                    MixFade(current, next, fade, state.Speed, state.FadePosition, state.FadeLength, state.NormalizeLoudness);
+                    MixFade(current, next, fade, state.Speed, _fadePosition, state.FadeLength, state.NormalizeLoudness);
                     if (pcmPrefetch) CountReal(fade, frames);
                     written += frames;
-                    state.FadePosition += frames;
-                    if (state.FadePosition == state.FadeLength)
+                    _fadePosition += frames;
+                    if (_fadePosition == state.FadeLength)
                     {
                         retired = Promote(ref state);
                     }
@@ -406,7 +460,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
         var previous = state.Current;
         state.Current = state.Next;
         state.Next = null;
-        state.FadeLength = state.FadePosition = 0;
+        state.FadeLength = 0;
         state.Speed = 1;
         state.SeekFrame = null;
         return previous;
@@ -425,7 +479,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
             state.Current = state.Next = null;
             state.Manual = false;
             state.SeekFrame = null;
-            state.FadeLength = state.FadePosition = 0;
+            state.FadeLength = 0;
             if (!Publish(expected, state)) continue;
             current?.Dispose();
             next?.Dispose();

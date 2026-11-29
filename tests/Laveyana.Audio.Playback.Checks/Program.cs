@@ -94,6 +94,7 @@ internal static partial class Program
             await CheckClearingPlaybackSuccessor(first, second);
             await CheckRepeatOne(first, second);
             CheckCrossfadeVectorParity();
+            await CheckCrossfadePublication(first, second);
             await CheckConcurrentQueueControl(first);
             await CheckStressAsync(directory, first, second);
             await CheckProductionPrefetch(directory, first, second);
