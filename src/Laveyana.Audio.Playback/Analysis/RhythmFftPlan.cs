@@ -25,10 +25,11 @@ internal sealed class RhythmFftPlan
     }
 
     internal int Reverse(int index)=>_reverse[index];
+    internal Complex Twiddle(int index) => _twiddle[index];
 
     /// <summary>Input is already in bit-reversed order. Preserve the exact
     /// original butterfly and arithmetic order for feature compatibility.</summary>
-    internal void Transform(Complex[] buffer,CancellationToken token=default)
+    internal void Transform(Span<Complex> buffer,CancellationToken token=default)
     {
         if(buffer.Length!=_size)throw new ArgumentException("FFT scratch size.",nameof(buffer));
         for(int length=2;length<=_size;length<<=1)
