@@ -142,6 +142,7 @@ internal static partial class Program
         var wave = new TrackWaveform([], total, hop) { Rhythm = traced };
         var auditFlux = energy.Select((e, i) => new RhythmSpectrumFrame((long)i * hop,
             e.Low, e.Low, e.Mid, e.High, e.High)).ToArray();
+        trace.AuditFlux = auditFlux;
         trace.AuditResult = RhythmJointDecoder.Analyze(auditFlux, total, default);
         var captured = ManualBeatTap.Capture(traced.BeatFrames[0] + 13, origin, 240, wave, "test-version");
         Require(captured.NearestBeatFrame == traced.BeatFrames[0] && captured.AppVersion == "test-version",
@@ -237,6 +238,23 @@ internal static partial class Program
                 rows.Any(row => row.Contains(",audit-baseline,hybrid-tempogram,", StringComparison.Ordinal)),
                 "A missing production grid lost audit results or produced phase confidence.");
         }
+        using var replayOutput = new StringWriter();
+        var consoleOutput = Console.Out;
+        try
+        {
+            Console.SetOut(replayOutput);
+            RhythmReportReplay.Run(rhythmUnavailableZip);
+        }
+        finally
+        {
+            Console.SetOut(consoleOutput);
+        }
+        string replay = replayOutput.ToString();
+        Require(replay.Contains("Archived confirmed BeatGrid unavailable", StringComparison.Ordinal) &&
+            replay.Contains("replayed-confirmed 70ms series:", StringComparison.Ordinal) &&
+            replay.Contains("hybrid-tempogram 70ms series:", StringComparison.Ordinal) &&
+            !replay.Contains("exported-confirmed", StringComparison.Ordinal),
+            "Replaying an archive without a confirmed grid should score the paths recomputed from the trace.");
         string missingZip = Path.Combine(root, "missing-original.zip");
         int missingErrors = await TrackReportArchive.CreateAsync([diagnosticReport], missingZip,
             _ => throw new FileNotFoundException("/private/path"), default,

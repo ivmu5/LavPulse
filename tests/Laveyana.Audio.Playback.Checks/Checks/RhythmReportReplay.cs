@@ -86,7 +86,9 @@ internal static class RhythmReportReplay
             using var annotations = JsonDocument.Parse(zip.GetEntry(prefix + "annotations.json")!.Open());
             var report = annotations.RootElement[0];
             var taps = report.GetProperty("BeatTaps").EnumerateArray().Select(t => t.GetProperty("Frame").GetInt64()).ToArray();
-            var oldBeats = ReadBeats(zip.GetEntry(prefix + "diagnostics/beats.csv")!);
+            var oldBeats = zip.GetEntry(prefix + "diagnostics/beats.csv") is { } archivedBeats
+                ? ReadBeats(archivedBeats)
+                : null;
             Array.Sort(taps);
             int Close(long[] beats) => MatchOneToOne(beats, taps, PlaybackFormat.SampleRate / 10);
             int Close180(long[] beats) => MatchOneToOne(beats, taps, PlaybackFormat.SampleRate * 180 / 1000);
@@ -129,16 +131,20 @@ internal static class RhythmReportReplay
                 }
             }
             else Console.WriteLine("  No spectral hypotheses; old report or insufficient evidence.");
-            var comparisons = new List<(string Name,long[] Frames)>
-            {
-                ("exported-confirmed",oldBeats),("replayed-confirmed",grid.BeatFrames),
+            var comparisons = new List<(string Name,long[] Frames)>();
+            if (oldBeats is null)
+                Console.WriteLine("  Archived confirmed BeatGrid unavailable. Replaying from diagnostic traces.");
+            else
+                comparisons.Add(("exported-confirmed",oldBeats));
+            comparisons.AddRange([
+                ("replayed-confirmed",grid.BeatFrames),
                 ("local",grid.RhythmHypotheses.Where(h=>h.IsLocalPreferred&&!h.IsRecoveryCandidate)
                     .SelectMany(h=>h.CandidateFrames).Order().Distinct().ToArray()),
                 ("global",grid.RhythmHypotheses.Where(h=>h.IsPreferred)
                     .SelectMany(h=>h.CandidateFrames).Order().Distinct().ToArray()),
                 ("family",grid.RhythmHypotheses.Where(h=>h.IsFamilyPreferred)
                     .SelectMany(h=>h.CandidateFrames).Order().Distinct().ToArray())
-            };
+            ]);
             foreach (var (name,auditPath) in new[] { ("audit-baseline",audit.Baseline),("joint",audit.Joint),("joint-alternative",audit.Alternative), ("hybrid-tempogram",audit.HybridTempogram) }
                 .Concat(audit.EnvelopePaths.Select(p=>(p.Name,p.Path))))
             {
@@ -201,9 +207,13 @@ internal static class RhythmReportReplay
                     }
             int ClosePredicted = Close(grid.PredictedBeatFrames);
             long covered = grid.Sections.Sum(s => s.EndFrame - s.StartFrame);
+            string archivedCount = FormatArchivedCount(oldBeats?.Length);
+            string archivedHits = FormatArchivedCount(oldBeats is null ? null : Close(oldBeats));
+            string archivedHits180 = FormatArchivedCount(oldBeats is null ? null : Close180(oldBeats));
+            string archivedCoverage = oldBeats is null ? "n/a" : FormattableString.Invariant($"{oldCovered / (double)total:P1}");
             Console.WriteLine(FormattableString.Invariant(
-                $"{report.GetProperty("Title").GetString()}: BPM={grid.Bpm:F1}; coverage={covered / (double)total:P1}; beats {oldBeats.Length}->{grid.BeatFrames.Length}; one-to-one taps within 100ms {Close(oldBeats)}->{Close(grid.BeatFrames)}/{taps.Length}; predictions {ClosePredicted}/{taps.Length}"));
-            Console.WriteLine(FormattableString.Invariant($"  coverage {oldCovered/(double)total:P1}->{covered/(double)total:P1}; one-to-one taps within 180ms {Close180(oldBeats)}->{Close180(grid.BeatFrames)}/{taps.Length}"));
+                $"{report.GetProperty("Title").GetString()}: BPM={grid.Bpm:F1}; coverage={covered / (double)total:P1}; beats {archivedCount}->{grid.BeatFrames.Length}; one-to-one taps within 100ms {archivedHits}->{Close(grid.BeatFrames)}/{taps.Length}; predictions {ClosePredicted}/{taps.Length}"));
+            Console.WriteLine(FormattableString.Invariant($"  coverage {archivedCoverage}->{covered/(double)total:P1}; one-to-one taps within 180ms {archivedHits180}->{Close180(grid.BeatFrames)}/{taps.Length}"));
             Console.WriteLine(FormattableString.Invariant($"  rhythm replay {watch.Elapsed.TotalMilliseconds:F1} ms; allocated {allocated / 1048576d:F2} MiB"));
             if (taps.Length >= 2)
             {
@@ -211,19 +221,24 @@ internal static class RhythmReportReplay
                 // Restrict prediction precision to the annotated span, and
                 // label it as such: sparse/subdivision taps can still bias it.
                 long tolerance = PlaybackFormat.SampleRate / 10;
-                var oldMetrics = Metrics(oldBeats, taps, tolerance);
                 var newMetrics = Metrics(grid.BeatFrames, taps, tolerance);
-                Console.WriteLine(FormattableString.Invariant($"  annotated-span P/R/F1: {oldMetrics.P:F3}/{oldMetrics.R:F3}/{oldMetrics.F1:F3} -> {newMetrics.P:F3}/{newMetrics.R:F3}/{newMetrics.F1:F3}; matched MAE ms {oldMetrics.MaeMs:F1}->{newMetrics.MaeMs:F1}"));
+                (double P, double R, double F1, double MaeMs)? oldMetrics =
+                    oldBeats is null ? null : Metrics(oldBeats, taps, tolerance);
+                string archivedMetrics = oldMetrics is { } m ? FormattableString.Invariant($"{m.P:F3}/{m.R:F3}/{m.F1:F3}") : "n/a";
+                string archivedMae = oldMetrics is { } old ? FormattableString.Invariant($"{old.MaeMs:F1}") : "n/a";
+                Console.WriteLine(FormattableString.Invariant($"  annotated-span P/R/F1: {archivedMetrics} -> {newMetrics.P:F3}/{newMetrics.R:F3}/{newMetrics.F1:F3}; matched MAE ms {archivedMae}->{newMetrics.MaeMs:F1}"));
             }
             foreach (var section in grid.Sections)
                 Console.WriteLine(FormattableString.Invariant($"  {section.StartFrame / (double)PlaybackFormat.SampleRate:F2}–{section.EndFrame / (double)PlaybackFormat.SampleRate:F2}s: {section.Bpm:F1} BPM"));
             foreach (var mark in report.GetProperty("Marks").EnumerateArray())
             {
                 long start = mark.GetProperty("StartFrame").GetInt64(), end = mark.GetProperty("EndFrame").GetInt64();
-                Console.WriteLine($"  Mark: {mark.GetProperty("Comment").GetString()} | beats {oldBeats.Count(f => f >= start && f < end)}->{grid.BeatFrames.Count(f => f >= start && f < end)}");
+                Console.WriteLine($"  Mark: {mark.GetProperty("Comment").GetString()} | beats {FormatArchivedCount(oldBeats?.Count(f => f >= start && f < end))}->{grid.BeatFrames.Count(f => f >= start && f < end)}");
             }
         }
     }
+
+    private static string FormatArchivedCount(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? "n/a";
 
     // Shift every beat by the same offset over one typical period, retaining
     // density, interval pattern and the original annotated runs.
