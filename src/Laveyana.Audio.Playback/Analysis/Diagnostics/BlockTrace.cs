@@ -4,13 +4,24 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-internal static class BlockTrace
+namespace Laveyana.Audio.Playback;
+
+internal static partial class BlockTrace
 {
     private const int MaximumBytes = 4 * 1024 * 1024;
     private const long MaximumTotal = 16L * 1024 * 1024 * 1024;
     private const int SchemaLimit = 65536;
 
-    internal static void Restore(Stream input, TextWriter output, CancellationToken token)
+    internal delegate void FloatRow(long frame, ReadOnlySpan<float> values);
+
+    internal static void Restore(Stream input, TextWriter output, CancellationToken token) =>
+        Read(input, output, null, 0, null, int.MaxValue, token);
+
+    internal static void ReadRegularFloat32(Stream input, string[] header, long hop, FloatRow row,
+        int maxRows, CancellationToken token) => Read(input, null, header, hop, row, maxRows, token);
+
+    private static void Read(Stream input, TextWriter? output, string[]? expectedHeader, long hop,
+        FloatRow? rowReader, int maxRows, CancellationToken token)
     {
         Span<byte> header = stackalloc byte[12];
         input.ReadExactly(header);
@@ -53,7 +64,10 @@ internal static class BlockTrace
         }
         int stride = widths.Sum();
         if (stride == 0) throw new InvalidDataException("The trace has no stored columns.");
-        output.WriteLine(string.Join(',', names.Select(EscapeCsv)));
+        if (rowReader is not null && (!names.AsSpan().SequenceEqual(expectedHeader) ||
+            clockIndex != 0 || first < 0 || step != hop || types[0] != "i64" || types.Skip(1).Any(t => t != "f32")))
+            throw new InvalidDataException("Unexpected typed trace schema.");
+        output?.WriteLine(string.Join(',', names.Select(EscapeCsv)));
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var blockDigest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         digest.AppendData(metadata);
@@ -62,6 +76,7 @@ internal static class BlockTrace
         Span<byte> prefix = stackalloc byte[44];
         Span<byte> checksum = stackalloc byte[32];
         Span<byte> cell = stackalloc byte[8];
+        Span<float> values = stackalloc float[widths.Length - 1];
         long blocks = 0, rows = 0;
         while (true)
         {
@@ -82,7 +97,7 @@ internal static class BlockTrace
                 return;
             }
             if (count <= 0 || rawSize != (long)count * stride || rawSize > MaximumBytes ||
-                stored is <= 0 or > MaximumBytes + SchemaLimit || rows + count > int.MaxValue ||
+                stored is <= 0 or > MaximumBytes + SchemaLimit || rows + count > maxRows ||
                 (rows + count) * stride > MaximumTotal)
                 throw new InvalidDataException("Invalid LPTR block dimensions.");
             if (clockIndex >= 0)
@@ -106,15 +121,22 @@ internal static class BlockTrace
                 int offset = 0;
                 for (int column = 0; column < widths.Length; column++)
                 {
-                    if (column != 0) output.Write(',');
+                    if (column != 0) output?.Write(',');
                     int width = widths[column];
                     for (int index = 0; index < width; index++)
                         cell[index] = raw[offset + index * count + row];
-                    WriteValue(output, types[column], width, cell,
-                        width == 0 ? Coordinate(rows + row) : 0);
+                    if (output is not null)
+                        WriteValue(output, types[column], width, cell, width == 0 ? Coordinate(rows + row) : 0);
+                    else if (column != 0)
+                    {
+                        float value = BinaryPrimitives.ReadSingleLittleEndian(cell);
+                        if (!float.IsFinite(value)) throw new InvalidDataException("Non-finite float32.");
+                        values[column - 1] = value;
+                    }
                     offset += width * count;
                 }
-                output.WriteLine();
+                if (rowReader is not null) rowReader(Coordinate(rows + row), values);
+                else output!.WriteLine();
             }
             blocks++;
             rows += count;

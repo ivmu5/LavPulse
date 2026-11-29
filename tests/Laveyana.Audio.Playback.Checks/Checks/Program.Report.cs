@@ -220,6 +220,45 @@ internal static partial class Program
                     "Audio option changed diagnostic bytes: " + entry.FullName);
             }
         }
+        string hybridZip = Path.Combine(root, "compact-typed.zip");
+        await TrackReportArchive.CreateAsync([diagnosticReport], hybridZip, _ => Path.Combine(root, tapId + ".mp3"),
+            default, (_, _) => Task.FromResult(new TrackDiagnosticSnapshot(wave, null, trace)),
+            "test-version", "test-platform", compact: true);
+        using (var hybrid = ZipFile.OpenRead(hybridZip))
+        {
+            Require(hybrid.Entries.Any(e => e.Name == "tables.json") &&
+                hybrid.Entries.All(e => e.Name is not ("audit-flux.csv" or "Tapped.mp3")),
+                "Compact export duplicated a logical table or linked the audio option to the format.");
+            using var binary = hybrid.Entries.Single(e => e.Name == "audit-flux.lptr").Open();
+            int rows = 0;
+            BlockTrace.ReadRegularFloat32(binary, TrackDiagnosticCsv.AuditColumns.Split(','), hop, (frame, bands) =>
+            {
+                Require(frame == auditFlux[rows].Frame && bands.Length == 5, "Compact audit clock changed.");
+                for (int band = 0; band < bands.Length; band++)
+                    Require(BitConverter.SingleToInt32Bits(bands[band]) ==
+                        BitConverter.SingleToInt32Bits(auditFlux[rows].Band(band)), "Compact audit lost float32 precision.");
+                rows++;
+            }, RhythmAuditFlux.MaxFrames, default);
+            Require(rows == auditFlux.Length, "Compact export lost the final block.");
+        }
+        string ReplayWithoutTiming(string archivePath)
+        {
+            using var output = new StringWriter();
+            var previous = Console.Out;
+            try
+            {
+                Console.SetOut(output);
+                RhythmReportReplay.Run(archivePath);
+            }
+            finally { Console.SetOut(previous); }
+            return string.Join('\n', output.ToString().Split('\n').Where(line =>
+                !line.StartsWith("Report:", StringComparison.Ordinal) &&
+                !line.StartsWith("  rhythm replay ", StringComparison.Ordinal)));
+        }
+        Require(ReplayWithoutTiming(detailedZip) == ReplayWithoutTiming(hybridZip),
+            "Typed audit export and legacy CSV changed the computed Replay output.");
+        Console.WriteLine("OK: hybrid archive clock, float32 bit patterns and Replay parity.");
+
         string rhythmUnavailableZip = Path.Combine(root, "rhythm-unavailable.zip");
         int rhythmUnavailableErrors = await TrackReportArchive.CreateAsync([diagnosticReport], rhythmUnavailableZip,
             key => Path.Combine(root, key + ".mp3"), default,

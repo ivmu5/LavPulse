@@ -132,7 +132,9 @@ public sealed partial class MainPage
             $"ручных ударов: {reports.Sum(r => r.BeatTaps?.Count ?? 0)}";
     }
 
-    private async Task<string?> ExportReportZipAsync(bool includeAudio)
+    private Task<string?> ExportReportZipAsync(bool includeAudio) => ExportReportZipAsync(includeAudio, compact: false);
+
+    private async Task<string?> ExportReportZipAsync(bool includeAudio, bool compact)
     {
         await _pendingBeatWrites;
         var reports = await _reports.ReadAllAsync(_lifetime.Token);
@@ -145,7 +147,7 @@ public sealed partial class MainPage
         }
         string suggested = "LavPulse_Report_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".zip";
 #if WINDOWS
-        return await ExportWindowsReportAsync(reports, suggested, includeAudio);
+        return await ExportWindowsReportAsync(reports, suggested, includeAudio, compact);
 #else
         string temporary = Path.Combine(FileSystem.CacheDirectory, Guid.NewGuid().ToString("N") + ".zip");
         try
@@ -153,7 +155,7 @@ public sealed partial class MainPage
             string platform = DeviceInfo.Current.Platform.ToString();
             await Task.Run(() => TrackReportArchive.CreateAsync(reports, temporary,
                 _trackStore.ReportAudioPath, _lifetime.Token, _library.AnalyzeDiagnosticAsync,
-                DiagnosticAppVersion, platform, includeAudio: includeAudio), _lifetime.Token);
+                DiagnosticAppVersion, platform, includeAudio: includeAudio, compact: compact), _lifetime.Token);
 #if ANDROID
             if (Window?.Handler?.PlatformView is not MainActivity activity)
                 throw new InvalidOperationException("Выбор файла недоступен.");

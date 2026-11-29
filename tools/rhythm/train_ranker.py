@@ -17,6 +17,7 @@ from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
 
 from rhythm_metrics import series_counts
+from report_tables import has_table, read_table
 
 RATE = 48000
 CONTROLS = ("audit-baseline", "envelope-decay", "envelope-hybrid",
@@ -149,14 +150,15 @@ def load_reports(sources, with_phase=False):
                     skipped[ident] = "no manual taps"
                     continue
                 prefix = entry.removesuffix("annotations.json") + "diagnostics/"
-                missing = [name for name in required if prefix + name not in names]
+                missing = [name for name in required if
+                           (not has_table(names, prefix, name.removesuffix(".csv")) if name.endswith(".csv")
+                            else prefix + name not in names)]
                 if missing:
                     skipped[ident] = "missing " + ", ".join(missing)
                     continue
 
                 def read(name):
-                    with archive.open(prefix + name + ".csv") as stream:
-                        return pd.read_csv(stream)
+                    return read_table(archive, names, prefix, name)
 
                 meta = archive.read(prefix + "metadata.txt").decode()
                 match = re.search(r"Sample rate: (\d+); total PCM frames: (\d+)", meta)

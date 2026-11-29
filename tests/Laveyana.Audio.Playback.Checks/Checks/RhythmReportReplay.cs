@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using Laveyana.Audio.Playback;
+using Laveyana.LavPulse.Tracks;
 
 /// <summary>Replays private diagnostic envelopes locally; never uploads audio or reports.</summary>
 internal static class RhythmReportReplay
@@ -64,7 +65,33 @@ internal static class RhythmReportReplay
                 grid = grid with { RhythmHypotheses = RhythmHypothesisAnalyzer.Analyze(flux, grid, total, default) };
             }
             RhythmAuditResult audit = RhythmAuditResult.Empty;
-            if (zip.GetEntry(prefix+"diagnostics/audit-flux.csv") is {} auditEntry)
+            if (zip.GetEntry(prefix + "diagnostics/audit-flux.lptr") is { } binaryAudit)
+            {
+                var manifestEntry = zip.GetEntry(prefix + "diagnostics/tables.json");
+                if (manifestEntry is null || manifestEntry.Length > 16384)
+                    throw new InvalidDataException("Missing or oversized logical trace manifest.");
+                using var manifestStream = manifestEntry.Open();
+                using var manifest = JsonDocument.Parse(manifestStream);
+                var table = manifest.RootElement.GetProperty("tables").GetProperty("audit-flux");
+                if (manifest.RootElement.GetProperty("version").GetInt32() != 1 ||
+                    table.GetProperty("path").GetString() != "audit-flux.lptr" ||
+                    table.GetProperty("encoding").GetString() != "lptr-v2" ||
+                    table.GetProperty("featureVersion").GetInt32() != RhythmAuditFlux.Version ||
+                    table.GetProperty("hopFrames").GetInt32() != RhythmAuditFlux.HopFrames)
+                    throw new InvalidDataException("Unexpected logical trace manifest.");
+                using var auditStream = binaryAudit.Open();
+                var rawAudit = new List<RhythmSpectrumFrame>();
+                BlockTrace.ReadRegularFloat32(auditStream, TrackDiagnosticCsv.AuditColumns.Split(','),
+                    RhythmAuditFlux.HopFrames, (frame, bands) =>
+                    {
+                        if (frame >= total) throw new InvalidDataException("Audit frame exceeds the track.");
+                        for (int i = 0; i < bands.Length; i++)
+                            if (bands[i] < 0) throw new InvalidDataException("Negative audit band.");
+                        rawAudit.Add(new(frame, bands[0], bands[1], bands[2], bands[3], bands[4]));
+                    }, RhythmAuditFlux.MaxFrames, default);
+                audit = RhythmJointDecoder.Analyze(rawAudit, total, default, energy, hop);
+            }
+            else            if (zip.GetEntry(prefix+"diagnostics/audit-flux.csv") is {} auditEntry)
             {
                 using var auditReader = new StreamReader(auditEntry.Open());
                 if (auditReader.ReadLine()!="frame,band_30_100,band_100_220,band_220_600,band_600_2000,band_2000_7900")

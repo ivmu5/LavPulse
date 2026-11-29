@@ -69,7 +69,7 @@ internal static class TrackReportArchive
     internal static async Task<int> CreateAsync(IReadOnlyList<TrackIssueReport> reports, string destination,
         Func<string, string> audioPath, CancellationToken token,
         Func<string, CancellationToken, Task<TrackDiagnosticSnapshot>>? analyze = null,
-        string? appVersion = null, string? platform = null, IProgress<ReportExportProgress>? progress = null, bool includeAudio = false)
+        string? appVersion = null, string? platform = null, IProgress<ReportExportProgress>? progress = null, bool includeAudio = false, bool compact = false)
     {
         if (reports.Count == 0) throw new InvalidOperationException("Отчёт пуст. Нет сохранённых треков.");
         int diagnosticErrors = 0;
@@ -101,7 +101,7 @@ internal static class TrackReportArchive
             {
                 await WriteText(zip, "README.txt",
                     "LavPulse diagnostic bundle.\n" +
-                    $"Bundle schema: 3. Original audio included: {(includeAudio ? "yes" : "no")}.\n" +
+                    $"Bundle schema: {(compact ? 4 : 3)}. Original audio included: {(includeAudio ? "yes" : "no")}.\n" +
                     "Each track folder contains recorded analysis, comments and exact annotations. Original audio is optional.\n" +
                     "diagnostics/ contains a fresh export-time analysis, not necessarily the historical grid.\n" +
                     "PCM frame coordinates are at 48000 Hz; the 10 ms envelope contains filter-band mean absolute amplitudes, not instrument stems.\n" +
@@ -147,7 +147,7 @@ internal static class TrackReportArchive
                         }
                         if (snapshot is not null)
                             await TrackDiagnosticCsv.WriteAsync(zip, baseName + "diagnostics/", report,
-                                snapshot, token).ConfigureAwait(false);
+                                snapshot, token, compact).ConfigureAwait(false);
                     }
                     progress?.Report(new(i, reports.Count, report.Title, "packing", diagnosticErrors));
                     if (audioFiles is not null)
