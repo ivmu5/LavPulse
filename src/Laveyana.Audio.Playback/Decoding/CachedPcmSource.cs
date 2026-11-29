@@ -28,6 +28,16 @@ internal sealed class CachedPcmSource(string path, DeckCursor cursor) : IPcmSour
     public int Read(Span<float> destination) =>
         ReadAtRate(destination, 1);
 
+    // Used by the queue's render owner, which is also the sole writer of
+    // its private deck cursor. Standalone decks keep the pending-seek API.
+    internal void Reposition(long frame)
+    {
+        _applied = cursor.Pending;
+        _position = frame;
+        _fraction = 0;
+        cursor.Report(frame, _applied);
+    }
+
     /// <summary>Reads stereo samples at the requested speed, keeping the cursor in source frames.</summary>
     public int ReadAtRate(Span<float> destination, double rate)
     {
