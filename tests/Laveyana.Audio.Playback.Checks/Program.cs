@@ -49,6 +49,7 @@ internal static partial class Program
             MusicProfileChecks.Run();
             CheckRhythmContinuity();
             CheckLinearLagDots();
+            CheckDiscretePhaseCosts();
             await TrackPreparationChecks.RunAsync(directory);
             await LocalTrackStoreChecks.RunAsync(directory);
             await CheckTrackReportBundleAsync(directory);

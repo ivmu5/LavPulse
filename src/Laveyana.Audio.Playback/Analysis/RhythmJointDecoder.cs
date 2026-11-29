@@ -47,9 +47,20 @@ internal static partial class RhythmJointDecoder
         .Select(bpm => TempoCostScale * Math.Log2(bpm)).ToArray();
     private static readonly double[,] TempoCosts=BuildCosts();
     private static readonly double TempoCoordinateError = MeasureTempoCoordinateError();
-    private static readonly double[] Smooth=Enumerable.Range(-5,11)
-        .Select(i=>Math.Exp(-.5*Math.Pow(i/1.2,2))).ToArray();
-    private static readonly double SmoothSum=Smooth.Sum();
+    private static readonly double[] Smooth = BuildPhaseSmoothing();
+    private static readonly double[] PhaseCosts = Enumerable.Range(0, PhaseCount)
+        .Select(distance => .35 * Math.Abs(WrapSigned(distance / (double)PhaseCount))).ToArray();
+
+    private static double[] BuildPhaseSmoothing()
+    {
+        var weights = Enumerable.Range(-5, 11).Select(i => Math.Exp(-.5 * Math.Pow(i / 1.2, 2))).ToArray();
+        double sum = weights.Sum();
+        for (int i = 0; i < weights.Length; i++) weights[i] /= sum;
+        return weights;
+    }
+
+    internal static double DiscretePhaseCost(int target, int source) =>
+        PhaseCosts[(target - source + PhaseCount) % PhaseCount];
 
     internal static RhythmAuditResult Analyze(IReadOnlyList<RhythmSpectrumFrame> raw,long totalFrames,
         CancellationToken token,IReadOnlyList<RhythmEnergy>? envelope=null,int envelopeHop=0)
@@ -195,16 +206,22 @@ internal static partial class RhythmJointDecoder
         }
         for(int i=0;i<PhaseCount;i++){l[i]/=Math.Max(counts[i],1e-6);h[i]/=Math.Max(counts[i],1e-6);}
         var result=new double[PhaseCount];
+        Span<double> smoothedHigh = stackalloc double[PhaseCount];
         for(int i=0;i<PhaseCount;i++)
         {
-            double low=0,high=0,opposite=0;
+            double low=0,high=0;
             for(int k=-5;k<=5;k++)
             {
-                int p=(i+k+PhaseCount)%PhaseCount;double weight=Smooth[k+5]/SmoothSum;
-                low+=weight*l[p];high+=weight*h[p];opposite+=weight*h[(p+PhaseCount/2)%PhaseCount];
+                int p=(i+k+PhaseCount)%PhaseCount;double weight=Smooth[k+5];
+                low+=weight*l[p];high+=weight*h[p];
             }
-            result[i]=.65*low+.35*Math.Max(high,opposite);
+            result[i] = low;
+            smoothedHigh[i] = high;
         }
+        // Smoothing is circular. The independently accumulated opposite
+        // profile is the high profile shifted by half a cycle.
+        for (int i = 0; i < PhaseCount; i++)
+            result[i] = .65 * result[i] + .35 * Math.Max(smoothedHigh[i], smoothedHigh[(i + PhaseCount / 2) % PhaseCount]);
         return result;
     }
 
