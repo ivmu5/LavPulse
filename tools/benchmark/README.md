@@ -26,3 +26,18 @@ Compare alternating runs with the same runtime, CPU affinity and tiered compilat
 Параметр `LavPulseSourceRoot` задаёт абсолютный путь к проверяемому checkout. Собирайте один и тот же тестовый проект для двух версий. Чередуйте прогоны после прогрева с одинаковыми настройками CPU и JIT. Чтение PCM измеряется с прогретым файловым кэшем, а ZIP формируется в памяти. Задержки визуализации, пропуски на системном аудиовыходе и энергопотребление измеряются на целевом устройстве отдельно.
 
 Дополнительные сценарии измеряют FFT четырёх размеров, диагностическое декодирование готовых огибающих, ядро кроссфейда, смесь двух или четырёх PCM-источников и очередь с частой перемоткой. CSV содержит максимальную длительность блока. Контрольная сумма аудио охватывает 4096 блоков отдельного воспроизводимого прогона вне замера.
+
+## Playback under load
+
+```sh
+dotnet run --project tools/benchmark -c Release -- stress 360000 2 1
+dotnet run --project tools/benchmark -c Release -- analysis-memory 4 audit
+```
+
+`stress` alternates tracks and seeks during synthetic playback. Its arguments give the number of blocks, concurrent ordinary analysis workers and export workers. A render overrun uses the nominal duration of a 1024-frame block. The tool reports p99.9, managed bytes on the calling thread by phase, and SHA-256 of every resulting audio block. The hash is calculated outside the timed render call. The run processes PCM as fast as it can. For example, 360,000 blocks correspond to 128 minutes of PCM without emulating 128 minutes on a device. The worker task is canceled and joined before its temporary files are deleted.
+
+`analysis-memory` measures the peak and end-of-run resident metrics for simultaneous 120-second synthetic tracks. Use a fresh process for each measurement and compare `standard` and `audit` at 1, 2, 4 and 8 workers. RSS, live managed bytes and cumulative allocation describe different parts of memory use.
+
+## Воспроизведение под нагрузкой
+
+`stress` воспроизводит синтетические переходы и перемотки одновременно с анализом и экспортом. Числа после команды задают количество блоков, анализаторов и экспортов. Итог содержит p99.9, аллокации по фазам и общий SHA-256 PCM. Пересчёт длительности PCM не равен длительности работы устройства. `analysis-memory` отдельно измеряет аллокации, пиковую RSS и остаток после GC при обработке 120-секундных треков в обычном или диагностическом режиме.

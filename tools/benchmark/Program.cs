@@ -14,10 +14,12 @@ const int blockFrames = PlaybackFormat.BlockFrames;
 const int channels = PlaybackFormat.Channels;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 string target = args.Length == 0 ? "all" : args[0];
+if (target == "stress") return QueueLoadBenchmark.Run(args);
+if (target == "analysis-memory") return QueueLoadBenchmark.RunMemory(args);
 if (args.Length > 1 || target is not ("all" or "tempo" or "equalizer" or "queue" or "analysis" or "archive" or
     "fft" or "audit" or "crossfade" or "mixer"))
 {
-    Console.Error.WriteLine("Usage — LavPulse.Benchmarks [all|tempo|equalizer|queue|analysis|archive|fft|audit|crossfade|mixer]");
+    Console.Error.WriteLine("Usage — LavPulse.Benchmarks [all|tempo|equalizer|queue|analysis|archive|fft|audit|crossfade|mixer|stress|analysis-memory]");
     return 2;
 }
 var version = typeof(TrackWaveform).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
