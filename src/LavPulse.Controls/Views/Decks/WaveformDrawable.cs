@@ -94,6 +94,9 @@ internal sealed class WaveformDrawable : IDrawable
     /// <summary>Draws cached three-band geometry, independently of the playhead overlay.</summary>
     public void Draw(ICanvas canvas, RectF bounds)
     {
+#if ANDROID && LAVPULSE_PERF_TRACE
+        using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Waveform.Draw");
+#endif
         if (UseProgressBar)
         {
             if (bounds.Width > 12 && bounds.Height >= 12)

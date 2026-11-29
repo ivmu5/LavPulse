@@ -67,7 +67,7 @@ public sealed partial class MasterSpectrumView : ContentView
         IsVisible = settings.ShowSpectrum && settings.SpectrumWidthPercent > 0;
         SyncFrameLoop();
         if (!IsVisible) ResetLevels();
-        _graphics.Invalidate();
+        InvalidateSpectrum();
         VisualizationChanged?.Invoke();
     }
 
@@ -94,7 +94,7 @@ public sealed partial class MasterSpectrumView : ContentView
         _getSource = null;
         SyncFrameLoop();
         ResetLevels();
-        _graphics.Invalidate();
+        InvalidateSpectrum();
         VisualizationChanged?.Invoke();
     }
 
@@ -122,7 +122,13 @@ public sealed partial class MasterSpectrumView : ContentView
     /// <summary>Reads the next audible spectrum and applies elapsed-time smoothing.</summary>
     private void DrawFrame(double time)
     {
+#if ANDROID && LAVPULSE_PERF_TRACE
+        using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DisplayTick");
+#endif
         if (!_frameClock.TryAdvance(time, _framesPerSecond, out float elapsed)) return;
+#if ANDROID && LAVPULSE_PERF_TRACE
+        using var update = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.Update");
+#endif
         _drawUi?.Invoke(time);
         if (!IsVisible) return;
         if (_getSource?.Invoke() is not { } mix)
@@ -130,7 +136,7 @@ public sealed partial class MasterSpectrumView : ContentView
             if (_lastSource is not null)
             {
                 ResetLevels();
-                _graphics.Invalidate();
+                InvalidateSpectrum();
                 VisualizationChanged?.Invoke();
             }
             return;
@@ -146,14 +152,28 @@ public sealed partial class MasterSpectrumView : ContentView
         bool redraw = _drawable.Advance(_levels, elapsed, out bool barsChanged);
         if (redraw || sourceChanged)
         {
-            _graphics.Invalidate();
+            InvalidateSpectrum();
             if (barsChanged || sourceChanged) VisualizationChanged?.Invoke();
         }
     }
 
+    private void InvalidateSpectrum()
+    {
+#if ANDROID && LAVPULSE_PERF_TRACE
+        using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Spectrum.Invalidate");
+#endif
+        _graphics.Invalidate();
+    }
+
     private sealed class QueueSpectrum(SpectrumDrawable source) : IDrawable
     {
-        public void Draw(ICanvas canvas, RectF dirtyRect) => source.DrawQueueBackground(canvas, dirtyRect);
+        public void Draw(ICanvas canvas, RectF dirtyRect)
+        {
+#if ANDROID && LAVPULSE_PERF_TRACE
+            using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.QueueSpectrum.Draw");
+#endif
+            source.DrawQueueBackground(canvas, dirtyRect);
+        }
     }
 
     /// <summary>Starts the display clock for the current platform.</summary>

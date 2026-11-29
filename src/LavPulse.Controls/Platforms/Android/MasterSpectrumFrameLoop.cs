@@ -54,6 +54,9 @@ public sealed partial class MasterSpectrumView
             return;
         }
 
+#if LAVPULSE_PERF_TRACE
+        using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.LoopStart");
+#endif
         _displayCallback = new DisplayFrameCallback(choreographer, DrawFrame);
         _displayCallback.Start();
     }
@@ -61,6 +64,9 @@ public sealed partial class MasterSpectrumView
     /// <summary>Removes the display callback and releases its Java peer.</summary>
     partial void StopFrameLoop()
     {
+#if LAVPULSE_PERF_TRACE
+        using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.LoopStop");
+#endif
         _displayCallback?.Stop();
         _displayCallback?.Dispose();
         _displayCallback = null;

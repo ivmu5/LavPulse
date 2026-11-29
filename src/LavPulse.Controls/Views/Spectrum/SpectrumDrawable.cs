@@ -204,6 +204,9 @@ internal sealed class SpectrumDrawable : IDrawable
     /// <summary>Mirrors the same master bands and peak positions across the screen.</summary>
     public void Draw(ICanvas canvas, RectF bounds)
     {
+#if ANDROID && LAVPULSE_PERF_TRACE
+        using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Spectrum.Draw");
+#endif
         if (bounds.Width <= 0 || bounds.Height <= 0 || _widthFraction <= 0)
         {
             return;
