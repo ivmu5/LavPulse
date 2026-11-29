@@ -19,9 +19,7 @@ internal sealed class MusicalKeyAnalyzer
     private static readonly double[][] Profiles = [Normalize(Major), Normalize(Minor)];
     private static readonly double[] Hann = Enumerable.Range(0, Size)
         .Select(i => .5 - .5 * Math.Cos(Math.Tau * i / Size)).ToArray();
-    private static readonly int[] Reversed = BuildReversed();
-    private static readonly Complex[] Twiddles = Enumerable.Range(0, Size / 2)
-        .Select(i => Complex.FromPolarCoordinates(1, -Math.Tau * i / Size)).ToArray();
+    private static readonly RhythmFftPlan Fft = new(Size);
 
     private readonly double _binHz;
     private readonly int _firstBin, _endBin;
@@ -84,7 +82,7 @@ internal sealed class MusicalKeyAnalyzer
             b = _right2.Process(_right1.Process(b, _section1), _section2);
             if (++_skip != Decimation) continue;
             _skip = 0;
-            _fft[Reversed[_count]] = new Complex(a * Hann[_count], b * Hann[_count]);
+            _fft[Fft.Reverse(_count)] = new Complex(a * Hann[_count], b * Hann[_count]);
             if (++_count == Size)
             {
                 token.ThrowIfCancellationRequested();
@@ -100,7 +98,7 @@ internal sealed class MusicalKeyAnalyzer
     private void AnalyzeWindow(double inputSpectrumPower)
     {
         _total++;
-        Transform();
+        Fft.Transform(_fft);
         double binHz = _binHz;
         int first = _firstBin, end = _endBin;
         if (end <= first) return;
@@ -233,28 +231,6 @@ internal sealed class MusicalKeyAnalyzer
         double scale = Math.Sqrt(result.Sum(v => v * v));
         if (scale > 0) for (int i = 0; i < result.Length; i++) result[i] /= scale;
         return result;
-    }
-
-    private static int[] BuildReversed()
-    {
-        var result = new int[Size];
-        for (int i = 1; i < Size; i++) result[i] = (result[i >> 1] >> 1) | ((i & 1) * (Size / 2));
-        return result;
-    }
-
-    private void Transform()
-    {
-        for (int size = 2; size <= Size; size *= 2)
-        {
-            int half = size / 2, step = Size / size;
-            for (int start = 0; start < Size; start += size)
-                for (int i = 0; i < half; i++)
-                {
-                    Complex even = _fft[start + i], odd = _fft[start + i + half] * Twiddles[i * step];
-                    _fft[start + i] = even + odd;
-                    _fft[start + i + half] = even - odd;
-                }
-        }
     }
 
     private static double Power(Complex value) => value.Real * value.Real + value.Imaginary * value.Imaginary;
