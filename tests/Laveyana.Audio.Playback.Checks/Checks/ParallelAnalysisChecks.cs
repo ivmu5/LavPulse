@@ -90,6 +90,7 @@ internal static class ParallelAnalysisChecks
             catch (IOException ex) when (ex.Message == "decoder fault") { }
         }).WaitAsync(timeout.Token);
         await CheckTrackGatesAsync(timeout.Token);
+        await CheckPriorityAdmissionAsync(timeout.Token);
         await CheckSlotLifecycleAsync(timeout.Token);
         int submitted = 0;
         using (var emptyPipeline = new ParallelKeyAnalysis((_, _, _) => Interlocked.Increment(ref submitted), () => null, timeout.Token))
@@ -128,6 +129,32 @@ internal static class ParallelAnalysisChecks
         }
         using (var next = await gates.AcquireAsync(second, token)) { }
         Require(gates.ActiveKeys == 0, "Track-gate entries leaked after cancellation or release.");
+    }
+
+    private static async Task CheckPriorityAdmissionAsync(CancellationToken token)
+    {
+        var slots = new TrackAnalysisSlots(1);
+        await slots.AcquireAsync(false, token);
+        await slots.AcquireAsync(false, token);
+        var scan = slots.AcquireAsync(true, token).AsTask();
+        var preparations = Enumerable.Range(0, 4).Select(_ => slots.AcquireAsync(false, token).AsTask()).ToArray();
+        Require(!slots.TryAcquireHelper(8), "An optional CPU lane overtook pending playback preparation.");
+
+        for (int i = 0; i < 3; i++)
+        {
+            slots.Release(false);
+            await preparations[i].WaitAsync(token);
+            Require(!scan.IsCompleted && !preparations[i + 1].IsCompleted,
+                "Decoder grants lost FIFO priority or exceeded capacity.");
+        }
+
+        slots.Release(false);
+        await scan.WaitAsync(token);
+        Require(!preparations[3].IsCompleted, "An eligible scan starved behind preparations.");
+        slots.Release(true);
+        await preparations[3].WaitAsync(token);
+        slots.Release(false);
+        slots.Release(false);
     }
 
     private static async Task CheckSlotLifecycleAsync(CancellationToken token)
