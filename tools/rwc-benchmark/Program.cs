@@ -16,7 +16,7 @@ var input = Path.GetFullPath(args[0]);
 var annotations = Path.GetFullPath(args[1]);
 var output = Path.GetFullPath(args[2]);
 bool detailed = args.Length == 3;
-var json = new JsonSerializerOptions { WriteIndented = true };
+var json = new JsonSerializerOptions { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 var refs = Directory.EnumerateFiles(annotations, "*.csv", SearchOption.AllDirectories)
     .Where(p => Path.GetFileName(Path.GetDirectoryName(p)) is "RWC-C" or "RWC-G" or "RWC-J" or "RWC-P" or "RWC-R")
     .Where(p => Path.GetFileName(p).StartsWith("RWC_", StringComparison.OrdinalIgnoreCase))
@@ -53,7 +53,7 @@ try
                 string id = Path.GetFileNameWithoutExtension(entry.Name);
                 string temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".wav");
                 string trackFile = Path.Combine(run, (rows.Count + failures.Count).ToString("D4") + ".json");
-                Console.WriteLine($"{name}: {entry.FullName}");
+                Console.WriteLine($"[{seen.Count + 1}/315] {name}: {entry.FullName}");
                 try
                 {
                     if (!seen.Add(id)) throw new InvalidDataException("Duplicate audio identifier: " + id);
@@ -119,7 +119,8 @@ try
                             energy = trace.Energy.Select(e => new { e.Low, e.Mid, e.High }),
                             spectral = trace.SpectralFlux.Select(f => new { f.Frame, f.Sub, f.Bass, f.LowMid, f.Mid, f.High }),
                             auditFlux = trace.AuditFlux.Select(f => new { f.Frame, f.Sub, f.Bass, f.LowMid, f.Mid, f.High }) } };
-                    await File.WriteAllTextAsync(trackFile + ".tmp", JsonSerializer.Serialize(details, json), token);
+                    await using (var stream = File.Create(trackFile + ".tmp"))
+                        await JsonSerializer.SerializeAsync(stream, details, json, token);
                     File.Move(trackFile + ".tmp", trackFile);
                     rows.Add(summary);
                     successful++;
@@ -140,12 +141,13 @@ catch (OperationCanceledException) { Console.Error.WriteLine("Cancelled; packagi
 finally
 {
     var manifest = new { dataset = "https://doi.org/10.5281/zenodo.18656623", annotations = "https://github.com/rwc-music/rwc-annotations",
+        annotationCommit = Environment.GetEnvironmentVariable("LAVPULSE_RWC_ANNOTATION_COMMIT"),
         license = "CC BY-NC 4.0", attribution = "Goto, Hashiguchi, Nishimura, Oka (2002/2003); Balke et al. (2026)", expectedTracks = 315,
         version = typeof(TrackWaveform).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
         runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
         detailed, successful, matched, cancelled = token.IsCancellationRequested, elapsedSeconds = total.Elapsed.TotalSeconds, archives, failures, tracks = rows,
         unusedAnnotations = refs.Keys.Where(k => !seen.Contains(k)).Order().ToArray() };
-    await File.WriteAllTextAsync(Path.Combine(run, "manifest.json"), JsonSerializer.Serialize(manifest, json));
+    await File.WriteAllTextAsync(Path.Combine(run, "manifest.json"), JsonSerializer.Serialize(manifest, new JsonSerializerOptions(json) { WriteIndented = true }));
     ZipFile.CreateFromDirectory(run, run + ".zip", CompressionLevel.Optimal, false);
     Console.WriteLine("Report: " + run + ".zip");
 }
