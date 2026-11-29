@@ -24,6 +24,7 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
     private long _visualDelayFrames;
     private readonly Func<QueueSnapshot>? _snapshotProvider;
     private readonly AudioPresentationHistory? _presentation;
+    private readonly Func<PlaybackRenderMetrics?>? _metrics;
 
     public MixedPlayback(CachedPcmSource? deckA, CachedPcmSource? deckB, DeckVolumes levels)
     {
@@ -48,11 +49,12 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
 
     /// <summary>Analyzes the finished queue mix with the same spectrum pipeline as standalone decks.</summary>
     public MixedPlayback(IPcmSource queue, int startMilliseconds,
-        QueueSnapshot initialSnapshot, Func<QueueSnapshot> getSnapshot)
+        QueueSnapshot initialSnapshot, Func<QueueSnapshot> getSnapshot, Func<PlaybackRenderMetrics?>? metrics = null)
     {
         _queueOutput = new TransportFadeSource(queue, startMilliseconds);
         _mixer = new PcmMixer([new PcmInput(_queueOutput, 1)], PlaybackFormat.SpectrumBars, SpectrumWindow);
         _snapshotProvider = getSnapshot;
+        _metrics = metrics;
         _presentation = new AudioPresentationHistory(initialSnapshot);
     }
 
@@ -72,6 +74,16 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
 
     /// <summary>Updates deck gains, mixes the next block and returns its real frame count.</summary>
     public int Render(Span<float> buffer)
+    {
+        var metrics = _metrics?.Invoke();
+        if (metrics is null || buffer.IsEmpty) return RenderCore(buffer);
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        int frames = RenderCore(buffer);
+        metrics.Record(System.Diagnostics.Stopwatch.GetTimestamp() - start, buffer.Length / PlaybackFormat.Channels);
+        return frames;
+    }
+
+    private int RenderCore(Span<float> buffer)
     {
         if (buffer.IsEmpty)
         {

@@ -42,6 +42,10 @@ public sealed partial class PlayerView : Grid
     private bool _previousWasHeld;
     private const int PreviousHoldMilliseconds = 550;
 
+    public void StartFrameMeasurement() => Spectrum.StartMeasurement();
+    public void StopFrameMeasurement() => Spectrum.StopMeasurement();
+    public (long Ticks, long Updates, long Invalidations) FrameMeasurement => Spectrum.Measurement;
+
     public PlayerView()
     {
         MixerStyle.ApplyTheme(Resources, Theme, refreshIcons: true);

@@ -18,6 +18,7 @@ public sealed partial class PlayerSettingsPanel : ContentView
     private readonly Func<Task<string>>? _reportSummary;
     private readonly Func<Task<string>>? _clearReports;
     private readonly Func<Task<string?>>? _openDefaultApps;
+    private readonly Func<View>? _performanceReport;
     private readonly List<NumericSettingInput> _visibleNumbers = [];
     private readonly Grid _settingsLayout;
     private readonly ContentView _wideSectionHost = new();
@@ -37,13 +38,14 @@ public sealed partial class PlayerSettingsPanel : ContentView
         Func<Task<string>>? reportSummary = null,
         Func<Task<string>>? clearReports = null,
         string? appVersion = null,
-        Func<Task<string?>>? openDefaultApps = null)
+        Func<Task<string?>>? openDefaultApps = null, Func<View>? performanceReport = null)
     {
         _settings = settings;
         _exportReportZip = exportReportZip;
         _reportSummary = reportSummary;
         _clearReports = clearReports;
         _openDefaultApps = openDefaultApps;
+        _performanceReport = performanceReport;
         _storageOptions = storageOptions ?? [];
         _pickStorageFolder = pickStorageFolder;
         _previewAppearance = previewAppearance;

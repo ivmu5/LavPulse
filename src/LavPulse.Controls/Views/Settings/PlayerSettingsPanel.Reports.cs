@@ -66,6 +66,10 @@ public sealed partial class PlayerSettingsPanel
         var result = Section("Диагностические отчёты", summary, help, audioOption, archive, clear, message);
         // Open only this section on demand, so no background reads happen during playback.
         _ = Refresh();
-        return result;
+        return _performanceReport is null ? result : new VerticalStackLayout
+        {
+            Spacing = 10,
+            Children = { result, Section("Производительность", _performanceReport()) }
+        };
     }
 }

@@ -68,6 +68,7 @@ public sealed partial class MainPage
         }
 
         _closed = true;
+        StopPerformanceRun();
         _view.TryDismissActionOverlay();
         _trackStore.TrackStorageChanged -= OnTrackStorageChanged;
         try { SaveOpenEqualizer(); }
