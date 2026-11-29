@@ -42,7 +42,11 @@ internal static partial class RhythmJointDecoder
         TempoCount=MaxBpm-MinBpm+1;
     private static readonly double[] Prior=Enumerable.Range(MinBpm,TempoCount)
         .Select(b=>.070*Math.Pow(Math.Log2(b/120d)/.65,2)).ToArray();
+    private const double TempoCostScale = 2.5, TempoCostCap = .66;
+    private static readonly double[] TempoLogCoordinates = Enumerable.Range(MinBpm, TempoCount)
+        .Select(bpm => TempoCostScale * Math.Log2(bpm)).ToArray();
     private static readonly double[,] TempoCosts=BuildCosts();
+    private static readonly double TempoCoordinateError = MeasureTempoCoordinateError();
     private static readonly double[] Smooth=Enumerable.Range(-5,11)
         .Select(i=>Math.Exp(-.5*Math.Pow(i/1.2,2))).ToArray();
     private static readonly double SmoothSum=Smooth.Sum();
@@ -149,8 +153,18 @@ internal static partial class RhythmJointDecoder
     {
         var costs=new double[TempoCount,TempoCount];
         for(int a=0;a<TempoCount;a++)for(int b=0;b<TempoCount;b++)
-            costs[a,b]=Math.Min(2.5*Math.Abs(Math.Log2((a+MinBpm)/(double)(b+MinBpm))),.66);
+            costs[a,b]=Math.Min(TempoCostScale*Math.Abs(Math.Log2((a+MinBpm)/(double)(b+MinBpm))),TempoCostCap);
         return costs;
+    }
+
+    private static double MeasureTempoCoordinateError()
+    {
+        double error = 0;
+        for (int a = 0; a < TempoCount; a++)
+            for (int b = 0; b < TempoCount; b++)
+                if (TempoCosts[a,b] < TempoCostCap)
+                    error = Math.Max(error, Math.Abs(Math.Abs(TempoLogCoordinates[a] - TempoLogCoordinates[b]) - TempoCosts[a,b]));
+        return error;
     }
     private static double WrapSigned(double x)=>x-Math.Floor(x+.5);
     private static double Mod(double x)

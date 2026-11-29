@@ -82,7 +82,74 @@ internal static partial class Program
         CheckHarmonicFamily();
         CheckJointDecoder();
         CheckAuditAutocorrelation();
+        CheckAuditTempoPath();
         Console.WriteLine("OK: evidence-gated octave correction, isolated window recovery and local phase refinement.");
+    }
+
+    private static void CheckAuditTempoPath()
+    {
+        const int count = RhythmJointDecoder.TempoCount;
+        const int minimum = RhythmJointDecoder.MinBpm;
+        double Prior(int index) => .070 * Math.Pow(Math.Log2((index + minimum) / 120d) / .65, 2);
+        var random = new Random(20261129);
+        var scores = new double[32, count];
+        for (int scenario = 0; scenario < 5; scenario++)
+        {
+            for (int w = 0; w < scores.GetLength(0); w++)
+                for (int j = 0; j < count; j++)
+                {
+                    double likelihood = scenario switch
+                    {
+                        0 => random.NextDouble() - .5,
+                        1 => -Math.Abs(j - (5 + 13 * w) % count) * .03,
+                        2 => 0,
+                        3 => (w % 2 == 0 ? 1 : -1) * 2.5 * Math.Log2(j + minimum),
+                        _ => (j % 2 == 0 ? 1 : -1) * 1e-15 * random.NextDouble()
+                    };
+                    scores[w,j] = likelihood + Prior(j);
+                }
+            Require(RhythmJointDecoder.TempoPath(scores, default).SequenceEqual(DenseReference()),
+                $"Linear tempo transitions changed the dense optimum or tie breaking (scenario {scenario}).");
+        }
+
+        int[] DenseReference()
+        {
+            int windows = scores.GetLength(0);
+            var costs = new double[count, count];
+            var back = new int[windows, count];
+            var previous = new double[count];
+            var current = new double[count];
+            for (int j = 0; j < count; j++)
+            {
+                previous[j] = scores[0,j] - Prior(j);
+                for (int k = 0; k < count; k++)
+                    costs[k,j] = Math.Min(2.5 * Math.Abs(Math.Log2((k + minimum) / (double)(j + minimum))), .66);
+            }
+            for (int w = 1; w < windows; w++)
+            {
+                for (int j = 0; j < count; j++)
+                {
+                    double best = double.NegativeInfinity;
+                    for (int k = 0; k < count; k++)
+                    {
+                        double value = previous[k] - costs[k,j];
+                        if (value <= best) continue;
+                        best = value;
+                        back[w,j] = k;
+                    }
+                    current[j] = best + scores[w,j] - Prior(j);
+                }
+                (previous, current) = (current, previous);
+            }
+            int winner = Array.IndexOf(previous, previous.Max());
+            var path = new int[windows];
+            for (int w = windows - 1; w >= 0; w--)
+            {
+                path[w] = winner + minimum;
+                winner = back[w,winner];
+            }
+            return path;
+        }
     }
 
     private static void CheckAuditAutocorrelation()
