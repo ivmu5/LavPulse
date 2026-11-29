@@ -4,17 +4,17 @@ namespace Laveyana.LavPulse.Controls;
 // The shared picker owns HSV graphics. LavPulse supplies its existing pointer routing.
 internal sealed class PaletteColorPicker : ContentView
 {
-    private readonly Laveyana.Maui.UI.Controls.UiHsvPicker _picker = new(
+    private readonly Laveyana.Maui.UI.Controls.UiColorPicker _picker = new(
         (view, update) => TimelineInput.Attach(view, point => { update(point); return true; }, update, update, () => { }),
-        "Насыщенность и яркость цвета", "Оттенок цвета");
+        120, 2, "Насыщенность и яркость цвета", "Оттенок цвета", preservePointerPosition: true);
 
-    public PaletteColorPicker() => Content = _picker;
-
-    public event Action<Color>? ColorPicked
+    public PaletteColorPicker()
     {
-        add => _picker.ColorPicked += value;
-        remove => _picker.ColorPicked -= value;
+        Content = _picker;
+        _picker.ColorChanged += (_, color) => ColorPicked?.Invoke(color);
     }
+
+    public event Action<Color>? ColorPicked;
 
     public void SetColor(Color color) => _picker.SetColor(color);
 }
