@@ -9,6 +9,9 @@ internal static class QueueMarqueeMotion
     /// <summary>Moves between both ends without changing a line's vertical position.</summary>
     public static float Offset(float overflow, double seconds)
     {
+#if LAVEYANA_SHARED_UI
+        return Laveyana.Maui.UI.Animation.UiMarquee.Offset(overflow, seconds, Speed, EndpointPauseSeconds);
+#else
         if (overflow <= 0 || !float.IsFinite(overflow) || !double.IsFinite(seconds)) return 0;
         double travel = overflow / Speed;
         double cycle = 2 * travel + 2 * EndpointPauseSeconds;
@@ -16,6 +19,7 @@ internal static class QueueMarqueeMotion
         if (phase < 0) phase += cycle;
         return (float)Math.Clamp(
             Math.Min(phase - EndpointPauseSeconds, cycle - phase) * Speed, 0, overflow);
+#endif
     }
 
     /// <summary>Centers the occupied line slots without reserving an invisible status row.</summary>

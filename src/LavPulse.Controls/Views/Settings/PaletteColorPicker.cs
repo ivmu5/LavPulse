@@ -1,3 +1,24 @@
+#if LAVEYANA_SHARED_UI
+namespace Laveyana.LavPulse.Controls;
+
+// The shared picker owns HSV graphics. LavPulse supplies its existing pointer routing.
+internal sealed class PaletteColorPicker : ContentView
+{
+    private readonly Laveyana.Maui.UI.Controls.UiHsvPicker _picker = new(
+        (view, update) => TimelineInput.Attach(view, point => { update(point); return true; }, update, update, () => { }),
+        "Насыщенность и яркость цвета", "Оттенок цвета");
+
+    public PaletteColorPicker() => Content = _picker;
+
+    public event Action<Color>? ColorPicked
+    {
+        add => _picker.ColorPicked += value;
+        remove => _picker.ColorPicked -= value;
+    }
+
+    public void SetColor(Color color) => _picker.SetColor(color);
+}
+#else
 namespace Laveyana.LavPulse.Controls;
 
 /// <summary>Edits hue on a strip and saturation and value on a two-dimensional field.</summary>
@@ -117,3 +138,4 @@ internal sealed class PaletteColorPicker : VerticalStackLayout
         public void Draw(ICanvas canvas, RectF dirtyRect) => draw(canvas, dirtyRect);
     }
 }
+#endif

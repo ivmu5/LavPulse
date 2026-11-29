@@ -1,4 +1,4 @@
-#if WINDOWS
+#if WINDOWS && !LAVEYANA_SHARED_UI
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Dispatching;
 using System.Diagnostics;

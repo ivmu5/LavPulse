@@ -164,10 +164,8 @@ internal sealed class NumericSettingInput : Grid
 
     private void SetValue(double value, bool moveSlider)
     {
-        // A corrupted preference or a non-finite external update must never reach the native slider.
-        if (!double.IsFinite(value))
-            value = _range.DefaultValue;
-        _value = Math.Round(Math.Clamp(value, _range.Minimum, _range.Maximum), _range.DecimalPlaces, MidpointRounding.AwayFromZero);
+        _value = new Laveyana.Maui.UI.Controls.UiNumberRange(_range.Minimum, _range.Maximum,
+            _range.DefaultValue, _range.WheelStep, _range.DecimalPlaces).Normalize(value);
         if (moveSlider && _slider is { } slider)
         {
             _updating = true;

@@ -1,3 +1,6 @@
+#if LAVEYANA_SHARED_UI
+global using SpectrumFrameClock = Laveyana.Maui.UI.Animation.UiDisplayFrameClock;
+#else
 namespace Laveyana.LavPulse.Controls;
 
 /// <summary>Schedules spectrum updates on display ticks, including rates that do not divide the refresh rate.</summary>
@@ -34,3 +37,4 @@ internal struct SpectrumFrameClock
         return true;
     }
 }
+#endif

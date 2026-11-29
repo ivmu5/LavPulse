@@ -6,6 +6,12 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(LaveyanaMauiUiSource)' != ''">
+    <DefineConstants>$(DefineConstants);LAVEYANA_SHARED_UI</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(LaveyanaMauiUiSource)' != ''">
+    <ProjectReference Include="$(LaveyanaMauiUiSource)/src/Laveyana.Maui.UI/Laveyana.Maui.UI.csproj" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
     <Compile Include="../../samples/LavPulse/Tracks/Queue/PlaybackQueue.cs" Link="PlaybackQueue.cs" />
