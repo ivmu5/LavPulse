@@ -6,9 +6,10 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(LaveyanaMauiUiSource)' != ''">
-    <DefineConstants>$(DefineConstants);LAVEYANA_SHARED_UI</DefineConstants>
-  </PropertyGroup>
+  <Import Project="../../SharedUi.props" />
+  <ItemGroup Condition="'$(LaveyanaMauiUiSource)' == '' and '$(UseSharedLaveyanaUi)' == 'true'">
+    <PackageReference Include="Laveyana.Maui.UI" Version="[$(LaveyanaMauiUiVersion)]" />
+  </ItemGroup>
   <ItemGroup Condition="'$(LaveyanaMauiUiSource)' != ''">
     <ProjectReference Include="$(LaveyanaMauiUiSource)/src/Laveyana.Maui.UI/Laveyana.Maui.UI.csproj" />
   </ItemGroup>
