@@ -1,0 +1,24 @@
+# LavPulse performance benchmarks
+
+Run from the repository root with .NET 10 in Release mode.
+
+```sh
+dotnet run --project tools/benchmark/LavPulse.Benchmarks.csproj -c Release -- all
+```
+
+Choose `tempo`, `equalizer`, `queue`, `analysis` or `archive` to isolate a scenario in a fresh process. The input is generated with fixed seeds. The CSV includes latency percentiles, allocation and GC counters, process peak working set, throughput, real-time factor, ZIP size and a result hash where applicable. Hashes are intended for comparisons on the same platform and runtime. For ZIPs the hash covers decompressed entry contents other than build metadata.
+
+Build the same harness against each checked-out revision. Pass an absolute source directory in `LavPulseSourceRoot` and different output directories for the two builds.
+
+```sh
+dotnet build tools/benchmark/LavPulse.Benchmarks.csproj -c Release -p:LavPulseSourceRoot=/path/to/baseline -o /tmp/lavpulse-before
+dotnet /tmp/lavpulse-before/Laveyana.Audio.Playback.Checks.dll tempo > before.csv
+```
+
+Compare alternating runs with the same runtime, CPU affinity and tiered compilation settings. The sample count affects confidence in tail percentiles. The queue scenario measures reads from a warmed OS file cache. Report generation uses an in-memory ZIP. Device underruns, graphics frame time and battery use require measurements on the target device.
+
+## Замеры производительности LavPulse
+
+Команда выше запускает синтетические сценарии с фиксированными входами. Запуск отдельного сценария в новом процессе позволяет сравнить время, перцентили, аллокации, GC, пиковую память процесса и скорость обработки. Для анализа и аудиоблоков указывается отношение времени обработки к длительности входного PCM. Контрольная сумма рассчитана на сравнение одной платформы и версии рантайма.
+
+Параметр `LavPulseSourceRoot` задаёт абсолютный путь к проверяемому checkout. Собирайте один и тот же тестовый проект для двух версий. Чередуйте прогоны после прогрева с одинаковыми настройками CPU и JIT. Чтение PCM измеряется с прогретым файловым кэшем, а ZIP формируется в памяти. Задержки визуализации, пропуски на системном аудиовыходе и энергопотребление измеряются на целевом устройстве отдельно.
