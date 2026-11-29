@@ -83,7 +83,50 @@ internal static partial class Program
         CheckJointDecoder();
         CheckAuditAutocorrelation();
         CheckAuditTempoPath();
+        CheckAuditPackedBands();
         Console.WriteLine("OK: evidence-gated octave correction, isolated window recovery and local phase refinement.");
+    }
+
+    private static void CheckAuditPackedBands()
+    {
+        const int size = RhythmAuditAutocorrelation.Size;
+        var rng = new Random(6789);
+        foreach (int length in new[] { 1, 13, 32, 801, 1601 })
+        {
+            var a = Enumerable.Range(0, length).Select(_ => 2 * rng.NextDouble() - 1).ToArray();
+            var b = Enumerable.Range(0, length).Select(_ => .01 * (2 * rng.NextDouble() - 1)).ToArray();
+            var correlation = new RhythmAuditAutocorrelation();
+            var actual = new double[451];
+            var spectrum = new double[size / 2 + 1];
+            correlation.AddPair(a, .25, b, 2000, default, spectrum);
+            correlation.CopyCorrelation(actual, default);
+            for (int lag = 0; lag < actual.Length; lag++)
+            {
+                double expected = 0;
+                for (int i = 0; i + lag < length; i++)
+                    expected += .25 * a[i] * a[i + lag] + 2000 * b[i] * b[i + lag];
+                Require(Math.Abs(actual[lag] - expected) <= 2e-10 * Math.Max(1, Math.Abs(expected)),
+                    $"Packed autocorrelation disagreed with direct lag sums at {length}/{lag}.");
+            }
+            foreach (int k in new[] { 0, 1, 11, 67, 1024, 2047, 2048 })
+            {
+                double expected = RawPower(a, k) + RawPower(b, k);
+                Require(Math.Abs(spectrum[k] - expected) <= 5e-9 * Math.Max(1, expected),
+                    $"Packed raw Fourier power disagreed with the direct DFT at {length}/{k}.");
+            }
+        }
+
+        static double RawPower(double[] band, int bin)
+        {
+            double re = 0, im = 0;
+            for (int i = 0; i < band.Length; i++)
+            {
+                double angle = -Math.Tau * bin * i / size;
+                re += band[i] * Math.Cos(angle);
+                im += band[i] * Math.Sin(angle);
+            }
+            return re * re + im * im;
+        }
     }
 
     private static void CheckAuditTempoPath()

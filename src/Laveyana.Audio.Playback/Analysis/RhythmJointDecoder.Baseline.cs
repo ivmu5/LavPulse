@@ -8,6 +8,7 @@ internal static partial class RhythmJointDecoder
         var hybrid = new double[input.Centers.Length, TempoCount];
         var correlations = new double[451];
         var samples = new double[1601];
+        var pending = new double[samples.Length];
         const double binHz = Rate / (double)RhythmAuditAutocorrelation.Size;
         int minBin = (int)Math.Ceiling(MinBpm / (60 * binHz));
         int maxBin = (int)Math.Floor(12 / binHz);
@@ -37,6 +38,7 @@ internal static partial class RhythmJointDecoder
             autocorrelation.Reset();
             Array.Clear(power);
             var taper = input.Taper(length);
+            double pendingScale = 0;
             for (int band = 0; band < 5; band++)
             {
                 token.ThrowIfCancellationRequested();
@@ -47,9 +49,22 @@ internal static partial class RhythmJointDecoder
                     samples[i] = (input.Bands[band, start+i] - mean) * taper[i];
                     energy += samples[i] * samples[i];
                 }
-                if (energy >= 1e-8)
-                    autocorrelation.AddBand(samples.AsSpan(0, length), 1 / (energy * 5), token, power);
+                if (energy < 1e-8) continue;
+                double scale = 1 / (energy * 5);
+                if (pendingScale == 0)
+                {
+                    (samples, pending) = (pending, samples);
+                    pendingScale = scale;
+                }
+                else
+                {
+                    autocorrelation.AddPair(pending.AsSpan(0, length), pendingScale,
+                        samples.AsSpan(0, length), scale, token, power);
+                    pendingScale = 0;
+                }
             }
+            if (pendingScale != 0)
+                autocorrelation.AddBand(pending.AsSpan(0, length), pendingScale, token, power);
             autocorrelation.CopyCorrelation(correlations, token);
             return length;
         }
