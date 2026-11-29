@@ -34,7 +34,7 @@ internal static partial class RhythmJointDecoder
         {
             int start = Math.Max(0, center - radius), end = Math.Min(input.Length, center + radius + 1);
             int length = end - start;
-            Array.Clear(correlations);
+            autocorrelation.Reset();
             Array.Clear(power);
             var taper = input.Taper(length);
             for (int band = 0; band < 5; band++)
@@ -48,8 +48,9 @@ internal static partial class RhythmJointDecoder
                     energy += samples[i] * samples[i];
                 }
                 if (energy >= 1e-8)
-                    autocorrelation.Accumulate(samples.AsSpan(0, length), correlations, 1 / (energy * 5), token, power);
+                    autocorrelation.AddBand(samples.AsSpan(0, length), 1 / (energy * 5), token, power);
             }
+            autocorrelation.CopyCorrelation(correlations, token);
             return length;
         }
 
