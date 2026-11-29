@@ -1,5 +1,6 @@
 using Laveyana.Audio.Playback;
 using System.Diagnostics;
+using System.Threading;
 
 namespace Laveyana.LavPulse.Controls;
 
