@@ -14,4 +14,7 @@
     <BaseOutputPath>bin/$(LavPulseBuildDirectory)/</BaseOutputPath>
     <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(LavPulsePerfTrace)' == 'true'">
+    <DefineConstants>$(DefineConstants);LAVPULSE_PERF_TRACE</DefineConstants>
+  </PropertyGroup>
 </Project>

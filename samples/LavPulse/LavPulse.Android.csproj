@@ -4,6 +4,8 @@
   </PropertyGroup>
   <Import Project="LavPulse.App.props" />
   <ItemGroup>
+    <Compile Include="../../src/LavPulse.Controls/Views/Player/AndroidTraceScope.cs" Link="Diagnostics/AndroidTraceScope.cs"
+             Condition="'$(LavPulsePerfTrace)' == 'true'" />
     <ProjectReference Include="../../src/LavPulse.Controls/LavPulse.Controls.Android.csproj" />
   </ItemGroup>
 </Project>

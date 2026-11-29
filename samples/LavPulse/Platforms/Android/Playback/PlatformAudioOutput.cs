@@ -73,11 +73,18 @@ internal sealed class PlatformAudioOutput : IAudioOutput
         long played = 0;
         bool started = false;
         int primeSamples = track.BufferSizeInFrames * PlaybackFormat.Channels;
+#if LAVPULSE_PERF_TRACE
+        long nextUnderrunSample = 0;
+#endif
 
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            int frames = source.Render(block);
+            int frames;
+#if LAVPULSE_PERF_TRACE
+            using (var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Audio.Render"))
+#endif
+                frames = source.Render(block);
             if ((uint)frames > PlaybackFormat.BlockFrames)
                 throw new InvalidDataException("Invalid audio render frame count.");
             if (frames == 0)
@@ -111,7 +118,11 @@ internal sealed class PlatformAudioOutput : IAudioOutput
             while (offset < samples)
             {
                 token.ThrowIfCancellationRequested();
-                int accepted = track.Write(pcm, offset, samples - offset, WriteMode.Blocking);
+                int accepted;
+#if LAVPULSE_PERF_TRACE
+                using (var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Audio.Write"))
+#endif
+                    accepted = track.Write(pcm, offset, samples - offset, WriteMode.Blocking);
                 token.ThrowIfCancellationRequested();
                 if (accepted <= 0)
                 {
@@ -126,6 +137,13 @@ internal sealed class PlatformAudioOutput : IAudioOutput
             {
                 played = head.Observe(unchecked((uint)track.PlaybackHeadPosition), written);
                 source.ReportOutputPosition(played);
+#if LAVPULSE_PERF_TRACE
+                if (written >= nextUnderrunSample && OperatingSystem.IsAndroidVersionAtLeast(29) && global::Android.OS.Trace.IsEnabled)
+                {
+                    global::Android.OS.Trace.SetCounter("LavPulse.AudioTrack.Underruns", track.UnderrunCount);
+                    nextUnderrunSample = written + PlaybackFormat.SampleRate;
+                }
+#endif
             }
         }
 
