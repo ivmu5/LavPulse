@@ -83,29 +83,93 @@ internal static partial class RhythmJointDecoder
         }
     }
 
-    private static int[] TempoPath(double[,] scores,CancellationToken token)
+    internal static int[] TempoPath(double[,] scores,CancellationToken token)
     {
         int n=scores.GetLength(0);
         var back=new ushort[n,TempoCount];var previous=new double[TempoCount];var current=new double[TempoCount];
         for(int j=0;j<TempoCount;j++)previous[j]=scores[0,j]-Prior[j];
+        Span<int> leftIndices = stackalloc int[TempoCount];
+        Span<double> leftRunnerUp = stackalloc double[TempoCount];
         for(int w=1;w<n;w++)
         {
             token.ThrowIfCancellationRequested();
-            for(int j=0;j<TempoCount;j++)
+            // For x[k] <= x[j], the unclipped transition is p[k] + x[k] - x[j].
+            // For x[k] >= x[j], it is p[k] - x[k] + x[j]. Clipping adds a
+            // third competitor, the maximum of p[k] - cap, for every j.
+            var left = new TempoLineMaxima();
+            int capped = 0;
+            double cappedValue = double.NegativeInfinity, maxMagnitude = 0;
+            for (int j = 0; j < TempoCount; j++)
             {
-                double best=double.NegativeInfinity;int index=0;
-                for(int k=0;k<TempoCount;k++)
+                double value = previous[j];
+                left.Add(j, value + TempoLogCoordinates[j]);
+                leftIndices[j] = left.Index;
+                leftRunnerUp[j] = left.RunnerUp;
+                maxMagnitude = Math.Max(maxMagnitude, Math.Abs(value));
+                double limited = value - TempoCostCap;
+                if (limited > cappedValue)
                 {
-                    double value=previous[k]-TempoCosts[k,j];
-                    if(value>best){best=value;index=k;}
+                    cappedValue = limited;
+                    capped = j;
                 }
-                current[j]=best+scores[w,j]-Prior[j];back[w,j]=(ushort)index;
+            }
+
+            // Bound IEEE rounding in the coordinate, line evaluation and
+            // reference subtraction. Ambiguous winners use the dense reference.
+            const double unitRoundoff = 1.1102230246251565e-16;
+            double tolerance = 2 * TempoCoordinateError +
+                8 * unitRoundoff * (maxMagnitude + TempoLogCoordinates[^1] + 1);
+            var right = new TempoLineMaxima();
+            for (int j = TempoCount - 1; j >= 0; j--)
+            {
+                double coordinate = TempoLogCoordinates[j];
+                right.Add(j, previous[j] - coordinate);
+                int index = capped;
+                double best = previous[capped] - TempoCosts[capped,j];
+                ConsiderTempoTransition(previous, leftIndices[j], j, ref index, ref best);
+                ConsiderTempoTransition(previous, right.Index, j, ref index, ref best);
+                double omitted = Math.Max(leftRunnerUp[j] - coordinate, right.RunnerUp + coordinate);
+                if (omitted + tolerance >= best)
+                    for (int k = 0; k < TempoCount; k++)
+                        ConsiderTempoTransition(previous, k, j, ref index, ref best);
+                current[j]=best+scores[w,j]-Prior[j];
+                back[w,j]=(ushort)index;
             }
             (previous,current)=(current,previous);
         }
         int winner=Array.IndexOf(previous,previous.Max());var path=new int[n];
         for(int w=n-1;w>=0;w--){path[w]=winner+MinBpm;if(w>0)winner=back[w,winner];}
         return path;
+    }
+
+    private static void ConsiderTempoTransition(double[] previous, int candidate, int target,
+        ref int index, ref double best)
+    {
+        double value = previous[candidate] - TempoCosts[candidate,target];
+        if (value > best || value == best && candidate < index)
+        {
+            best = value;
+            index = candidate;
+        }
+    }
+
+    private struct TempoLineMaxima()
+    {
+        private double _first = double.NegativeInfinity;
+        internal double RunnerUp { get; private set; } = double.NegativeInfinity;
+        internal int Index { get; private set; }
+
+        internal void Add(int index, double score)
+        {
+            if (score > _first)
+            {
+                RunnerUp = _first;
+                _first = score;
+                Index = index;
+            }
+            else
+                RunnerUp = Math.Max(RunnerUp, score);
+        }
     }
 
     private static RhythmAuditPath Baseline(Input input,double[,] scores,long total,CancellationToken token,
