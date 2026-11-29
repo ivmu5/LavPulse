@@ -13,7 +13,11 @@ public sealed partial class MainPage : ContentPage
     private static readonly TimeSpan HiddenRefreshInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly PlayerView _view = new();
+#if LAVPULSE_EXPERIMENTAL_PCM
+    private readonly QueuePlaybackSession _playback = new(experimentalPcmPrefetch: true);
+#else
     private readonly QueuePlaybackSession _playback = new();
+#endif
     private readonly ISystemPlaybackIntegration _systemPlayback = new PlatformSystemPlaybackIntegration();
     private volatile bool _windowVisible = true;
     private long _lastSystemUpdate;

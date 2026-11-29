@@ -5,7 +5,7 @@ public sealed class QueuePlaybackSession : IDisposable
 {
     public const int DefaultFadeMilliseconds = 300;
 
-    private readonly QueueSource _queue = new();
+    private readonly QueueSource _queue;
     private readonly MasterEqualizerSource _equalizer;
     private readonly object _spectrumSettings = new();
     private bool _spectrumEnabled = true;
@@ -14,7 +14,17 @@ public sealed class QueuePlaybackSession : IDisposable
     private int _lifecycle;
     private int _visualDelayMilliseconds;
 
-    public QueuePlaybackSession() => _equalizer = new(_queue);
+    public QueuePlaybackSession() : this(false) { }
+
+    /// <summary>Creates a queue with the optional experimental background PCM reader.</summary>
+    public QueuePlaybackSession(bool experimentalPcmPrefetch)
+    {
+        _queue = new(experimentalPcmPrefetch);
+        _equalizer = new(_queue);
+    }
+
+    /// <summary>Cumulative real and substituted output frames in the experimental mode.</summary>
+    public PcmPrefetchStatistics PcmPrefetch => _queue.PrefetchStatistics;
 
     public QueueSnapshot Snapshot => _queue.Snapshot;
 
@@ -144,3 +154,6 @@ public sealed class QueuePlaybackSession : IDisposable
         _queue.Dispose();
     }
 }
+
+/// <summary>Output frames with source PCM, frames filled with silence, and shortfall chunks.</summary>
+public readonly record struct PcmPrefetchStatistics(long SourceFrames, long SilenceFrames, long StarvedReads);

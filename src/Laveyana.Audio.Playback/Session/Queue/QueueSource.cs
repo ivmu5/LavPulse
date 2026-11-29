@@ -17,7 +17,7 @@ public readonly record struct QueueSnapshot(PlayingTrack? Current, PlayingTrack?
 
 /// <summary>Single render owner with atomic state publication. Control edits may wait
 /// for the current block; the renderer never acquires a control-thread monitor.</summary>
-internal sealed class QueueSource : IPcmSource, IDisposable
+internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDisposable
 {
     private struct State
     {
@@ -77,6 +77,13 @@ internal sealed class QueueSource : IPcmSource, IDisposable
     private readonly ConcurrentQueue<Voice> _retired = new();
     private readonly float[] _other = new float[PlaybackFormat.BlockFrames * PlaybackFormat.Channels];
 
+    private const int RecoveryFrames = 128;
+    private int _recovery;
+    private long _readyFrames, _replacedFrames, _starvedReads;
+
+    internal PcmPrefetchStatistics PrefetchStatistics => new(Interlocked.Read(ref _readyFrames),
+        Interlocked.Read(ref _replacedFrames), Interlocked.Read(ref _starvedReads));
+
     public int SampleRate => PlaybackFormat.SampleRate;
     public QueueSnapshot Snapshot
     {
@@ -117,7 +124,7 @@ internal sealed class QueueSource : IPcmSource, IDisposable
         DrainRetired();
         var initial = WaitForIdle().State;
         if (initial.Disposed || initial.Current is not null) return;
-        Voice? replacement = new(track, Deck.A);
+        Voice? replacement = new(track, Deck.A, pcmPrefetch);
         try
         {
             while (true)
@@ -140,7 +147,7 @@ internal sealed class QueueSource : IPcmSource, IDisposable
         var initial = WaitForIdle().State;
         if (!CanSetNext(initial, track, expectedCurrent)) return false;
         if (ReferenceEquals(initial.Next?.Track, track)) return true;
-        Voice? replacement = track is null ? null : new Voice(track, Deck.A);
+        Voice? replacement = track is null ? null : new Voice(track, Deck.A, pcmPrefetch);
         try
         {
             while (true)
@@ -280,18 +287,31 @@ internal sealed class QueueSource : IPcmSource, IDisposable
             bool autoAdvance = state.AutoMix && !state.RepeatOne;
             if ((state.QueueEnabled || state.FadeLength > 0) && state.Next is { } next)
             {
+                bool waitingForIncoming = false;
                 if (state.FadeLength == 0 && (state.Manual || autoAdvance && remaining <= state.CrossfadeFrames))
                 {
-                    state.Manual = false;
                     int length = (int)Math.Min(state.CrossfadeFrames,
                         Math.Min(remaining, Math.Max(0, next.Source.RemainingAtRate(1) - 1)));
-                    if (length < 2)
+                    if (!next.Source.ReadyFor(Math.Min(requested, Math.Max(1, length)), 1))
                     {
-                        retired = Promote(ref state);
-                        continue;
+                        waitingForIncoming = true;
+                        if (remaining == 0)
+                        {
+                            WriteGap(output[..(requested * PlaybackFormat.Channels)]);
+                            written += requested;
+                            continue;
+                        }
                     }
-
-                    state.FadeLength = length;
+                    else
+                    {
+                        state.Manual = false;
+                        if (length < 2)
+                        {
+                            retired = Promote(ref state);
+                            continue;
+                        }
+                        state.FadeLength = length;
+                    }
                 }
 
                 if (state.FadeLength > 0)
@@ -299,7 +319,15 @@ internal sealed class QueueSource : IPcmSource, IDisposable
                     // Callers may request more than the native block size.
                     int frames = Math.Min(Math.Min(requested, _other.Length / PlaybackFormat.Channels),
                         state.FadeLength - state.FadePosition);
-                    MixFade(current, next, output[..(frames * PlaybackFormat.Channels)], state.Speed, state.FadePosition, state.FadeLength, state.NormalizeLoudness);
+                    var fade = output[..(frames * PlaybackFormat.Channels)];
+                    if (!current.Source.ReadyFor(frames, state.Speed) || !next.Source.ReadyFor(frames, 1))
+                    {
+                        WriteGap(fade);
+                        written += frames;
+                        continue;
+                    }
+                    MixFade(current, next, fade, state.Speed, state.FadePosition, state.FadeLength, state.NormalizeLoudness);
+                    if (pcmPrefetch) CountReal(fade, frames);
                     written += frames;
                     state.FadePosition += frames;
                     if (state.FadePosition == state.FadeLength)
@@ -309,7 +337,7 @@ internal sealed class QueueSource : IPcmSource, IDisposable
                     continue;
                 }
 
-                if (autoAdvance)
+                if (autoAdvance && !waitingForIncoming)
                 {
                     requested = (int)Math.Min(requested, remaining - state.CrossfadeFrames);
                 }
@@ -321,7 +349,15 @@ internal sealed class QueueSource : IPcmSource, IDisposable
                 continue;
             }
             int read = current.Source.ReadAtRate(output[..(requested * PlaybackFormat.Channels)], state.Speed);
-            current.ApplyGain(output[..(read * PlaybackFormat.Channels)], state.NormalizeLoudness);
+            if (read == 0 && current.Source.Starved)
+            {
+                WriteGap(output[..(requested * PlaybackFormat.Channels)]);
+                written += requested;
+                continue;
+            }
+            var real = output[..(read * PlaybackFormat.Channels)];
+            current.ApplyGain(real, state.NormalizeLoudness);
+            if (pcmPrefetch) CountReal(real, read);
             written += read;
             if (read == 0)
             {
@@ -330,6 +366,25 @@ internal sealed class QueueSource : IPcmSource, IDisposable
         }
 
         return written;
+    }
+
+    private void WriteGap(Span<float> destination)
+    {
+        destination.Clear();
+        Interlocked.Add(ref _replacedFrames, destination.Length / PlaybackFormat.Channels);
+        Interlocked.Increment(ref _starvedReads);
+        _recovery = RecoveryFrames;
+    }
+
+    private void CountReal(Span<float> samples, int frames)
+    {
+        Interlocked.Add(ref _readyFrames, frames);
+        for (int i = 0; i < samples.Length && _recovery > 0; i += PlaybackFormat.Channels)
+        {
+            float gain = (RecoveryFrames - --_recovery) / (float)RecoveryFrames;
+            samples[i] *= gain;
+            samples[i + 1] *= gain;
+        }
     }
 
     /// <summary>Applies a mirrored hyperbolic gain curve, normalized to keep the combined gain power constant.</summary>
@@ -381,12 +436,12 @@ internal sealed class QueueSource : IPcmSource, IDisposable
 
     private sealed class Voice : IDisposable
     {
-        public Voice(CachedTrack track, Deck deck)
+        public Voice(CachedTrack track, Deck deck, bool pcmPrefetch)
         {
             Track = track;
             Deck = deck;
             Cursor = new DeckCursor(track.Waveform.TotalFrames, 0);
-            Source = new CachedPcmSource(track.Path, Cursor);
+            Source = new CachedPcmSource(track.Path, Cursor, pcmPrefetch);
             float? db = track.Waveform.MusicProfile?.Loudness?.RecommendedGainDb();
             _normalizedGain = db is float v && float.IsFinite(v) ? MathF.Pow(10, Math.Clamp(v,-60,6)/20) : 1;
         }
