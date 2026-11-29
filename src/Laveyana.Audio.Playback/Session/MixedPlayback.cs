@@ -79,7 +79,8 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
         if (metrics is null || buffer.IsEmpty) return RenderCore(buffer);
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         int frames = RenderCore(buffer);
-        metrics.Record(System.Diagnostics.Stopwatch.GetTimestamp() - start, buffer.Length / PlaybackFormat.Channels);
+        long end = System.Diagnostics.Stopwatch.GetTimestamp();
+        metrics.Record(end - start, buffer.Length / PlaybackFormat.Channels, end);
         return frames;
     }
 
