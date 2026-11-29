@@ -15,15 +15,15 @@ public sealed partial class DeckView : Border
     // Temporary diagnostic controls; exporting reports lives in Settings.
     private readonly Button _markProblem = new()
     {
-        Text = "В отчёт", FontFamily = "Inter", FontSize = 10,
+        Text = "⋯", FontFamily = "Inter", FontSize = 16, WidthRequest = 40,
         HeightRequest = 28, MinimumHeightRequest = 28, Padding = new Thickness(5, 0),
         CornerRadius = 6, VerticalOptions = LayoutOptions.Center, IsVisible = false
     };
     private readonly Button _markRhythm = new()
     {
-        Text = "Ритм", FontFamily = "Inter", FontSize = 10, WidthRequest = 50,
-        HeightRequest = 28, MinimumHeightRequest = 28, Padding = new Thickness(5, 0),
-        CornerRadius = 6, VerticalOptions = LayoutOptions.Center, IsVisible = false
+        Text = "Ритм", FontFamily = "Inter", FontSize = 11, WidthRequest = 56,
+        MinimumHeightRequest = 44, Padding = new Thickness(3, 0),
+        CornerRadius = 6, VerticalOptions = LayoutOptions.Fill, IsVisible = false
     };
     private readonly Label _previewLabel = MixerStyle.Label("", MixerStyle.PhoneFont(12, 11));
     private readonly WaveformDrawable _detailDrawable = new() { Detailed = true };
@@ -43,7 +43,11 @@ public sealed partial class DeckView : Border
     private CachedTrack? _track;
     private readonly List<long> _manualTaps = [];
     private double _lastBeatPressTime = double.NegativeInfinity;
+    private Guid _tapPassId;
+    private long _lastTappedFrame;
     private bool _canTapBeats;
+    private TrackBeatGrid? _adaptiveGrid;
+    private int _adaptiveTapCount = -1;
     private long _position;
     private double _shownBpm = double.NaN;
     private TrackMusicalKey? _shownKey;
@@ -78,61 +82,58 @@ public sealed partial class DeckView : Border
             MixerStyle.UseColor(button, VisualElement.BackgroundColorProperty, MixerColor.Button);
             MixerStyle.UseColor(button, Button.TextColorProperty, MixerColor.Text);
         }
-        SemanticProperties.SetDescription(_markProblem, "Добавить комментарий к участку трека");
-        SemanticProperties.SetDescription(_markRhythm,
-            "Ручная отметка басового удара в отчёте");
-        _markProblem.Clicked += (_, _) =>
+        SemanticProperties.SetDescription(_markProblem, "Действия деки");
+        SemanticProperties.SetDescription(_markRhythm, "Нажимайте в такт басовым ударам для уточнения сетки");
+        _markProblem.Clicked += async (_, _) =>
         {
-            if (_track is { } track) ReportMarkRequested?.Invoke(track, _displayPosition, TrackMarkMode.Problem);
+            if (_track is not { } track) return;
+            var choice = await PlayerView.ChooseDropdownAsync(_markProblem, "Действия деки",
+                [new("report", "Добавить в отчёт"), new("auto", "Исходная сетка"),
+                 new("adaptive", "Адаптивная сетка"), new("new-pass", "Начать новую разметку")]);
+            if (!ReferenceEquals(track, _track)) return;
+            if (choice == "new-pass") BeginNewTapPass();
+            else if (choice == "report") ReportMarkRequested?.Invoke(track, _displayPosition, TrackMarkMode.Problem);
+            else if (choice is "auto" or "adaptive")
+                AdaptiveGridRequested?.Invoke(track, choice == "adaptive");
         };
-        // Pressed is timestamped at contact/down, not on release after a human-held click.
         _markRhythm.Pressed += (_, _) => TapBeatNow();
         var header = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto),
-                new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 5
+            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(new GridLength(40))],
+            ColumnSpacing = 4
         };
         _name.MaxLines = 1;
         _name.LineBreakMode = LineBreakMode.TailTruncation;
+        _bpm.MaxLines = 1;
+        _bpm.LineBreakMode = LineBreakMode.TailTruncation;
         _name.VerticalTextAlignment = _time.VerticalTextAlignment = _bpm.VerticalTextAlignment = TextAlignment.Center;
         _bpm.IsVisible = false;
         header.Add(_name);
         header.Add(_bpm, 1);
         header.Add(_time, 2);
         header.Add(_markProblem, 3);
-        header.Add(_markRhythm, 4);
-        // Keep the title from disappearing behind time, BPM and diagnostic
-        // controls when the deck is placed in a narrow landscape column.
         header.RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)];
-        var diagnostics = new HorizontalStackLayout
-        {
-            Spacing = 4, HorizontalOptions = LayoutOptions.End, IsVisible = false
-        };
-        header.Children.Remove(_markProblem);
-        header.Children.Remove(_markRhythm);
-        diagnostics.Children.Add(_markProblem);
-        diagnostics.Children.Add(_markRhythm);
-        header.Add(diagnostics, 3);
-        Grid.SetColumnSpan(diagnostics, 2);
         bool compactHeader = false;
-        void UpdateDiagnostics()
-        {
-            diagnostics.IsVisible = _markProblem.IsVisible || _markRhythm.IsVisible;
-        }
-        _markProblem.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(IsVisible)) UpdateDiagnostics(); };
-        _markRhythm.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(IsVisible)) UpdateDiagnostics(); };
         header.SizeChanged += (_, _) =>
         {
             bool next = header.Width > 0 && header.Width < 380;
             if (next == compactHeader) return;
             compactHeader = next;
-            Grid.SetRow(diagnostics, next ? 1 : 0);
-            Grid.SetColumn(diagnostics, next ? 0 : 3);
-            Grid.SetColumnSpan(diagnostics, next ? 5 : 2);
-            header.RowSpacing = next ? 3 : 0;
+            Grid.SetColumnSpan(_name, next ? 3 : 1);
+            Grid.SetRow(_bpm, next ? 1 : 0);
+            Grid.SetColumn(_bpm, next ? 0 : 1);
+            Grid.SetRow(_time, next ? 1 : 0);
+            Grid.SetColumn(_time, next ? 1 : 2);
         };
         var detailLayer = new Grid { Children = { _detail, _detailCursor, _previewLabel } };
-        MixerStyle.StyleCard(this, new VerticalStackLayout { Spacing = 5, Children = { header, detailLayer, _overviewLayer } });
+        var waves = new VerticalStackLayout { Spacing = 5, Children = { detailLayer, _overviewLayer } };
+        var waveformRow = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 5
+        };
+        waveformRow.Add(waves);
+        waveformRow.Add(_markRhythm, 1);
+        MixerStyle.StyleCard(this, new VerticalStackLayout { Spacing = 5, Children = { header, waveformRow } });
         Padding = new Thickness(10, 7);
 
         TimelineInput.Attach(_detail, p => Begin(_detail, p), Move, End, CancelScrub);
@@ -141,11 +142,38 @@ public sealed partial class DeckView : Border
 
     public event Action<CachedTrack, long>? SeekRequested;
     public event Action<CachedTrack, long, TrackMarkMode>? ReportMarkRequested;
-    public event Action<CachedTrack, long>? BassBeatTapped;
+    public event Action<CachedTrack, long, Guid>? BassBeatTapped;
+    public event Action<CachedTrack, bool>? AdaptiveGridRequested;
+
+    public void SetAdaptiveGrid(CachedTrack track, TrackBeatGrid? grid, int tapCount, IReadOnlyList<long> activeMarkers)
+    {
+        if (!ReferenceEquals(track, _track) || tapCount < _adaptiveTapCount) return;
+        _adaptiveTapCount = tapCount;
+        _manualTaps.Clear();
+        _manualTaps.AddRange(activeMarkers);
+        UpdateVisibleTapMarks();
+        _adaptiveGrid = grid;
+        _detailDrawable.AdaptiveRhythm = _overviewDrawable.AdaptiveRhythm = grid;
+        InvalidateWaveGeometry();
+    }
+
+    private void ResetAdaptiveGrid()
+    {
+        BeginNewTapPass();
+        _adaptiveTapCount = -1;
+        _adaptiveGrid = _detailDrawable.AdaptiveRhythm = _overviewDrawable.AdaptiveRhythm = null;
+    }
+
+    private void BeginNewTapPass()
+    {
+        _tapPassId = Guid.Empty;
+        _lastBeatPressTime = double.NegativeInfinity;
+    }
 
     /// <summary>Manual timing is allowed only while the output is actually playing.</summary>
     public void SetBassTapEnabled(bool enabled)
     {
+        if (!enabled && _canTapBeats) BeginNewTapPass();
         _canTapBeats = enabled;
         bool active = enabled && _track is not null;
         if (_markRhythm.IsEnabled != active) _markRhythm.IsEnabled = active;
@@ -157,43 +185,25 @@ public sealed partial class DeckView : Border
         double now = DeckPlayhead.Now;
         // Debounce accidental double contacts/key repeat, not musical subdivisions.
         if (now - _lastBeatPressTime < .075) return;
-        _lastBeatPressTime = now;
         long frame = _animatePlayhead
             ? _playhead.Advance(now, track.Waveform.TotalFrames)
             : _displayPosition;
         frame = Math.Clamp(frame, 0, track.Waveform.TotalFrames);
-        AddVisibleTap(frame);
-        BassBeatTapped?.Invoke(track, frame);
-    }
-
-    /// <summary>Restore already saved taps without losing presses made during the async read.</summary>
-    public void RestoreBassTaps(CachedTrack track, IReadOnlyList<long> frames)
-    {
-        if (!ReferenceEquals(track, _track)) return;
-        var existing = new HashSet<long>(_manualTaps);
-        foreach (long frame in frames)
-        {
-            if (existing.Add(frame)) _manualTaps.Add(frame);
-        }
-        UpdateVisibleTapMarks();
-    }
-
-    private void AddVisibleTap(long frame)
-    {
-        _manualTaps.Add(frame);
-        UpdateVisibleTapMarks();
-    }
-
-    /// <summary>Undo an optimistic UI mark if persisting that press failed.</summary>
-    public void DiscardFailedBassTap(CachedTrack track, long frame)
-    {
-        if (!ReferenceEquals(track, _track)) return;
-        if (_manualTaps.Remove(frame)) UpdateVisibleTapMarks();
+        double elapsed = now - _lastBeatPressTime;
+        long distance = frame - _lastTappedFrame;
+        if (_tapPassId == Guid.Empty || distance <= 0 || distance > 3.2 * PlaybackFormat.SampleRate ||
+            elapsed > 5 || Math.Abs(distance / (double)PlaybackFormat.SampleRate - elapsed) > .6)
+            _tapPassId = Guid.NewGuid();
+        _lastBeatPressTime = now;
+        _lastTappedFrame = frame;
+        // Display the authoritative effective markers after the atomic save,
+        // rather than briefly merging incompatible passes on screen.
+        BassBeatTapped?.Invoke(track, frame, _tapPassId);
     }
 
     public void ClearBassTaps()
     {
-        if (_manualTaps.Count == 0) return;
+        ResetAdaptiveGrid();
         _manualTaps.Clear();
         UpdateVisibleTapMarks();
     }
@@ -222,7 +232,11 @@ public sealed partial class DeckView : Border
         }
     }
 
-    internal void SnapOnNextPosition() => _snapPlayhead = true;
+    internal void SnapOnNextPosition()
+    {
+        _snapPlayhead = true;
+        BeginNewTapPass();
+    }
 
     /// <summary>Redraws the timeline from the visual position without updating the deck controls.</summary>
     internal void DrawPlayhead(double time)
@@ -238,6 +252,7 @@ public sealed partial class DeckView : Border
     internal void FreezeForExit()
     {
         if (_track is null) return;
+        SetBassTapEnabled(false);
         // Preserve the measured outgoing waveform until the containing slot
         // collapses. Do not abruptly hide the overview on a manual skip.
         _canSeek = false;
@@ -270,6 +285,7 @@ public sealed partial class DeckView : Border
         {
             SetOverview(false, animate: false);
             _track = null;
+            ResetAdaptiveGrid();
             _manualTaps.Clear();
             _detailDrawable.ManualBeatFrames = _overviewDrawable.ManualBeatFrames = [];
             _detailDrawable.Waveform = _overviewDrawable.Waveform = null;
@@ -280,6 +296,7 @@ public sealed partial class DeckView : Border
         if (trackChanged)
         {
             _track = deck.Track;
+            ResetAdaptiveGrid();
             _manualTaps.Clear();
             _lastBeatPressTime = double.NegativeInfinity;
             _detailDrawable.ManualBeatFrames = _overviewDrawable.ManualBeatFrames = [];
@@ -298,7 +315,7 @@ public sealed partial class DeckView : Border
         bool snap = trackChanged || _snapPlayhead || !_animatePlayhead;
         _snapPlayhead = false;
         _position = deck.Position;
-        double localBpm = deck.Track.Waveform.Rhythm is { HasBeatGrid: true } rhythm
+        double localBpm = (_adaptiveGrid ?? deck.Track.Waveform.Rhythm) is { HasBeatGrid: true } rhythm
             ? rhythm.DisplayBpmAt(_position) : 0;
         var localKey = deck.Track.Waveform.MusicalKey;
         bool localUnknown = false;

@@ -81,6 +81,7 @@ public sealed partial class DeckView
             UpdatePreview(view, point.X);
             long target = (long)Math.Round(_preview);
             CancelScrub();
+            BeginNewTapPass();
             SeekRequested?.Invoke(track, target);
             return;
         }

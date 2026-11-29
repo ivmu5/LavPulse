@@ -8,29 +8,16 @@ internal readonly record struct ManualTapTempoSection(long StartFrame, long EndF
 
 internal static class ManualTapTempoAnalyzer
 {
-    private const double MaximumGapSeconds = 3.2;
     private const int MaxTapsPerWindow = 16;
 
     public static ManualTapTempoSection[] Analyze(IReadOnlyList<ManualBeatTap> taps)
     {
         if (taps.Count == 0) return [];
         var sections = new List<ManualTapTempoSection>();
-        var run = new List<ManualBeatTap>();
-        ManualBeatTap? previous = null;
-        foreach (var tap in taps.OrderBy(t => t.PressedAtUtc))
-        {
-            bool separated = previous is { } earlier &&
-                (tap.Frame <= earlier.Frame ||
-                 tap.Frame - earlier.Frame > MaximumGapSeconds * PlaybackFormat.SampleRate ||
-                 tap.PressedAtUtc - earlier.PressedAtUtc > TimeSpan.FromSeconds(5));
-            if (separated) FinishRun();
-            run.Add(tap);
-            previous = tap;
-        }
-        FinishRun();
+        foreach (var pass in ManualTapPasses.Split(taps)) FinishRun(pass.ToList());
         return sections.ToArray();
 
-        void FinishRun()
+        void FinishRun(List<ManualBeatTap> run)
         {
             if (run.Count == 0) return;
             for (int from = 0; from < run.Count;)

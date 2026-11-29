@@ -73,6 +73,7 @@ internal static partial class Program
             await TrackPreparationChecks.RunAsync(directory);
             await LocalTrackStoreChecks.RunAsync(directory);
             await CheckTrackReportBundleAsync(directory);
+            CheckAdaptiveGrid();
             CheckSpectrumCaptureToggle();
             CheckDistinctSpectrumBands();
             Console.WriteLine("OK: MP3 stream properties.");

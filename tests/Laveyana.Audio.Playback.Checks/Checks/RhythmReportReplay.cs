@@ -114,7 +114,9 @@ internal static class RhythmReportReplay
             if (!TrackRhythmAnalyzer.IsValid(grid, total)) throw new InvalidDataException("Invalid new grid.");
             using var annotations = JsonDocument.Parse(zip.GetEntry(prefix + "annotations.json")!.Open());
             var report = annotations.RootElement[0];
-            var taps = report.GetProperty("BeatTaps").EnumerateArray().Select(t => t.GetProperty("Frame").GetInt64()).ToArray();
+            var tapData = report.TryGetProperty("EffectiveBeatTaps", out var effective) && effective.ValueKind == JsonValueKind.Array
+                ? effective : report.GetProperty("BeatTaps");
+            var taps = tapData.EnumerateArray().Select(t => t.GetProperty("Frame").GetInt64()).ToArray();
             var oldBeats = zip.GetEntry(prefix + "diagnostics/beats.csv") is { } archivedBeats
                 ? ReadBeats(archivedBeats)
                 : null;

@@ -53,10 +53,10 @@ internal static class TrackReportArchive
     {
         var text = new StringBuilder();
         text.AppendLine($"MANUALLY TAPPED BASS BEATS: {taps.Count} presses (not automatic BeatGrid)");
-        text.AppendLine("Time | timing uncertainty | device visual compensation | input UTC");
+        text.AppendLine("Time | timing uncertainty | device visual compensation | input UTC | pass ID (local metadata)");
         foreach (var tap in taps.OrderBy(item => item.PressedAtUtc))
             text.AppendLine($"{Time(tap.Frame)} | ±{tap.TimingToleranceMilliseconds} ms | " +
-                $"{tap.VisualDelayMilliseconds} ms | {tap.PressedAtUtc:O}");
+                $"{tap.VisualDelayMilliseconds} ms | {tap.PressedAtUtc:O} | {tap.PassId?.ToString() ?? "legacy"}");
 
         text.AppendLine("MANUAL BPM ESTIMATES BY TAPPED REGION (1–3 missed beats tolerated):");
         foreach (var section in ManualTapTempoAnalyzer.Analyze(taps))

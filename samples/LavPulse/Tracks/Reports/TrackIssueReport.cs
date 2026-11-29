@@ -22,6 +22,10 @@ internal sealed record TrackIssueReport(
 {
     /// <summary>Individual user-tapped bass attacks in the order they were heard.</summary>
     public List<ManualBeatTap> BeatTaps { get; init; } = [];
+    // Null on older reports; raw taps always remain in BeatTaps.
+    public ManualBeatTap[]? EffectiveBeatTaps { get; init; }
+    public AdaptiveGridResult? AdaptiveGrid { get; init; }
+    public bool UseAdaptiveGrid { get; init; } = true;
 }
 
 /// <summary>
@@ -33,6 +37,7 @@ internal sealed record ManualBeatTap(long Frame, DateTimeOffset PressedAtUtc,
 {
     // These values describe the grid visible at press time, not a later rescan.
     // Older reports omit them and deserialize with null values.
+    public Guid? PassId { get; init; }
     public string? AppVersion { get; init; }
     public long? NearestBeatFrame { get; init; }
     public long? NearestTransientFrame { get; init; }

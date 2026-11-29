@@ -146,7 +146,10 @@ def load_reports(sources, with_phase=False, *, observation_padding=None):
         with zipfile.ZipFile(path) as archive:
             names = set(archive.namelist())
             for ident, entry, annotation in members:
-                taps = np.sort(np.array([t["Frame"] for t in annotation.get("BeatTaps") or []], dtype=np.int64))
+                effective = annotation.get("EffectiveBeatTaps")
+                if effective is None:
+                    effective = annotation.get("BeatTaps") or []
+                taps = np.sort(np.array([t["Frame"] for t in effective], dtype=np.int64))
                 if not len(taps):
                     skipped[ident] = "no manual taps"
                     continue

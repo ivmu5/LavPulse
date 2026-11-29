@@ -58,6 +58,7 @@ internal sealed class WaveformDrawable : IDrawable
     public long? Preview { get; set; }
     /// <summary>Manual human bass taps, not machine-generated beat-grid anchors.</summary>
     public long[] ManualBeatFrames { get; set; } = [];
+    public TrackBeatGrid? AdaptiveRhythm { get; set; }
 
     private RectF _cachedBounds;
     private long _cachedStart;
@@ -154,10 +155,11 @@ internal sealed class WaveformDrawable : IDrawable
 
         // Overlay the grid and accents after the colored waveform: previously the bars
         // obscured the faint grid and made valid beat positions nearly invisible.
-        if (Mode != DeckWaveformMode.Color && waveform.Rhythm is { HasBeatGrid: true } rhythm)
+        if ((Mode != DeckWaveformMode.Color || AdaptiveRhythm is not null) &&
+            (AdaptiveRhythm ?? waveform.Rhythm) is { HasBeatGrid: true } rhythm)
         {
             DrawBeatGrid(canvas, bounds, rhythm, start, length, x, width);
-            if (Detailed) DrawDownbeats(canvas, bounds, start, length, x, width);
+            if (Detailed && AdaptiveRhythm is null) DrawDownbeats(canvas, bounds, start, length, x, width);
         }
         if (Mode == DeckWaveformMode.Transients && Detailed && waveform.Rhythm is { } transients)
             DrawOnsetMarks(canvas, bounds, transients.TransientFrames, start, length, x, width);
