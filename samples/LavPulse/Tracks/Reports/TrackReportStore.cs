@@ -115,6 +115,7 @@ internal sealed class TrackReportStore(string filePath)
                 FileName = fileName, Title = title, Artist = artist,
                 Analysis = index < 0 ? analysis : item.Analysis,
                 BeatTaps = taps,
+                EffectiveBeatTaps = ManualTapPasses.Effective(taps),
                 AdaptiveGrid = waveform is null ? item.AdaptiveGrid : AdaptiveGridAnalyzer.Analyze(waveform, taps)
             };
             if (index < 0) _items.Add(item);

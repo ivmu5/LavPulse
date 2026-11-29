@@ -43,6 +43,8 @@ public sealed partial class DeckView : Border
     private CachedTrack? _track;
     private readonly List<long> _manualTaps = [];
     private double _lastBeatPressTime = double.NegativeInfinity;
+    private Guid _tapPassId;
+    private long _lastTappedFrame;
     private bool _canTapBeats;
     private TrackBeatGrid? _adaptiveGrid;
     private int _adaptiveTapCount = -1;
@@ -87,16 +89,17 @@ public sealed partial class DeckView : Border
             if (_track is not { } track) return;
             var choice = await PlayerView.ChooseDropdownAsync(_markProblem, "Действия деки",
                 [new("report", "Добавить в отчёт"), new("auto", "Исходная сетка"),
-                 new("adaptive", "Адаптивная сетка")]);
+                 new("adaptive", "Адаптивная сетка"), new("new-pass", "Начать новую разметку")]);
             if (!ReferenceEquals(track, _track)) return;
-            if (choice == "report") ReportMarkRequested?.Invoke(track, _displayPosition, TrackMarkMode.Problem);
+            if (choice == "new-pass") BeginNewTapPass();
+            else if (choice == "report") ReportMarkRequested?.Invoke(track, _displayPosition, TrackMarkMode.Problem);
             else if (choice is "auto" or "adaptive")
                 AdaptiveGridRequested?.Invoke(track, choice == "adaptive");
         };
         _markRhythm.Pressed += (_, _) => TapBeatNow();
         var header = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Absolute(40))],
+            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(new GridLength(40))],
             ColumnSpacing = 4
         };
         _name.MaxLines = 1;
@@ -139,13 +142,16 @@ public sealed partial class DeckView : Border
 
     public event Action<CachedTrack, long>? SeekRequested;
     public event Action<CachedTrack, long, TrackMarkMode>? ReportMarkRequested;
-    public event Action<CachedTrack, long>? BassBeatTapped;
+    public event Action<CachedTrack, long, Guid>? BassBeatTapped;
     public event Action<CachedTrack, bool>? AdaptiveGridRequested;
 
-    public void SetAdaptiveGrid(CachedTrack track, TrackBeatGrid? grid, int tapCount)
+    public void SetAdaptiveGrid(CachedTrack track, TrackBeatGrid? grid, int tapCount, IReadOnlyList<long> activeMarkers)
     {
         if (!ReferenceEquals(track, _track) || tapCount < _adaptiveTapCount) return;
         _adaptiveTapCount = tapCount;
+        _manualTaps.Clear();
+        _manualTaps.AddRange(activeMarkers);
+        UpdateVisibleTapMarks();
         _adaptiveGrid = grid;
         _detailDrawable.AdaptiveRhythm = _overviewDrawable.AdaptiveRhythm = grid;
         InvalidateWaveGeometry();
@@ -153,13 +159,21 @@ public sealed partial class DeckView : Border
 
     private void ResetAdaptiveGrid()
     {
+        BeginNewTapPass();
         _adaptiveTapCount = -1;
         _adaptiveGrid = _detailDrawable.AdaptiveRhythm = _overviewDrawable.AdaptiveRhythm = null;
+    }
+
+    private void BeginNewTapPass()
+    {
+        _tapPassId = Guid.Empty;
+        _lastBeatPressTime = double.NegativeInfinity;
     }
 
     /// <summary>Manual timing is allowed only while the output is actually playing.</summary>
     public void SetBassTapEnabled(bool enabled)
     {
+        if (!enabled && _canTapBeats) BeginNewTapPass();
         _canTapBeats = enabled;
         bool active = enabled && _track is not null;
         if (_markRhythm.IsEnabled != active) _markRhythm.IsEnabled = active;
@@ -171,38 +185,20 @@ public sealed partial class DeckView : Border
         double now = DeckPlayhead.Now;
         // Debounce accidental double contacts/key repeat, not musical subdivisions.
         if (now - _lastBeatPressTime < .075) return;
-        _lastBeatPressTime = now;
         long frame = _animatePlayhead
             ? _playhead.Advance(now, track.Waveform.TotalFrames)
             : _displayPosition;
         frame = Math.Clamp(frame, 0, track.Waveform.TotalFrames);
-        AddVisibleTap(frame);
-        BassBeatTapped?.Invoke(track, frame);
-    }
-
-    /// <summary>Restore already saved taps without losing presses made during the async read.</summary>
-    public void RestoreBassTaps(CachedTrack track, IReadOnlyList<long> frames)
-    {
-        if (!ReferenceEquals(track, _track)) return;
-        var existing = new HashSet<long>(_manualTaps);
-        foreach (long frame in frames)
-        {
-            if (existing.Add(frame)) _manualTaps.Add(frame);
-        }
-        UpdateVisibleTapMarks();
-    }
-
-    private void AddVisibleTap(long frame)
-    {
-        _manualTaps.Add(frame);
-        UpdateVisibleTapMarks();
-    }
-
-    /// <summary>Undo an optimistic UI mark if persisting that press failed.</summary>
-    public void DiscardFailedBassTap(CachedTrack track, long frame)
-    {
-        if (!ReferenceEquals(track, _track)) return;
-        if (_manualTaps.Remove(frame)) UpdateVisibleTapMarks();
+        double elapsed = now - _lastBeatPressTime;
+        long distance = frame - _lastTappedFrame;
+        if (_tapPassId == Guid.Empty || distance <= 0 || distance > 3.2 * PlaybackFormat.SampleRate ||
+            elapsed > 5 || Math.Abs(distance / (double)PlaybackFormat.SampleRate - elapsed) > .6)
+            _tapPassId = Guid.NewGuid();
+        _lastBeatPressTime = now;
+        _lastTappedFrame = frame;
+        // Display the authoritative effective markers after the atomic save,
+        // rather than briefly merging incompatible passes on screen.
+        BassBeatTapped?.Invoke(track, frame, _tapPassId);
     }
 
     public void ClearBassTaps()
@@ -236,7 +232,11 @@ public sealed partial class DeckView : Border
         }
     }
 
-    internal void SnapOnNextPosition() => _snapPlayhead = true;
+    internal void SnapOnNextPosition()
+    {
+        _snapPlayhead = true;
+        BeginNewTapPass();
+    }
 
     /// <summary>Redraws the timeline from the visual position without updating the deck controls.</summary>
     internal void DrawPlayhead(double time)
@@ -252,6 +252,7 @@ public sealed partial class DeckView : Border
     internal void FreezeForExit()
     {
         if (_track is null) return;
+        SetBassTapEnabled(false);
         // Preserve the measured outgoing waveform until the containing slot
         // collapses. Do not abruptly hide the overview on a manual skip.
         _canSeek = false;

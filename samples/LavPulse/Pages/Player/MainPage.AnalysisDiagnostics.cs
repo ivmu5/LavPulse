@@ -25,17 +25,15 @@ public sealed partial class MainPage
     private static readonly string? DiagnosticAppVersion =
         typeof(MainPage).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
-    private void RecordBassTap(CachedTrack track, long frame)
+    private void RecordBassTap(CachedTrack track, long frame, Guid passId)
     {
         if (_closed || _worker is null || IsStopping || _view.Panel is not null)
         {
-            _view.CurrentDeck.DiscardFailedBassTap(track, frame);
-            _view.IncomingDeck.DiscardFailedBassTap(track, frame);
             return;
         }
         // Capture the timestamp and calibration before any asynchronous work or queueing.
         var tap = ManualBeatTap.Capture(frame, DateTimeOffset.UtcNow,
-            _settings.VisualDelayMilliseconds, track.Waveform, DiagnosticAppVersion);
+            _settings.VisualDelayMilliseconds, track.Waveform, DiagnosticAppVersion) with { PassId = passId };
         _pendingBeatWrites = SaveBassTapAsync(_pendingBeatWrites, track, frame, tap);
     }
 
@@ -66,8 +64,6 @@ public sealed partial class MainPage
                 _tapAnalysisReports.Remove(track);
             if (!_closed)
             {
-                _view.CurrentDeck.DiscardFailedBassTap(track, frame);
-                _view.IncomingDeck.DiscardFailedBassTap(track, frame);
                 NotifyStatus("Ошибка отчёта", "Не удалось сохранить удар: " + ex.Message);
             }
         }
@@ -83,9 +79,6 @@ public sealed partial class MainPage
             await _pendingBeatWrites;
             var saved = await _reports.ReadTrackAsync(id, _lifetime.Token);
             if (_closed || saved is null) return;
-            var frames = (saved.BeatTaps ?? []).Select(item => item.Frame).ToArray();
-            _view.CurrentDeck.RestoreBassTaps(track, frames);
-            _view.IncomingDeck.RestoreBassTaps(track, frames);
             ShowAdaptiveGrid(track, saved);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -98,11 +91,13 @@ public sealed partial class MainPage
     private void ShowAdaptiveGrid(CachedTrack track, TrackIssueReport report)
     {
         var result = report.AdaptiveGrid;
-        var grid = report.UseAdaptiveGrid && result?.TotalFrames == track.Waveform.TotalFrames &&
-            result?.Version == AdaptiveGridAnalyzer.Version ? result.Grid : null;
+        var grid = report.UseAdaptiveGrid && result is not null && result.TotalFrames == track.Waveform.TotalFrames &&
+            result.Version == AdaptiveGridAnalyzer.Version ? result.Grid : null;
         int count = report.BeatTaps?.Count ?? 0;
-        _view.CurrentDeck.SetAdaptiveGrid(track, grid, count);
-        _view.IncomingDeck.SetAdaptiveGrid(track, grid, count);
+        long[] markers = (report.EffectiveBeatTaps ?? ManualTapPasses.Effective(report.BeatTaps ?? []))
+            .Select(tap => tap.Frame).ToArray();
+        _view.CurrentDeck.SetAdaptiveGrid(track, grid, count, markers);
+        _view.IncomingDeck.SetAdaptiveGrid(track, grid, count, markers);
     }
 
     private void SelectAdaptiveGrid(CachedTrack track, bool enabled)

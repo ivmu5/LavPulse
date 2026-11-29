@@ -3,13 +3,17 @@ using Laveyana.Audio.Playback;
 namespace Laveyana.LavPulse.Tracks;
 
 // Raw taps remain independent. Only local, supported spans are replaced.
-internal sealed record AdaptiveTapMatch(long RawFrame, long OnsetFrame, float Accent);
+internal sealed record AdaptiveTapMatch(long RawFrame, long OnsetFrame, float Accent)
+{
+    public Guid? PassId { get; init; }
+    public DateTimeOffset PressedAtUtc { get; init; }
+}
 internal sealed record AdaptiveGridResult(int Version, long TotalFrames, TrackBeatGrid? OriginalGrid,
     TrackBeatGrid Grid, AdaptiveTapMatch[] Matches, TrackTempoSection[] AdaptedSections);
 
 internal static class AdaptiveGridAnalyzer
 {
-    public const int Version = 1;
+    public const int Version = 2;
     private const int Rate = PlaybackFormat.SampleRate;
     private const double Minute = 60d * Rate;
 
@@ -23,20 +27,18 @@ internal static class AdaptiveGridAnalyzer
             float.IsFinite(x.Accent) && x.Accent >= .20f).OrderBy(x => x.Frame).ToArray();
         if (events.Length < 4) return null;
         var regions = new List<(TrackTempoSection Section, long[] Beats, AdaptiveTapMatch[] Matches)>();
-        var run = new List<ManualBeatTap>(12);
-        ManualBeatTap? previous = null;
-        foreach (var tap in taps)
+        foreach (var pass in ManualTapPasses.Split(taps))
         {
-            if (tap.Frame < 0 || tap.Frame >= waveform.TotalFrames) continue;
-            if (previous is { } prior && (tap.Frame <= prior.Frame ||
-                tap.Frame - prior.Frame > 3.2 * Rate ||
-                tap.PressedAtUtc - prior.PressedAtUtc > TimeSpan.FromSeconds(5)))
-                Finish();
-            run.Add(tap);
-            previous = tap;
-            if (run.Count == 12) Finish();
+            var valid = pass.Where(t => t.Frame >= 0 && t.Frame < waveform.TotalFrames).ToArray();
+            for (int from = 0; from + 4 <= valid.Length; )
+            {
+                int end = Math.Min(from + 12, valid.Length);
+                var run = valid[from..end].ToList();
+                if (Fit(run, events, waveform.TotalFrames) is { } region) Replace(region);
+                if (end == valid.Length) break;
+                from = end - 4;
+            }
         }
-        Finish();
         if (regions.Count == 0) return null;
         regions.Sort((a,b) => a.Section.StartFrame.CompareTo(b.Section.StartFrame));
         var sections = new List<TrackTempoSection>();
@@ -78,17 +80,34 @@ internal static class AdaptiveGridAnalyzer
             if (beats.Count > before) sections.Add(section with { StartFrame = start, EndFrame = end });
         }
 
-        void Finish()
+        void Replace((TrackTempoSection Section, long[] Beats, AdaptiveTapMatch[] Matches) region)
         {
-            if (run.Count >= 4 && Fit(run, events, waveform.TotalFrames) is { } region)
+            // Replace only the overlap; a later pass never erases previously
+            // corrected, non-overlapping portions of a track.
+            var old = regions.ToArray();
+            regions.Clear();
+            foreach (var item in old)
             {
-                // A newer pass supersedes an overlapping earlier pass; never
-                // combine incompatible tempo estimates into one false grid.
-                regions.RemoveAll(x => x.Section.StartFrame < region.Section.EndFrame &&
-                    region.Section.StartFrame < x.Section.EndFrame);
-                regions.Add(region);
+                if (item.Section.EndFrame <= region.Section.StartFrame ||
+                    item.Section.StartFrame >= region.Section.EndFrame)
+                {
+                    regions.Add(item);
+                    continue;
+                }
+                Keep(item, item.Section.StartFrame, region.Section.StartFrame);
+                Keep(item, region.Section.EndFrame, item.Section.EndFrame);
             }
-            run.Clear();
+            regions.Add(region);
+        }
+
+        void Keep((TrackTempoSection Section, long[] Beats, AdaptiveTapMatch[] Matches) item, long start, long end)
+        {
+            if (end <= start) return;
+            var retained = item.Beats.Where(b => b >= start && b < end).ToArray();
+            if (retained.Length == 0) return;
+            var matches = item.Matches.Where(m => m.OnsetFrame >= start && m.OnsetFrame < end).ToArray();
+            regions.Add((item.Section with { StartFrame = start, EndFrame = end,
+                OnsetCount = matches.Length, MatchedBeats = matches.Length }, retained, matches));
         }
     }
 
@@ -144,7 +163,8 @@ internal static class AdaptiveGridAnalyzer
                 if (selected < 0) continue;
                 var hit = events[selected];
                 last = hit.Frame;
-                matches.Add((indices[i], new(raw, hit.Frame, hit.Accent)));
+                matches.Add((indices[i], new(raw, hit.Frame, hit.Accent)
+                { PassId = taps[i].PassId, PressedAtUtc = taps[i].PressedAtUtc }));
                 score += value;
             }
             if (score > bestScore) { bestScore = score; bestMatches = matches; }

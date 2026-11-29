@@ -26,6 +26,23 @@ internal static partial class Program
         Require(AdaptiveGridAnalyzer.Analyze(waveform, taps.Take(3).ToArray()) is null, "Insufficient taps must not change the grid.");
         Require(AdaptiveGridAnalyzer.Analyze(waveform with { Rhythm = original with { OnsetDiagnostics = [] } }, taps) is null,
             "No acoustic evidence must not produce an adapted grid.");
-        Console.WriteLine("OK: local user-assisted rhythm grid, missed beats, and immutable automatic baseline.");
+        var firstPass = Guid.NewGuid();
+        var secondPass = Guid.NewGuid();
+        var earlier = taps.Select(t => t with { PassId = firstPass }).ToArray();
+        // Repeat just part of the prior region, even with wall-clock rollback.
+        var later = actual.Skip(2).Take(4).Select((x, i) =>
+            new ManualBeatTap(x + 960, start.AddSeconds(-60 + i)) { PassId = secondPass }).ToArray();
+        ManualBeatTap[] history = [.. earlier, .. later];
+        var effective = ManualTapPasses.Effective(history);
+        Require(ManualTapPasses.Split(history).Count() == 2 &&
+            effective.Count(t => t.PassId == secondPass) == 4 &&
+            effective.All(t => t.PassId == secondPass || t.Frame < later[0].Frame - 8640 ||
+                t.Frame > later[^1].Frame + 8640) && history.Length == earlier.Length + later.Length,
+            "Overlapping rhythm passes were mixed or raw history was lost.");
+        var revised = AdaptiveGridAnalyzer.Analyze(waveform, history);
+        Require(revised is not null && revised.Matches.Any(m => m.PassId == secondPass) &&
+            revised.Grid.BeatFrames.Contains(actual[0]) && revised.Grid.BeatFrames.Contains(actual[8]),
+            "Local replacement lost untouched corrected beats.");
+        Console.WriteLine("OK: local user-assisted grid, missed beats, immutable baseline and independent capture passes.");
     }
 }
