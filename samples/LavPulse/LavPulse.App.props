@@ -35,6 +35,10 @@
 
   <!-- These publish properties belong to the executable, not the Controls library.
        Use the MAUI RID override workaround without passing SelfContained to project references. -->
+  <PropertyGroup Condition="'$(LavPulseExperimentalPcmPrefetch)' == 'true'">
+    <DefineConstants>$(DefineConstants);LAVPULSE_EXPERIMENTAL_PCM</DefineConstants>
+  </PropertyGroup>
+
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows' and '$(RuntimeIdentifierOverride)' != ''">
     <RuntimeIdentifier>$(RuntimeIdentifierOverride)</RuntimeIdentifier>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
