@@ -1,6 +1,7 @@
 """Summarize and pair LavPulse RWC manifests without reading audio or feature traces."""
 
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 from statistics import mean, median
@@ -11,17 +12,33 @@ TOLERANCES = ("at50ms", "at70ms", "at100ms")
 MAX_MANIFEST = 32 * 1024 * 1024
 
 
-def load_manifest(path):
-    if path.is_dir():
-        path = path / "manifest.json"
-    if path.suffix.lower() == ".zip":
-        with ZipFile(path) as archive:
-            entries = [item for item in archive.infolist() if item.filename == "manifest.json"]
-            if len(entries) != 1 or entries[0].file_size > MAX_MANIFEST:
-                raise ValueError("Expected one root manifest.json of at most 32 MiB.")
-            with archive.open(entries[0]) as source:
+def load_manifest(paths):
+    if isinstance(paths, Path):
+        paths = [paths]
+    if not paths:
+        raise ValueError("Expected an RWC run path.")
+    if all(path.suffix.lower() == ".zip" and not path.is_dir() for path in paths):
+        with ExitStack() as stack:
+            manifests = []
+            for path in paths:
+                archive = stack.enter_context(ZipFile(path))
+                manifests.extend(
+                    (archive, entry) for entry in archive.infolist()
+                    if entry.filename.rsplit("/", 1)[-1] == "manifest.json"
+                )
+            if len(manifests) != 1:
+                raise ValueError("Expected one manifest.json across the ZIP parts of one RWC run.")
+            archive, entry = manifests[0]
+            if entry.file_size > MAX_MANIFEST:
+                raise ValueError("RWC manifest exceeds 32 MiB.")
+            with archive.open(entry) as source:
                 raw = source.read(MAX_MANIFEST + 1)
     else:
+        if len(paths) != 1:
+            raise ValueError("Only ZIP parts can be combined for one RWC run.")
+        path = paths[0]
+        if path.is_dir():
+            path = path / "manifest.json"
         with path.open("rb") as source:
             raw = source.read(MAX_MANIFEST + 1)
     if len(raw) > MAX_MANIFEST:
@@ -140,8 +157,8 @@ def _positive_time(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("candidate", type=Path, help="RWC ZIP, run directory or manifest.json")
-    parser.add_argument("--baseline", type=Path, help="Optional earlier run")
+    parser.add_argument("candidate", type=Path, nargs="+", help="RWC ZIP parts, run directory or manifest.json")
+    parser.add_argument("--baseline", type=Path, nargs="+", help="Optional earlier run or its ZIP parts")
     parser.add_argument("--path", default="confirmed", help="RWC candidate key, e.g. confirmed or hybrid")
     args = parser.parse_args()
     try:

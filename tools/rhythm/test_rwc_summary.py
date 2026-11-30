@@ -47,6 +47,28 @@ class RwcSummaryTests(unittest.TestCase):
                 archive.writestr("0000.json", "this trace need not be parsed")
             self.assertEqual(rwc.load_manifest(path), manifest)
 
+    def test_split_run_accepts_manifest_in_a_subdirectory(self):
+        with TemporaryDirectory() as directory:
+            first, last = (Path(directory) / name for name in ("run_1.zip", "run_2.zip"))
+            manifest = {"tracks": [row(1, 2)]}
+            with ZipFile(first, "w") as archive:
+                archive.writestr("run/tracks/0000.json", "unused")
+            with ZipFile(last, "w") as archive:
+                archive.writestr("run/manifest.json", json.dumps(manifest))
+            self.assertEqual(rwc.load_manifest([first, last]), manifest)
+            self.assertEqual(rwc.load_manifest(last), manifest)
+            with self.assertRaisesRegex(ValueError, "one manifest.json"):
+                rwc.load_manifest(first)
+
+    def test_manifest_from_a_second_run_is_rejected(self):
+        with TemporaryDirectory() as directory:
+            first, last = (Path(directory) / name for name in ("a.zip", "b.zip"))
+            for path in (first, last):
+                with ZipFile(path, "w") as archive:
+                    archive.writestr("run/manifest.json", '{"tracks": []}')
+            with self.assertRaisesRegex(ValueError, "one manifest.json"):
+                rwc.load_manifest([first, last])
+
     def test_duplicate_and_changing_counts_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             rwc.observations({"tracks": [row(1, 2), row(1, 3)]}, "confirmed")
