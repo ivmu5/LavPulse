@@ -27,6 +27,7 @@ internal sealed class MusicalKeyAnalyzer
     private readonly Complex[] _fft = new Complex[Size];
     private readonly double[] _power;
     private readonly float[] _pitchPowerWeights;
+    private readonly bool _compensateTuning;
     private readonly double[] _chroma = new double[12];
     private readonly double[] _aggregate = new double[12];
     private readonly double[] _local = new double[12];
@@ -38,9 +39,10 @@ internal sealed class MusicalKeyAnalyzer
     private double _inputPower;
     private int _skip, _count, _total, _tonal;
 
-    public MusicalKeyAnalyzer(int sampleRate)
+    public MusicalKeyAnalyzer(int sampleRate, bool compensateTuning = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
+        _compensateTuning = compensateTuning;
         _binHz = sampleRate / (double)(Decimation * Size);
         _firstBin = Math.Max(2, (int)Math.Ceiling(55 / _binHz));
         _endBin = Math.Min(Size / 2 - 1, (int)Math.Floor(2200 / _binHz));
@@ -111,19 +113,15 @@ internal sealed class MusicalKeyAnalyzer
         }
         if (total < Math.Max(.001, inputSpectrumPower * MinimumTonalPowerRatio) ||
             maximum < total * .012) return;
+        double tuning = _compensateTuning ? EstimateTuning(maximum) : 0;
         Array.Clear(_chroma);
         double concentrated = 0, sum = 0;
         for (int i = first; i < end; i++)
         {
             double p = _power[i];
             if (p < maximum * .005 || p <= _power[i - 1] || p < _power[i + 1]) continue;
-            double a = Math.Log(Math.Max(1e-30, _power[i - 1]));
-            double b = Math.Log(Math.Max(1e-30, p));
-            double c = Math.Log(Math.Max(1e-30, _power[i + 1]));
-            double denominator = a - 2 * b + c;
-            double offset = Math.Abs(denominator) > 1e-12 ? Math.Clamp(.5 * (a - c) / denominator, -.5, .5) : 0;
-            double hz = (i + offset) * binHz;
-            double note = 69 + 12 * Math.Log2(hz / 440);
+            double hz = PeakFrequency(i, binHz);
+            double note = 69 + 12 * Math.Log2(hz / 440) - tuning;
             int nearest = (int)Math.Round(note);
             double proximity = 1 - 2 * Math.Abs(note - nearest);
             if (proximity < .25) continue;
@@ -142,6 +140,42 @@ internal sealed class MusicalKeyAnalyzer
             _aggregate[i] += value;
             _local[i] += value;
         }
+    }
+
+    // Pitch classes disappear on the fractional-semitone circle. A
+    // common tuning displacement adds coherently across distinct notes.
+    private double EstimateTuning(double maximum)
+    {
+        double real = 0, imaginary = 0, total = 0;
+        uint pitchClasses = 0;
+        for (int i = _firstBin; i < _endBin; i++)
+        {
+            double p = _power[i];
+            if (p < maximum * .025 || p <= _power[i - 1] || p < _power[i + 1]) continue;
+            double note = 69 + 12 * Math.Log2(PeakFrequency(i, _binHz) / 440);
+            int nearest = (int)Math.Round(note);
+            var (sine, cosine) = Math.SinCos((note - nearest) * Math.Tau);
+            double weight = Math.Sqrt(p);
+            real += weight * cosine;
+            imaginary += weight * sine;
+            total += weight;
+            pitchClasses |= 1u << ((nearest % 12 + 12) % 12);
+        }
+        if (BitOperations.PopCount(pitchClasses) < 3 || total <= 0 ||
+            Math.Sqrt(real * real + imaginary * imaginary) < .85 * total) return 0;
+        double correction = Math.Atan2(imaginary, real) / Math.Tau;
+        // Near a half semitone, the sign is ambiguous without a tuning prior.
+        return Math.Abs(correction) is >= .08 and <= .46 ? correction : 0;
+    }
+
+    private double PeakFrequency(int bin, double binHz)
+    {
+        double a = Math.Log(Math.Max(1e-30, _power[bin - 1]));
+        double b = Math.Log(Math.Max(1e-30, _power[bin]));
+        double c = Math.Log(Math.Max(1e-30, _power[bin + 1]));
+        double denominator = a - 2 * b + c;
+        double offset = Math.Abs(denominator) > 1e-12 ? Math.Clamp(.5 * (a - c) / denominator, -.5, .5) : 0;
+        return (bin + offset) * binHz;
     }
 
     private readonly record struct BiquadCoefficients(double B0, double B1, double A1, double A2);
