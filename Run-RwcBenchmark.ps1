@@ -1,5 +1,11 @@
 [CmdletBinding()]
-param([switch]$Quick)
+param(
+    [switch]$Quick,
+    [ValidateSet('Summary', 'Standard', 'Full')][string]$Report,
+    [switch]$ClipReferenceTail
+)
+
+if ($Quick -and $Report) { throw '-Quick and -Report cannot be combined.' }
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -103,8 +109,12 @@ try {
         $env:LAVPULSE_RWC_ANNOTATION_COMMIT = $annotationCommit
         $env:TEMP = $scratch
         $env:TMP = $scratch
-        $runArgs = @('run', '--no-build', '-c', 'Release', '--project', $project, '--', $audio, $beats, $reports)
+        $metadata = Join-Path $annotationFolder 'metadata.csv'
+        $runArgs = @('run', '--no-build', '-c', 'Release', '--project', $project, '--', $audio, $beats, $reports,
+            '--metadata', $metadata)
         if ($Quick) { $runArgs += '--quick' }
+        if ($Report) { $runArgs += @('--report', $Report) }
+        if ($ClipReferenceTail) { $runArgs += '--clip-reference-tail' }
         & dotnet @runArgs
         $exitCode = $LASTEXITCODE
         Write-Host "Reports: $reports"

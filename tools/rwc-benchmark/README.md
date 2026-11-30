@@ -27,3 +27,19 @@ The timestamped report directory and ZIP contain manifest.json and per-track JSO
 Dataset and annotation terms: review the Zenodo record and annotation repository licenses. Annotations CC BY-NC 4.0; attribute Goto et al. (2002/2003) and Balke et al. (2026), DOI 10.5334/tismir.326. Keep research use noncommercial; no audio redistribution. The automatic launcher records the pinned annotation Git commit in the manifest; for manual launches, record it separately.
 
 Compilation and full dataset execution must be verified locally before using results.
+
+## Report and reference modes
+
+`--report summary` writes a manifest with track scores and collection aggregates only. `--report standard` additionally keeps reference, candidate and downbeat positions, local sections, confidence and timing. `--report full` is the default and includes diagnostic feature traces. The three modes score the same available candidates. The compatibility option `--quick` analyzes without the audit path. Each completed manifest includes an aggregate at 20, 30, 50, 70, 100 and 180 ms. A path absent on a scored recording contributes zero predictions to aggregate recall and F1.
+
+The dataset inventory distinguishes 315 works and 328 recordings. Supply `--metadata <metadata.csv>` to check recording identities using the file from the pinned annotation revision. The PowerShell launcher supplies it. Its equivalent switches are `-Report Summary|Standard|Full` and `-ClipReferenceTail`.
+
+Strict evaluation retains the historical rule, including its 100 ms allowance past physical duration. `--clip-reference-tail` scores the ordered reference prefix before the end of PCM and records original and removed counts. It rejects a clipped prefix shorter than two marks and still requires finite, nonnegative, ascending annotations. Keep this result separate from strict comparisons. Audio completion and reference coverage have separate counts.
+
+`--self-test` checks the inventory, reference domains and aggregate denominators. Run `python tools/rwc-benchmark/test_report_modes.py dotnet path/to/Laveyana.Audio.Playback.Checks.dll` to exercise all export modes on 328 short synthetic WAVs.
+
+## Краткая инструкция
+
+`-Report Summary` сохраняет сводку и оценки записей. `-Report Standard` добавляет сетки, разметку, участки и время анализа. `-Report Full` сохраняет все диагностические трассы. Ветки анализа и метрики у этих трёх режимов одинаковы.
+
+По умолчанию действует прежняя методика проверки разметки. `-ClipReferenceTail` запускает отдельную оценку по отметкам внутри длительности PCM. В манифесте записаны режим, число обрезанных отметок, 315 произведений, 328 ожидаемых записей и число записей с пригодной разметкой.
