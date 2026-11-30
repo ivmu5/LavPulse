@@ -21,7 +21,8 @@ internal sealed class RhythmAuditFlux
     // Band membership is constant; avoid recounting the same FFT bins every hop.
     private static readonly int[] BandCounts=Enumerable.Range(0,5)
         .Select(b=>Math.Max(1,BinBand.Skip(1).Count(v=>v==b))).ToArray();
-    private readonly double[] _firL=new double[FilterSize],_firR=new double[FilterSize];
+    // The mirrored half keeps the oldest-to-newest window contiguous at wrap.
+    private readonly double[] _firL=new double[2*FilterSize],_firR=new double[2*FilterSize];
     private readonly float[] _left=new float[Size],_right=new float[Size];
     private readonly Complex[] _fft=new Complex[Size];
     private readonly double[] _previous=new double[Size/2];
@@ -61,15 +62,39 @@ internal sealed class RhythmAuditFlux
 
     private void PushNative(float left,float right,CancellationToken token)
     {
-        _firL[_firWrite]=left;_firR[_firWrite]=right;
-        _firWrite=(_firWrite+1)%FilterSize;
+        _firL[_firWrite]=_firL[_firWrite+FilterSize]=left;
+        _firR[_firWrite]=_firR[_firWrite+FilterSize]=right;
+        if(++_firWrite==FilterSize)_firWrite=0;
         long center=_nativeCount++-Delay;
         if(center<0||center%Decimation!=0)return;
+        var (l,r)=FilterWindow(_firL.AsSpan(_firWrite,FilterSize),_firR.AsSpan(_firWrite,FilterSize),Fir);
+        PushSample((float)l,(float)r,token);
+    }
+
+    internal static (double Left,double Right) FilterWindow(ReadOnlySpan<double> left,
+        ReadOnlySpan<double> right, ReadOnlySpan<double> coefficients)
+    {
         double l=0,r=0;
         int k=0;
-        for(int i=_firWrite;i<FilterSize;i++,k++){l+=Fir[k]*_firL[i];r+=Fir[k]*_firR[i];}
-        for(int i=0;i<_firWrite;i++,k++){l+=Fir[k]*_firL[i];r+=Fir[k]*_firR[i];}
-        PushSample((float)l,(float)r,token);
+        if(Vector.IsHardwareAccelerated)
+        {
+            var vL=Vector<double>.Zero;
+            var vR=Vector<double>.Zero;
+            for(;k<=coefficients.Length-Vector<double>.Count;k+=Vector<double>.Count)
+            {
+                var weights=new Vector<double>(coefficients[k..]);
+                vL+=weights*new Vector<double>(left[k..]);
+                vR+=weights*new Vector<double>(right[k..]);
+            }
+            l=Vector.Sum(vL);
+            r=Vector.Sum(vR);
+        }
+        for(;k<coefficients.Length;k++)
+        {
+            l+=coefficients[k]*left[k];
+            r+=coefficients[k]*right[k];
+        }
+        return (l,r);
     }
 
     private void PushSample(float left,float right,CancellationToken token)
