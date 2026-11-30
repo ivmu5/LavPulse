@@ -6,24 +6,34 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Laveyana.Audio.Playback;
 
-if (args.Length < 3 || args.Length > 4 || (args.Length == 4 && args[3] != "--quick"))
+if (args is ["--self-test"])
 {
-    Console.Error.WriteLine("Usage: <archives-folder> <annotations-folder> <report-folder> [--quick]");
+    RwcChecks.Run();
+    return 0;
+}
+RwcOptions options;
+HashSet<string>? expectedIds;
+try
+{
+    options = RwcOptions.Parse(args);
+    expectedIds = options.Metadata is null ? null : RwcCatalog.Read(File.ReadLines(options.Metadata));
+}
+catch (Exception error) when (error is ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
+{
+    Console.Error.WriteLine(error.Message);
+    Console.Error.WriteLine("Usage: <archives-folder> <annotations-folder> <report-folder> [--quick | --report summary|standard|full] [--metadata CSV] [--clip-reference-tail]");
     return 2;
 }
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-var input = Path.GetFullPath(args[0]);
-var annotations = Path.GetFullPath(args[1]);
-var output = Path.GetFullPath(args[2]);
-bool detailed = args.Length == 3;
+bool detailed = options.Mode == RwcReportMode.Full;
 var json = new JsonSerializerOptions { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
-var refs = Directory.EnumerateFiles(annotations, "*.csv", SearchOption.AllDirectories)
+var refs = Directory.EnumerateFiles(options.Annotations, "*.csv", SearchOption.AllDirectories)
     .Where(p => Path.GetFileName(Path.GetDirectoryName(p)) is "RWC-C" or "RWC-G" or "RWC-J" or "RWC-P" or "RWC-R")
     .Where(p => Path.GetFileName(p).StartsWith("RWC_", StringComparison.OrdinalIgnoreCase))
     .GroupBy(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase)
     .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
-Directory.CreateDirectory(output);
-string run = Path.Combine(output, "RWC_" + DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fffffff"));
+Directory.CreateDirectory(options.Output);
+string run = Path.Combine(options.Output, "RWC_" + DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fffffff"));
 Directory.CreateDirectory(run);
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
@@ -31,16 +41,19 @@ var token = cts.Token;
 var rows = new List<object>();
 var failures = new List<object>();
 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+var processed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+var totals = new RwcMetrics();
 var archives = new List<object>();
 string[] expected = ["RWC-C.zip", "RWC-G.zip", "RWC-J.zip", "RWC-P.zip", "RWC-R.zip"];
-int successful = 0, matched = 0;
+int successful = 0, matched = 0, clippedReferences = 0;
+string[] unprocessed = [];
 var total = Stopwatch.StartNew();
 try
 {
     foreach (string name in expected)
     {
         token.ThrowIfCancellationRequested();
-        string path = Path.Combine(input, name);
+        string path = Path.Combine(options.Archives, name);
         if (!File.Exists(path)) { failures.Add(new { archive = name, error = "Archive missing" }); continue; }
         try
         {
@@ -53,9 +66,12 @@ try
                 string id = Path.GetFileNameWithoutExtension(entry.Name);
                 string temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".wav");
                 string trackFile = Path.Combine(run, (rows.Count + failures.Count).ToString("D4") + ".json");
-                Console.WriteLine($"[{seen.Count + 1}/315] {name}: {entry.FullName}");
+                Console.WriteLine($"[{seen.Count + 1}/{RwcCatalog.Recordings}] {name}: {entry.FullName}");
                 try
                 {
+                    if (!RwcCatalog.IsRecording(id) || char.ToUpperInvariant(id[4]) != name[4] ||
+                        expectedIds is not null && !expectedIds.Contains(id))
+                        throw new InvalidDataException("Unexpected audio identifier: " + id);
                     if (!seen.Add(id)) throw new InvalidDataException("Duplicate audio identifier: " + id);
                     using (var src = entry.Open())
                     using (var dst = File.Create(temp))
@@ -66,33 +82,19 @@ try
                     using var decoder = new WaveSampleDecoder(wav);
                     int nativeRate = decoder.SampleRate, nativeChannels = decoder.Channels, bits = decoder.BitsPerSample;
                     using var pcm = new Mp3PcmSource(decoder);
-                    var trace = detailed ? new TrackRhythmTrace { Decoder = decoder.Codec } : null;
+                    var trace = options.Quick ? null : new TrackRhythmTrace { Decoder = decoder.Codec };
                     var watch = Stopwatch.StartNew();
                     var result = TrackWaveform.Analyze(pcm, token, trace);
                     watch.Stop();
                     double duration = result.TotalFrames / (double)PlaybackFormat.SampleRate;
-                    double[] reference = [], downbeats = [];
-                    string annotationStatus = "missing";
-                    string? annotationError = null;
+                    RwcReference annotation = new("missing", null, [], []);
                     if (refs.TryGetValue(id, out var files))
                     {
-                        if (files.Length != 1) annotationStatus = "ambiguous";
-                        else
-                        {
-                            try
-                            {
-                                var parsed = File.ReadLines(files[0]).Skip(1).Where(l => !string.IsNullOrWhiteSpace(l))
-                                    .Select(l => { var c = l.Split(';'); return (Time: double.Parse(c[0], CultureInfo.InvariantCulture), Beat: int.Parse(c[1], CultureInfo.InvariantCulture)); }).ToArray();
-                                if (parsed.Length == 0 || parsed.Any(p => !double.IsFinite(p.Time) || p.Time < 0 || p.Time > duration + .1) ||
-                                    parsed.Zip(parsed.Skip(1)).Any(p => p.First.Time >= p.Second.Time))
-                                    throw new InvalidDataException("Empty, unordered or out-of-range reference.");
-                                reference = parsed.Select(p => p.Time).ToArray();
-                                downbeats = parsed.Where(p => p.Beat == 1).Select(p => p.Time).ToArray();
-                                annotationStatus = "ok";
-                            }
-                            catch (Exception ex) { annotationStatus = "invalid"; annotationError = ex.Message; }
-                        }
+                        annotation = files.Length == 1
+                            ? RwcReference.ReadFile(files[0], duration, options.ClipReferenceTail)
+                            : new("ambiguous", null, [], []);
                     }
+                    double[] reference = annotation.Beats, downbeats = annotation.Downbeats;
                     var candidates = new Dictionary<string, long[]> { ["confirmed"] = result.Rhythm?.BeatFrames ?? [], ["predicted"] = result.Rhythm?.PredictedBeatFrames ?? [] };
                     if (trace is not null)
                     {
@@ -108,23 +110,35 @@ try
                         foreach (var p in audit.EnvelopePaths)
                             candidates["envelope_" + p.Name] = p.Path.Beats.Select(b => b.Frame).ToArray();
                     }
-                    var scores = annotationStatus == "ok" ? candidates.ToDictionary(p => p.Key, p => new { at50ms = Score(reference, p.Value, .05), at70ms = Score(reference, p.Value, .07), at100ms = Score(reference, p.Value, .1) }) : null;
+                    var scores = annotation.Status == "ok" ? RwcMetrics.Score(reference, candidates) : null;
                     double? referenceBpm = reference.Length > 1 ? 60 / Median(reference.Zip(reference.Skip(1), (a,b) => b-a).ToArray()) : null;
-                    var summary = new { id, archive = name, entry = entry.FullName, sha256 = hash, duration, nativeRate, nativeChannels, bits, annotationStatus, annotationError,
+                    var summary = new { id, archive = name, entry = entry.FullName, sha256 = hash, duration, nativeRate, nativeChannels, bits,
+                        annotationStatus = annotation.Status, annotationError = annotation.Error,
+                        annotationOriginalCount = annotation.OriginalCount, annotationOutsideTailCount = annotation.OutsideTailCount,
+                        annotationClippedCount = annotation.ClippedCount,
                         referenceBpm, bpm = result.Rhythm?.Bpm, confidence = result.Rhythm?.Confidence, analysisMs = watch.Elapsed.TotalMilliseconds,
                         realTimeFactor = watch.Elapsed.TotalSeconds / duration, auditTruncated = trace?.AuditTruncated,
-                        scores, details = Path.GetFileName(trackFile) };
-                    var details = new { summary, reference, downbeats, candidates, result.Rhythm, result.MusicalKey, result.MusicProfile, result.Timing,
-                        trace = trace is null ? null : new { trace.StageTimings, trace.AuditFeatureMs, trace.AuditDecodeMs, trace.TemplateMs, trace.Attempts, trace.PhaseAttempts, trace.BridgeAttempts, trace.SectionPhasePath,
-                            energy = trace.Energy.Select(e => new { e.Low, e.Mid, e.High }),
-                            spectral = trace.SpectralFlux.Select(f => new { f.Frame, f.Sub, f.Bass, f.LowMid, f.Mid, f.High }),
-                            auditFlux = trace.AuditFlux.Select(f => new { f.Frame, f.Sub, f.Bass, f.LowMid, f.Mid, f.High }) } };
-                    await using (var stream = File.Create(trackFile + ".tmp"))
-                        await JsonSerializer.SerializeAsync(stream, details, json, token);
-                    File.Move(trackFile + ".tmp", trackFile);
+                        scores, details = options.Mode == RwcReportMode.Summary ? null : Path.GetFileName(trackFile) };
+                    if (options.Mode != RwcReportMode.Summary)
+                    {
+                        var details = new { summary, reference, downbeats, candidates, result.Rhythm, result.MusicalKey, result.MusicProfile, result.Timing,
+                            trace = !detailed || trace is null ? null : new { trace.StageTimings, trace.AuditFeatureMs, trace.AuditDecodeMs, trace.TemplateMs, trace.Attempts, trace.PhaseAttempts, trace.BridgeAttempts, trace.SectionPhasePath,
+                                energy = trace.Energy.Select(e => new { e.Low, e.Mid, e.High }),
+                                spectral = trace.SpectralFlux.Select(f => new { f.Frame, f.Sub, f.Bass, f.LowMid, f.Mid, f.High }),
+                                auditFlux = trace.AuditFlux.Select(f => new { f.Frame, f.Sub, f.Bass, f.LowMid, f.Mid, f.High }) } };
+                        await using (var stream = File.Create(trackFile + ".tmp"))
+                            await JsonSerializer.SerializeAsync(stream, details, json, token);
+                        File.Move(trackFile + ".tmp", trackFile);
+                    }
                     rows.Add(summary);
+                    processed.Add(id);
                     successful++;
-                    if (annotationStatus == "ok") matched++;
+                    if (scores is not null)
+                    {
+                        totals.Add(name, reference.Length, scores);
+                        matched++;
+                        clippedReferences += annotation.ClippedCount;
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -140,41 +154,27 @@ try
 catch (OperationCanceledException) { Console.Error.WriteLine("Cancelled; packaging completed tracks."); }
 finally
 {
+    unprocessed = expectedIds?.Where(id => !processed.Contains(id)).Order().ToArray() ?? [];
     var manifest = new { dataset = "https://doi.org/10.5281/zenodo.18656623", annotations = "https://github.com/rwc-music/rwc-annotations",
         annotationCommit = Environment.GetEnvironmentVariable("LAVPULSE_RWC_ANNOTATION_COMMIT"),
-        license = "CC BY-NC 4.0", attribution = "Goto, Hashiguchi, Nishimura, Oka (2002/2003); Balke et al. (2026)", expectedTracks = 315,
+        license = "CC BY-NC 4.0", attribution = "Goto, Hashiguchi, Nishimura, Oka (2002/2003); Balke et al. (2026)",
+        expectedWorks = RwcCatalog.Works, expectedRecordings = RwcCatalog.Recordings, expectedTracks = RwcCatalog.Recordings,
+        expectedIdsVerified = expectedIds is not null, unprocessedRecordings = unprocessed,
+        annotationDomain = options.ClipReferenceTail ? "clip-tail" : "strict", excludedReferenceRecordings = successful-matched, clippedReferences,
         version = typeof(TrackWaveform).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
         runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
+        reportMode = options.Quick ? "quick" : options.Mode.ToString().ToLowerInvariant(),
         detailed, successful, matched, cancelled = token.IsCancellationRequested, elapsedSeconds = total.Elapsed.TotalSeconds, archives, failures, tracks = rows,
+        aggregate = totals.Snapshot(),
         unusedAnnotations = refs.Keys.Where(k => !seen.Contains(k)).Order().ToArray() };
     await File.WriteAllTextAsync(Path.Combine(run, "manifest.json"), JsonSerializer.Serialize(manifest, new JsonSerializerOptions(json) { WriteIndented = true }));
     ZipFile.CreateFromDirectory(run, run + ".zip", CompressionLevel.Optimal, false);
     Console.WriteLine("Report: " + run + ".zip");
 }
-return token.IsCancellationRequested ? 130 : successful != 315 || failures.Count > 0 ? 1 : 0;
+return token.IsCancellationRequested ? 130 : RwcCatalog.Complete(successful, failures.Count, unprocessed.Length) ? 0 : 1;
 
 static double Median(double[] values)
 {
     Array.Sort(values);
     return (values[(values.Length-1)/2] + values[values.Length/2]) / 2;
-}
-
-static object Score(double[] reference, long[] frames, double tolerance)
-{
-    double[] predicted = frames.Distinct().Order().Select(f => f / (double)PlaybackFormat.SampleRate).ToArray();
-    int i = 0, j = 0, hits = 0;
-    var errors = new List<double>();
-    while (i < reference.Length && j < predicted.Length)
-    {
-        double delta = predicted[j] - reference[i];
-        if (delta < -tolerance) j++;
-        else if (delta > tolerance) i++;
-        else { hits++; errors.Add(delta * 1000); i++; j++; }
-    }
-    double precision = predicted.Length == 0 ? 0 : hits / (double)predicted.Length;
-    double recall = hits / (double)reference.Length;
-    return new { hits, referenceCount = reference.Length, predictedCount = predicted.Length, precision, recall,
-        f1 = precision + recall == 0 ? 0 : 2 * precision * recall / (precision + recall),
-        meanSignedErrorMs = hits == 0 ? (double?)null : errors.Average(),
-        meanAbsoluteErrorMs = hits == 0 ? (double?)null : errors.Average(e => Math.Abs(e)) };
 }
