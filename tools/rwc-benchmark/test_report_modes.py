@@ -9,7 +9,7 @@ import wave
 from zipfile import ZipFile
 
 
-def run(benchmark, root):
+def make_dataset(root):
     collections = {"C": 61, "G": 102, "J": 50, "P": 100, "R": 15}
     audio, reference, reports = (root/name for name in ("audio", "refs", "reports"))
     for d in (audio, reference, reports):
@@ -33,6 +33,11 @@ def run(benchmark, root):
                     annotation += ".5;3\n.8;4\n"
                 (folder/(name+".csv")).write_text(annotation, encoding="utf-8")
     metadata.write_text("RWCID;Title\n"+"\n".join(name+";Test" for name in ids)+"\n", encoding="utf-8")
+    return audio, reference, reports, metadata
+
+
+def run(benchmark, root):
+    audio, reference, reports, metadata = make_dataset(root)
     case_results = []
     subprocess.run([*benchmark, "--self-test"], check=True)
     for mode, clip in (("summary", False), ("summary", True), ("standard", True), ("full", True)):

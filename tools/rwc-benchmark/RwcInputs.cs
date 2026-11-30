@@ -1,9 +1,10 @@
 using System.Globalization;
+using System.Security.Cryptography;
 
 internal enum RwcReportMode { Summary, Standard, Full }
 
 internal sealed record RwcOptions(string Archives, string Annotations, string Output, RwcReportMode Mode,
-    bool Quick, bool ClipReferenceTail, string? Metadata)
+    bool Quick, bool ClipReferenceTail, string? Metadata, string? ResumeName)
 {
     internal static RwcOptions Parse(string[] args)
     {
@@ -11,6 +12,7 @@ internal sealed record RwcOptions(string Archives, string Annotations, string Ou
         var mode = RwcReportMode.Full;
         bool quick = false, clip = false, specifiedMode = false;
         string? metadata = null;
+        string? resumeName = null;
         for (int i = 3; i < args.Length; i++)
         {
             switch (args[i])
@@ -23,6 +25,12 @@ internal sealed record RwcOptions(string Archives, string Annotations, string Ou
                     break;
                 case "--metadata" when i + 1 < args.Length:
                     metadata = Path.GetFullPath(args[++i]);
+                    break;
+                case "--resume" when i + 1 < args.Length && resumeName is null:
+                    resumeName = args[++i];
+                    if (resumeName.Length == 0 || !char.IsAsciiLetterOrDigit(resumeName[0]) ||
+                        resumeName.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
+                        throw new ArgumentException("Supply a report directory name for --resume (letters, digits, hyphens or underscores).");
                     break;
                 case "--report" when i + 1 < args.Length:
                     mode = args[++i].ToLowerInvariant() switch
@@ -40,7 +48,7 @@ internal sealed record RwcOptions(string Archives, string Annotations, string Ou
         }
         if (quick && specifiedMode) throw new ArgumentException("--quick and --report cannot be combined.");
         return new(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), Path.GetFullPath(args[2]),
-            quick ? RwcReportMode.Standard : mode, quick, clip, metadata);
+            quick ? RwcReportMode.Standard : mode, quick, clip, metadata, resumeName);
     }
 }
 
@@ -79,18 +87,6 @@ internal static class RwcCatalog
 internal sealed record RwcReference(string Status, string? Error, double[] Beats, double[] Downbeats,
     int OriginalCount = 0, int OutsideTailCount = 0, int ClippedCount = 0)
 {
-    internal static RwcReference ReadFile(string path, double duration, bool clipTail)
-    {
-        try
-        {
-            return Read(File.ReadLines(path), duration, clipTail);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return new("invalid", error.Message, [], []);
-        }
-    }
-
     internal static RwcReference Read(IEnumerable<string> lines, double duration, bool clipTail)
     {
         var entries = new List<(double Time, int Beat)>();
@@ -117,5 +113,35 @@ internal sealed record RwcReference(string Status, string? Error, double[] Beats
         var accepted = entries.Take(count);
         return new("ok", null, accepted.Select(e => e.Time).ToArray(),
             accepted.Where(e => e.Beat == 1).Select(e => e.Time).ToArray(), entries.Count, outside, entries.Count-count);
+    }
+}
+
+internal sealed record RwcReferenceSnapshot(string Fingerprint, byte[]? Bytes, string? Error = null)
+{
+    internal static async Task<RwcReferenceSnapshot> ReadAsync(string[]? files, CancellationToken token)
+    {
+        if (files is null) return new("missing", null);
+        if (files.Length != 1) return new("ambiguous", null);
+        try
+        {
+            byte[] data = await File.ReadAllBytesAsync(files[0], token);
+            return new(Convert.ToHexString(SHA256.HashData(data)), data);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return new("unreadable", null, error.Message);
+        }
+    }
+
+    internal RwcReference Evaluate(double duration, bool clipTail)
+    {
+        if (Bytes is null) return new(Error is null ? Fingerprint : "invalid", Error, [], []);
+        using var reader = new StreamReader(new MemoryStream(Bytes));
+        return RwcReference.Read(Lines(reader), duration, clipTail);
+    }
+
+    private static IEnumerable<string> Lines(StreamReader reader)
+    {
+        while (reader.ReadLine() is { } line) yield return line;
     }
 }

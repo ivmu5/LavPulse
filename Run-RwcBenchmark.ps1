@@ -2,7 +2,8 @@
 param(
     [switch]$Quick,
     [ValidateSet('Summary', 'Standard', 'Full')][string]$Report,
-    [switch]$ClipReferenceTail
+    [switch]$ClipReferenceTail,
+    [string]$Resume
 )
 
 if ($Quick -and $Report) { throw '-Quick and -Report cannot be combined.' }
@@ -115,6 +116,7 @@ try {
         if ($Quick) { $runArgs += '--quick' }
         if ($Report) { $runArgs += @('--report', $Report) }
         if ($ClipReferenceTail) { $runArgs += '--clip-reference-tail' }
+        if ($Resume) { $runArgs += @('--resume', $Resume) }
         & dotnet @runArgs
         $exitCode = $LASTEXITCODE
         Write-Host "Reports: $reports"
