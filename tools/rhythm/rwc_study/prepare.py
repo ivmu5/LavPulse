@@ -8,14 +8,21 @@ from zipfile import ZipFile
 
 import numpy as np
 
+from .cache import FeatureCache, SCHEMA, cache_lock, write_json
+
 
 def matrix(records, keys, dtype=np.float32):
     return np.fromiter((r[key] for r in records for key in keys), dtype=dtype,
                        count=len(records)*len(keys)).reshape(len(records), len(keys))
 
 
-def prepare(archives, output):
+def prepare(archives, output, *, resume=False, compressed=False):
     output.mkdir(parents=True, exist_ok=True)
+    with cache_lock(output):
+        prepare_locked(archives, output, resume, compressed)
+
+
+def prepare_locked(archives, output, resume, compressed):
     manifest = None
     details = {}
     for archive in archives:
@@ -37,15 +44,25 @@ def prepare(archives, output):
     declared = {row["details"]: row for row in manifest["tracks"]}
     if len(declared) != len(manifest["tracks"]) or set(details) != set(declared):
         raise ValueError("The detailed records do not match the run manifest.")
+    cache = FeatureCache(output, archives, resume, compressed)
     retained = []
     trace_counts = Counter()
+    reused = 0
     for archive in archives:
         with ZipFile(archive) as z:
             for name, (path, entry) in sorted(details.items()):
                 if path != archive:
                     continue
-                source=json.loads(z.read(entry))
                 expected=declared[name]
+                stem=name[:-5]
+                checkpoint=cache.restore(stem, expected)
+                if checkpoint is not None:
+                    row, counts=checkpoint
+                    retained.append(row)
+                    trace_counts.update(counts)
+                    reused += 1
+                    continue
+                source=json.loads(z.read(entry))
                 summary=source["summary"]
                 if summary != expected:
                     raise ValueError(f"Manifest mismatch {name}")
@@ -69,8 +86,8 @@ def prepare(archives, output):
                     raise ValueError(f"Spectral clock differs at {name}")
                 if energy and len(energy) != (round(summary["duration"]*48000)+479)//480:
                     raise ValueError(f"Invalid energy clock at {name}")
-                trace_counts.update({"audit_frames":len(audit),"energy_frames":len(energy),"spectral_frames":len(flux)})
-                np.savez(output/(name[:-5]+".npz"),
+                counts={"audit_frames":len(audit),"energy_frames":len(energy),"spectral_frames":len(flux)}
+                arrays=dict(
                          reference=reference, downbeats=np.asarray(source["downbeats"], dtype=np.float64),
                          audit=matrix(audit,("Sub","Bass","LowMid","Mid","High")),
                          energy=matrix(energy,("Low","Mid","High")),
@@ -80,20 +97,28 @@ def prepare(archives, output):
                          beat_estimates=matrix(rhythm.get("BeatEstimates",[]),("Frame","Confidence","CorrectionFrames","MatchedOnset","EnergyBreak","Confirmed"),np.float64),
                          windows=matrix(rhythm.get("Windows",[]),("StartFrame","EndFrame","Bpm","Confidence","OnsetCount","Accepted"),np.float64),
                          **grids)
-                retained.append({"summary":summary,"timing":source["Timing"],"stage_timings":trace.get("StageTimings") or [],
+                row={"summary":summary,"timing":source["Timing"],"stage_timings":trace.get("StageTimings") or [],
                                  "music_profile":bool(source.get("MusicProfile")), "has_key":bool(source.get("MusicalKey")),
                                  "attempts":trace.get("Attempts",[]),
                                  "phase_attempts":trace.get("PhaseAttempts",[]),
-                                 "phase_path":trace.get("SectionPhasePath",[])})
+                                 "phase_path":trace.get("SectionPhasePath",[])}
+                cache.save(stem, arrays, row, counts)
+                retained.append(row)
+                trace_counts.update(counts)
                 if len(retained)%40==0:
                     print(f"{len(retained)}/{len(details)} checked",flush=True)
-    (output/"index.json").write_text(json.dumps({"manifest":{k:v for k,v in manifest.items() if k!="tracks"},
-                                               "tracks":retained,"trace_counts":trace_counts},separators=(",",":")))
-    print("Validated:",len(details), "trace frames:",dict(trace_counts), flush=True)
+    index={"manifest":{k:v for k,v in manifest.items() if k!="tracks"},
+           "tracks":retained,"trace_counts":trace_counts}
+    if cache.fingerprint is not None:
+        index["feature_cache"]={"schema":SCHEMA,"fingerprint":cache.fingerprint}
+    write_json(output/"index.json",index)
+    print("Validated:",len(details), "reused:",reused, "trace frames:",dict(trace_counts), flush=True)
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--resume",action="store_true",help="Keep and verify per-track checkpoints.")
+    parser.add_argument("--compressed",action="store_true",help="Use lossless per-track NPZ compression.")
     parser.add_argument("archives",nargs="+",type=Path)
     args=parser.parse_args()
-    prepare(args.archives,args.output)
+    prepare(args.archives,args.output,resume=args.resume,compressed=args.compressed)
