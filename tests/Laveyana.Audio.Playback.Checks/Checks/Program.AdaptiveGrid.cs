@@ -43,6 +43,31 @@ internal static partial class Program
         Require(revised is not null && revised.Matches.Any(m => m.PassId == secondPass) &&
             revised.Grid.BeatFrames.Contains(actual[0]) && revised.Grid.BeatFrames.Contains(actual[8]),
             "Local replacement lost untouched corrected beats.");
+        CheckAdaptiveTapOutliers();
         Console.WriteLine("OK: local user-assisted grid, missed beats, immutable baseline and independent capture passes.");
+    }
+
+    private static void CheckAdaptiveTapOutliers()
+    {
+        foreach (int period in new[] { 16000, 24000, 32000 })
+        {
+            long[] truth = Enumerable.Range(1, 10).Select(i => 96000L + i * period).ToArray();
+            var baseline = new TrackBeatGrid(60d * PlaybackFormat.SampleRate / period, truth[0] + 4000, .75f, [])
+            {
+                BeatFrames = truth.Select(frame => frame + 4000).ToArray(),
+                OnsetDiagnostics = truth.Select(frame => new TrackOnsetDiagnostic(frame, .95f, .9f)).ToArray()
+            };
+            var track = new TrackWaveform([], 96000 + period * 12, 1920) { Rhythm = baseline };
+            long[] extra = [truth[2] + period / 3, truth[6] + period / 2];
+            var taps = truth.Where((_, i) => i != 5).Select((frame, i) => frame + 2700 + (i % 2 == 0 ? 360 : -360))
+                .Concat(extra.Select(frame => frame + 2700)).Order()
+                .Select((frame, i) => new ManualBeatTap(frame, DateTimeOffset.UnixEpoch.AddMilliseconds(i * 300))).ToArray();
+
+            var adapted = AdaptiveGridAnalyzer.Analyze(track, taps);
+            Require(adapted is not null && truth.All(frame => adapted.Grid.BeatFrames.Contains(frame)),
+                $"Repeated/stray presses corrupted the entire local phase at period {period}.");
+            Require(adapted!.Matches.Length == 9 && adapted.Matches.All(hit => !extra.Contains(hit.RawFrame - 2700)),
+                "Only independent acoustic beats should support the fitted lattice.");
+        }
     }
 }

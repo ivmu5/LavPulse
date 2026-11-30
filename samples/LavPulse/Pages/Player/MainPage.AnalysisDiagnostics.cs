@@ -92,7 +92,7 @@ public sealed partial class MainPage
     {
         var result = report.AdaptiveGrid;
         var grid = report.UseAdaptiveGrid && result is not null && result.TotalFrames == track.Waveform.TotalFrames &&
-            result.Version == AdaptiveGridAnalyzer.Version ? result.Grid : null;
+            AdaptiveGridAnalyzer.IsDisplayCompatible(result.Version) ? result.Grid : null;
         int count = report.BeatTaps?.Count ?? 0;
         long[] markers = (report.EffectiveBeatTaps ?? ManualTapPasses.Effective(report.BeatTaps ?? []))
             .Select(tap => tap.Frame).ToArray();
