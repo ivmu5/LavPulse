@@ -310,3 +310,5 @@ Schema 17 adds diagnostic adjacent-event conditional evidence and paired soft-sc
 Experimental offline supervised rhythm ranking: see [research instructions](docs/RhythmJointDecoder.md). No model weights or Python dependencies are shipped with the player.
 
 The offline ranker now supports explicit development/test separation for cumulative reports, artist-group holdout and optional experimental phase features.
+
+[Offline beat sequence research](docs/rwc-sequence-stage7.md) trains and compares compact observation models and variable-tempo decoders on retained features.
