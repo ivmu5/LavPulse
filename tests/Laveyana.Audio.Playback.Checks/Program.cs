@@ -42,6 +42,11 @@ internal static partial class Program
 
     private static async Task Main(string[] args)
     {
+        if (args is ["--rhythm-sequence-infer", var weights, var features, var activations])
+        {
+            RhythmTemporalReplay.Run(weights, features, activations);
+            return;
+        }
         if (args.Length >= 2 && args[0] is "--rhythm-report" or "--rhythm-report-fixed-window" or "--rhythm-report-phase")
         {
             bool fixedObservationWindow = args[0] != "--rhythm-report";
@@ -72,6 +77,7 @@ internal static partial class Program
             CheckLinearLagDots();
             CheckDiscretePhaseCosts();
             CheckRhythmPhaseRefinement();
+            CheckTemporalObservations();
             await TrackPreparationChecks.RunAsync(directory);
             await LocalTrackStoreChecks.RunAsync(directory);
             await CheckTrackReportBundleAsync(directory);
