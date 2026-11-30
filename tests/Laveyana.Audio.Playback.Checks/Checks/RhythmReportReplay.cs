@@ -7,7 +7,7 @@ using Laveyana.LavPulse.Tracks;
 /// <summary>Replays private diagnostic envelopes locally; never uploads audio or reports.</summary>
 internal static class RhythmReportReplay
 {
-    public static void Run(string path, bool fixedObservationWindow = false)
+    public static void Run(string path, bool fixedObservationWindow = false, bool refinePhase = false)
     {
         Console.WriteLine($"Report: {Path.GetFileName(path)}");
         long? observationPadding = fixedObservationWindow ? PlaybackFormat.SampleRate * 180 / 1000 : null;
@@ -67,6 +67,7 @@ internal static class RhythmReportReplay
                 grid = grid with { RhythmHypotheses = RhythmHypothesisAnalyzer.Analyze(flux, grid, total, default) };
             }
             RhythmAuditResult audit = RhythmAuditResult.Empty;
+            List<RhythmSpectrumFrame>? phaseAudit = null;
             if (zip.GetEntry(prefix + "diagnostics/audit-flux.lptr") is { } binaryAudit)
             {
                 var manifestEntry = zip.GetEntry(prefix + "diagnostics/tables.json");
@@ -92,8 +93,9 @@ internal static class RhythmReportReplay
                         rawAudit.Add(new(frame, bands[0], bands[1], bands[2], bands[3], bands[4]));
                     }, RhythmAuditFlux.MaxFrames, default);
                 audit = RhythmJointDecoder.Analyze(rawAudit, total, default, energy, hop);
+                if (refinePhase) phaseAudit = rawAudit;
             }
-            else            if (zip.GetEntry(prefix+"diagnostics/audit-flux.csv") is {} auditEntry)
+            else if (zip.GetEntry(prefix+"diagnostics/audit-flux.csv") is {} auditEntry)
             {
                 using var auditReader = new StreamReader(auditEntry.Open());
                 if (auditReader.ReadLine()!="frame,band_30_100,band_100_220,band_220_600,band_600_2000,band_2000_7900")
@@ -108,6 +110,7 @@ internal static class RhythmReportReplay
                     rawAudit.Add(new(long.Parse(fields[0],CultureInfo.InvariantCulture),Band(1),Band(2),Band(3),Band(4),Band(5)));
                 }
                 audit = RhythmJointDecoder.Analyze(rawAudit,total,default,energy,hop);
+                if (refinePhase) phaseAudit = rawAudit;
             }
             watch.Stop();
             long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
@@ -182,6 +185,18 @@ internal static class RhythmReportReplay
                 if (auditPath.States.Length==0) continue;
                 comparisons.Add((name,auditPath.Beats.Select(b=>b.Frame).ToArray()));
                 Console.WriteLine($"  {name} observed low-band attacks {auditPath.Beats.Count(b=>b.Observed)}/{auditPath.Beats.Length}");
+            }
+            if (refinePhase)
+            {
+                if (phaseAudit is not null && phaseAudit.Count == (total - 1) / RhythmPhaseRefinement.Hop + 1 &&
+                    audit.Joint.Beats.Length > 2)
+                {
+                    float[] signal = RhythmPhaseRefinement.BuildBroadbandSignal(phaseAudit);
+                    long[] beats = Array.ConvertAll(audit.Joint.Beats, beat => beat.Frame);
+                    comparisons.Add(("joint-local-phase", RhythmPhaseRefinement.Refine(beats, signal, total)));
+                }
+                else
+                    Console.WriteLine("  Local phase refinement requires a complete audit-flux trace and a joint grid.");
             }
             foreach(var lane in audit.MetricPaths)
             {
