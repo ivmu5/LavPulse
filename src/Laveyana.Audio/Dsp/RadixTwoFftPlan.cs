@@ -1,16 +1,16 @@
 using System.Numerics;
 
-namespace Laveyana.Audio.Playback;
+namespace Laveyana.Audio;
 
 /// <summary>Shared immutable FFT plan; callers own their scratch arrays.
 /// Different sample rates, windows and hop clocks remain separate.</summary>
-internal sealed class RhythmFftPlan
+internal sealed class RadixTwoFftPlan
 {
     private readonly int _size;
     private readonly Complex[] _twiddle;
     private readonly int[] _reverse;
 
-    internal RhythmFftPlan(int size)
+    internal RadixTwoFftPlan(int size)
     {
         if(size<2||(size&(size-1))!=0)throw new ArgumentOutOfRangeException(nameof(size));
         _size=size;

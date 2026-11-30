@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Keep the app, platform packages and portable regression checks on the same version. -->
-    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">0.26.11.4</LaveyanaMauiUiVersion>
+    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">0.26.11.5</LaveyanaMauiUiVersion>
     <UseSharedLaveyanaUi Condition="'$(UseSharedLaveyanaUi)' == ''">true</UseSharedLaveyanaUi>
     <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVEYANA_SHARED_UI</DefineConstants>
   </PropertyGroup>

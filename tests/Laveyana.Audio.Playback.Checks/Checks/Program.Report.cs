@@ -304,6 +304,27 @@ internal static partial class Program
                 missing.Entries.Any(e => e.Name == "error.txt") && !missing.Entries.Any(e => e.Name == "Tapped.mp3"),
                 "Missing audio discarded saved diagnostics or failed to report missing analysis.");
         }
+        string annotationsZip = Path.Combine(root, "annotations-only.zip");
+        var oldGrid = wave.Rhythm!;
+        var annotated = diagnosticReport with
+        {
+            AdaptiveGrid = new(2, wave.TotalFrames, oldGrid, oldGrid, [], oldGrid.Sections),
+            EffectiveBeatTaps = [captured]
+        };
+        int lightErrors = await TrackReportArchive.CreateAsync([annotated], annotationsZip,
+            _ => throw new InvalidOperationException("Light export must not open the source."), default,
+            (_, _) => throw new InvalidOperationException("Light export must not decode audio."), annotationsOnly: true);
+        using (var light = ZipFile.OpenRead(annotationsZip))
+        {
+            using var entry = light.Entries.Single(e => e.Name == "annotations.json").Open();
+            var saved = (await JsonSerializer.DeserializeAsync(entry, TrackReportJson.Default.ListTrackIssueReport))!.Single();
+            using var manifest = new StreamReader(light.GetEntry("README.txt")!.Open());
+            Require(lightErrors == 0 && light.Entries.Count == 5 && saved.AdaptiveGrid is null &&
+                saved.BeatTaps.SequenceEqual(annotated.BeatTaps) && saved.EffectiveBeatTaps!.SequenceEqual([captured]) &&
+                saved.Marks.SequenceEqual(annotated.Marks) && manifest.ReadToEnd().Contains("annotations-only"),
+                "Light export changed raw evidence or included derived data.");
+        }
+        Console.WriteLine($"OK: annotations-only ZIP preserves raw evidence ({new FileInfo(annotationsZip).Length} bytes, full fixture {new FileInfo(detailedZip).Length}).");
         string failedZip = Path.Combine(root, "diagnostic-failure.zip");
         await TrackReportArchive.CreateAsync([diagnosticReport], failedZip,
             key => Path.Combine(root, key + ".mp3"), default,

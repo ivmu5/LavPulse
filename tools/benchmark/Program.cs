@@ -41,7 +41,7 @@ static void RunFft()
 {
     foreach (int size in new[] { 512, 2048, 4096, 8192 })
     {
-        var plan = new RhythmFftPlan(size);
+        var plan = new RadixTwoFftPlan(size);
         var input = new Complex[size];
         var work = new Complex[size];
         var signal = StereoSignal(size);

@@ -23,3 +23,11 @@ The deterministic regression pauses the old worker and the stale reader, then ob
 Читатель может ненадолго арендовать готовую страницу старого поколения до проверки её метки. Если работник пропустил слот, освобождение аренды после несовпадения будит работника. Для успешного чтения сигнал по-прежнему отправляется на границе страницы. Аварийное завершение работника обнаруживается как ошибка I/O при отсутствии запрошенных данных.
 
 Регрессия управляет моментом старого чтения и освобождения аренды. Запрошенная страница должна заполняться без второго запроса и без продвижения курсора.
+
+## Synchronous PCM window / Синхронный PCM-буфер
+
+The default synchronous reader now allocates its 32 KiB window when a voice is prepared. A FileStream with managed buffering disabled refills that window on demand. Opening the voice does not pre-read audio. Short reads and EOF still fail if a requested range cannot be returned. The window is owned by the active reader and the background-prefetch mode keeps its independent bounded pages.
+
+In the stock stress benchmark with forced transitions and seeks (16,384 blocks per run, A/B/B/A) allocation inside the render callback moved from 520.001 to 5.625 bytes per block, and control-side allocation went from 93.408 to 605.033 bytes per block. The output SHA-256 was identical. The regression reproduces a 32,960 byte first incoming block on the original code and enforces that the eager window does not appear on the render thread. The I/O remains synchronous in this mode.
+
+Синхронная дека выделяет окно 32 КиБ при подготовке. Чтение в него остаётся по первому запросу, поэтому открытие источника не делает дополнительного ввода-вывода. Основная часть аллокаций перешла на управляющий поток. Фоновый режим сохраняет собственные страницы.

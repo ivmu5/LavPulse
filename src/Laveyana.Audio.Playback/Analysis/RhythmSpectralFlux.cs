@@ -1,3 +1,4 @@
+using Laveyana.Audio;
 using System.Numerics;
 
 namespace Laveyana.Audio.Playback;
@@ -18,7 +19,7 @@ internal sealed class RhythmSpectralFlux
     internal const int Size = 2048, Hop = 960, MaxFrames = 1_000_000;
     private static readonly float[] Window = Enumerable.Range(0, Size)
         .Select(i => .5f - .5f * MathF.Cos(MathF.Tau * i / (Size - 1))).ToArray();
-    private static readonly RhythmFftPlan Fft=new(Size);
+    private static readonly RadixTwoFftPlan Fft=new(Size);
     private static readonly int[] BinBand = Enumerable.Range(0, Size / 2).Select(i =>
     {
         double hz = i * (double)PlaybackFormat.SampleRate / Size;

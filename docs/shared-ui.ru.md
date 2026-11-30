@@ -1,6 +1,6 @@
 # Общий интерфейс Laveyana
 
-LavPulse использует NuGet-пакеты версии 0.26.11.4:
+LavPulse использует NuGet-пакеты версии 0.26.11.5:
 - Laveyana.Maui.UI — все MAUI-платформы (Controls).
 - Laveyana.Maui.UI.Windows — только Windows (Controls).
 - Laveyana.Maui.UI.Android — только Android (приложение).

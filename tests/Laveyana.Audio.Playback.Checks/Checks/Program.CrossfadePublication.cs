@@ -12,7 +12,10 @@ internal static partial class Program
         queue.Read(block);
         long offset = queue.Snapshot.Current!.Value.Position;
         Require(queue.RequestMix(), "Could not start the crossfade publication test.");
+        long initial = GC.GetAllocatedBytesForCurrentThread();
         queue.Read(block);
+        long entryBytes = GC.GetAllocatedBytesForCurrentThread() - initial;
+        Require(entryBytes < 4096, $"The first incoming block allocated {entryBytes} bytes on the render thread.");
 
         long allocated = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 32; i++) queue.Read(block);
@@ -51,6 +54,6 @@ internal static partial class Program
         Require(await reader.WaitAsync(TimeSpan.FromSeconds(4)) > 0, "No concurrent fade snapshot was sampled.");
         Require(queue.Snapshot.Incoming!.Value.Position == (1 + 32 + 128) * block.Length / 2,
             "A publication reset the active transition cursor.");
-        Console.WriteLine("OK: allocation-free steady crossfade and coherent concurrent deck positions.");
+        Console.WriteLine($"OK: first crossfade block allocated {entryBytes} bytes, steady blocks allocation-free, concurrent positions coherent.");
     }
 }

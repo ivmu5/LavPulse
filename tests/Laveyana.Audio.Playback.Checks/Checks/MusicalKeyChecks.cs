@@ -25,6 +25,20 @@ internal static class MusicalKeyChecks
         var quietTonal = Estimate([ [60, 64, 67], [60, 65, 69], [59, 62, 67], [60, 64, 67] ], gain: .01);
         Require(quietTonal is { Tonic: 0, Mode: MusicalMode.Major },
             "A quiet band-limited chord progression lost its key.");
+        int[][] major = [[60, 64, 67], [60, 65, 69], [59, 62, 67], [60, 64, 67]];
+        int[][] minor = [[57, 60, 64], [57, 62, 65], [56, 59, 64], [57, 60, 64]];
+        Require(Estimate(major, compensateTuning: true) == c && Estimate(minor, compensateTuning: true) == a,
+            "Already tuned examples should use the normal chroma weighting.");
+        foreach (double cents in new[] { -42d, -39, 39, 42 })
+        {
+            Require(Estimate(major, cents: cents) is null && Estimate(minor, cents: cents) is null,
+                "Control must expose loss of near-boundary semitone evidence.");
+            Require(Estimate(major, cents: cents, compensateTuning: true) is { Tonic: 0, Mode: MusicalMode.Major } &&
+                Estimate(minor, cents: cents, compensateTuning: true) is { Tonic: 9, Mode: MusicalMode.Minor },
+                "Coherent tuning compensation did not recover both detuned progressions.");
+        }
+        Require(Estimate(major, alias: true, cents: 42, compensateTuning: true) is null,
+            "Tuning compensation assigned a key to filtered alias-only input.");
         var previousProfile = new TrackMusicProfile { LocalKeyVersion = 1, LocalKeys = [new(0, 48000, c)] };
         Require(previousProfile.IsValid(48000) && previousProfile.KeyAt(0) == c,
             "The previous local-key cache version became unreadable.");
@@ -47,9 +61,10 @@ internal static class MusicalKeyChecks
 
     private static TrackMusicalKey? Estimate(params int[][] chords) => Estimate(chords, alias: false);
 
-    private static TrackMusicalKey? Estimate(int[][] chords, bool alias = false, double gain = 1)
+    private static TrackMusicalKey? Estimate(int[][] chords, bool alias = false, double gain = 1,
+        double cents = 0, bool compensateTuning = false)
     {
-        var analyzer = new MusicalKeyAnalyzer(48000);
+        var analyzer = new MusicalKeyAnalyzer(48000, compensateTuning);
         var block = new float[4096 * 2];
         // Each chord is held for two analysis windows; anti-phase channels
         // deliberately exercise the packed stereo FFT.
@@ -62,7 +77,7 @@ internal static class MusicalKeyChecks
                     double value = 0;
                     for (int k = 0; k < chord.Length; k++)
                     {
-                        double frequency = 440 * Math.Pow(2, (chord[k] - 69) / 12d);
+                        double frequency = 440 * Math.Pow(2, (chord[k] - 69 + cents / 100) / 12d);
                         if (alias) frequency = 12000 - frequency;
                         value += gain * (k == 0 ? .24 : .16) * Math.Sin(Math.Tau * frequency * frame / 48000);
                     }

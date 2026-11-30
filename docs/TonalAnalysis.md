@@ -13,3 +13,9 @@ Regression checks verify the alias-only progression, a quiet C major progression
 Версия 2 использует ФНЧ Баттерворта четвёртого порядка с частотой 3 кГц. Мощность в полосе хромы должна отставать от широкой полосы входа максимум на 40 дБ. Порог относительный и пропускает тихую последовательность с энергией внутри полосы. Поправка мощности в спектре сохраняет прежние веса хромы в рабочей полосе. Состояния фильтра сохраняются между блоками PCM. Старые записи кэша версии 1 читаются. Повторное сканирование рассчитывает новую оценку.
 
 Регрессионные проверки охватывают свёрнутый спектр, тихую аккордовую последовательность, предыдущую версию кэша и противофазное стерео. Для измерения точности тональности на музыке нужен корпус с известной тональностью.
+
+## Experimental tuning compensation / Эксперимент учёта строя
+
+With the internal `compensateTuning` option, peaks above 2.5% of the strongest peak power vote on the fractional-semitone circle with square-root-power weights. At least three pitch classes and a normalized resultant of 0.85 are required. A common displacement between 8 and 46 cents is removed before the existing chroma weighting. The calculation needs an additional linear pass over the peak search range and constant scalar scratch. Near a half semitone the base pitch assignment is ambiguous. Non-harmonic, polytonal and deliberately mixed detunings require independent evaluation. The default and stored key versions keep the original A440 reference. Portable checks exercise both variants with detuned full stereo progressions and the filtered alias control.
+
+В исследовательском варианте пики голосуют за общую дробную часть полутона. Усреднение по кругу учитывает переход через границу класса высоты. При недостаточном согласии, слишком малом сдвиге или неоднозначности около половины полутона действует A440. Поправка входит только в построение chroma, кеш и штатный анализ используют прежний вариант.
