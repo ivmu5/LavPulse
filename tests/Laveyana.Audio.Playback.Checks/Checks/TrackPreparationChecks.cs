@@ -854,13 +854,21 @@ internal static class TrackPreparationChecks
     private static void CheckTempoPathEquivalence()
     {
         var random=new Random(376);
-        for(int trial=0;trial<50;trial++)
+        for (int trial = 0; trial < 240; trial++)
         {
-            int windows=random.Next(1,20), candidates=random.Next(1,90);
-            var ranking=new float[windows,candidates];
+            int windows = random.Next(1, 20), candidates = random.Next(1, 430);
+            double resolution = trial % 4 == 0 ? .125 : trial % 4 == 1 ? 1 : .5;
+            var ranking = new float[windows,candidates];
             for(int w=0;w<windows;w++)
                 for(int c=0;c<candidates;c++)
-                    ranking[w,c]=random.Next(-5,20)*.05f;
+                    ranking[w,c] = (trial % 5) switch
+                    {
+                        0 => (float)(c * .022 * resolution),
+                        1 => (float)(random.NextDouble() * .01 + (w % 3)),
+                        2 => c % 2 == 0 ? 1e19f : -1e19f,
+                        3 => random.Next(-5, 20) * .05f,
+                        _ => c == w ? 1f : 0f
+                    };
             // Independent direct reference with the original transition cost.
             var back=new int[windows,candidates];
             var previous=new double[candidates];
@@ -875,7 +883,7 @@ internal static class TrackPreparationChecks
                     double value=previous[global]-.45;
                     for(int earlier=Math.Max(0,c-24);earlier<=Math.Min(candidates-1,c+24);earlier++)
                     {
-                        double score=previous[earlier]-.022*Math.Abs(c-earlier)*.5;
+                        double score=previous[earlier]-.022*Math.Abs(c-earlier)*resolution;
                         if(score<=value)continue;
                         value=score;best=earlier;
                     }
@@ -888,7 +896,7 @@ internal static class TrackPreparationChecks
             int selected=Array.IndexOf(previous,previous.Max());
             for(int w=windows-1;w>=0;w--)
             {expected[w]=selected;if(w>0)selected=back[w,selected];}
-            Require(expected.SequenceEqual(RhythmTempoPath.Select(ranking,.5,default)),
+            Require(expected.SequenceEqual(RhythmTempoPath.Select(ranking,resolution,default)),
                 "Refactored tempo path changed a transition or tie.");
         }
         Require(TrackRhythmAnalyzer.WindowBoundary(1,5,480,10000)==1440 &&
