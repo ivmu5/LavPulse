@@ -49,7 +49,7 @@ def load_manifest(paths):
     return manifest
 
 
-def observations(manifest, path):
+def observations(manifest, path, *, include_missing=False):
     cards = {}
     counts = {"tracks": 0, "no_reference": 0, "no_selected_path": 0}
     seen = set()
@@ -62,10 +62,15 @@ def observations(manifest, path):
         if row["annotationStatus"] != "ok":
             counts["no_reference"] += 1
             continue
-        path_scores = (row.get("scores") or {}).get(path)
+        scores = row.get("scores") or {}
+        path_scores = scores.get(path)
         if path_scores is None:
             counts["no_selected_path"] += 1
-            continue
+            if not include_missing or not scores:
+                continue
+            reference_scores = next(iter(scores.values()))
+            path_scores = {window: {"hits": 0, "referenceCount": reference_scores[window]["referenceCount"],
+                                    "predictedCount": 0} for window in TOLERANCES}
         metrics = {}
         for tolerance in TOLERANCES:
             score = path_scores[tolerance]
@@ -113,6 +118,7 @@ def describe(manifest, cards, counts):
         "version": manifest.get("version"),
         "dataset": manifest.get("dataset"),
         "annotation_commit": manifest.get("annotationCommit"),
+        "annotation_domain": manifest.get("annotationDomain", "strict"),
         "detailed": manifest.get("detailed"),
         "cancelled": manifest.get("cancelled"),
         "reported_failures": len(manifest.get("failures") or []),
@@ -128,6 +134,8 @@ def compare(baseline, candidate, before, after):
         raise ValueError("Annotation commits differ.")
     if baseline.get("dataset") != candidate.get("dataset"):
         raise ValueError("Dataset identifiers differ.")
+    if baseline.get("annotationDomain", "strict") != candidate.get("annotationDomain", "strict"):
+        raise ValueError("Reference domains differ. Compare strict and clipped references separately.")
     verified = bool(left_ref) and left_ref == right_ref
     keys = before.keys() & after.keys()
     paired = sorted(key for key in keys if before[key][0] and before[key][0] == after[key][0]
@@ -141,7 +149,7 @@ def compare(baseline, candidate, before, after):
                              "unchanged": sum(delta == 0 for delta in deltas)} if deltas else None)
     times = [(before[key][1], after[key][1]) for key in paired
              if _positive_time(before[key][1]) and _positive_time(after[key][1])]
-    same_mode = (baseline.get("detailed") is not None and baseline["detailed"] == candidate.get("detailed")
+    same_mode = (analysis_mode(baseline) is not None and analysis_mode(baseline) == analysis_mode(candidate)
                  and baseline.get("runtime") == candidate.get("runtime")
                  and baseline.get("os") == candidate.get("os"))
     return {"paired_tracks": len(paired), "candidate_only": len(after.keys() - before.keys()),
@@ -155,20 +163,34 @@ def _positive_time(value):
     return type(value) in (float, int) and 0 < value < float("inf")
 
 
+def analysis_mode(manifest):
+    if manifest.get("analysisMode") in ("audit", "legacy"):
+        return manifest["analysisMode"]
+    report = manifest.get("reportMode")
+    if report == "quick":
+        return "legacy"
+    if report in ("summary", "standard", "full"):
+        return "audit"
+    detail = manifest.get("detailed")
+    return {True: "audit", False: "legacy"}.get(detail) if type(detail) is bool else None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path, nargs="+", help="RWC ZIP parts, run directory or manifest.json")
     parser.add_argument("--baseline", type=Path, nargs="+", help="Optional earlier run or its ZIP parts")
     parser.add_argument("--path", default="confirmed", help="RWC candidate key, e.g. confirmed or hybrid")
+    parser.add_argument("--missing-as-empty", action="store_true",
+                        help="Score an unavailable candidate as zero predictions when another path supplies the reference count.")
     args = parser.parse_args()
     try:
         candidate = load_manifest(args.candidate)
-        cards, counts = observations(candidate, args.path)
+        cards, counts = observations(candidate, args.path, include_missing=args.missing_as_empty)
         summary = {"schema": "lavpulse-rwc-summary-v1", "path": args.path,
                    "candidate": describe(candidate, cards, counts)}
         if args.baseline:
             baseline = load_manifest(args.baseline)
-            original, counts = observations(baseline, args.path)
+            original, counts = observations(baseline, args.path, include_missing=args.missing_as_empty)
             summary["baseline"] = describe(baseline, original, counts)
             summary["comparison"] = compare(baseline, candidate, original, cards)
     except (OSError, ValueError, BadZipFile, KeyError, TypeError) as error:
