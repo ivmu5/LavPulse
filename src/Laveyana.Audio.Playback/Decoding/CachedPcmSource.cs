@@ -4,9 +4,13 @@ namespace Laveyana.Audio.Playback;
 
 internal sealed class CachedPcmSource : IPcmSource, IDisposable
 {
+    private const int FileWindowBytes = 32 * 1024;
     private readonly DeckCursor _cursor;
     private readonly FileStream? _file;
     private readonly PcmReadAhead? _readAhead;
+    private readonly byte[]? _fileWindow;
+    private long _windowOffset = -1;
+    private int _windowBytes;
     private readonly short[] _buffer = new short[(PlaybackFormat.BlockFrames * 5 / 4 + 2) * PcmMixer.ChannelCount];
     private DeckCursor.SeekPoint? _applied;
     private long _position;
@@ -16,8 +20,10 @@ internal sealed class CachedPcmSource : IPcmSource, IDisposable
     public CachedPcmSource(string path, DeckCursor cursor, bool prefetch = false)
     {
         _cursor = cursor;
-        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-            prefetch ? 1 : 32 * 1024);
+        // FileStream's managed buffer is lazy. Give the synchronous path an
+        // equivalent window during preparation so the first render does not allocate it.
+        if (!prefetch) _fileWindow = new byte[FileWindowBytes];
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1);
         if (!prefetch) _file = file;
         else
         {
@@ -97,8 +103,7 @@ internal sealed class CachedPcmSource : IPcmSource, IDisposable
         if (_file is { } file)
         {
             long byteOffset = checked(_position * PlaybackFormat.Pcm16FrameBytes);
-            if (file.Position != byteOffset) file.Position = byteOffset;
-            file.ReadExactly(bytes);
+            ReadFile(file, byteOffset, bytes);
         }
         else if (!_readAhead!.TryCopy(_position, bytes))
         {
@@ -133,6 +138,28 @@ internal sealed class CachedPcmSource : IPcmSource, IDisposable
         LastReadFrames = frames;
         _cursor.Report(_position, _applied);
         return frames;
+    }
+
+    private void ReadFile(FileStream file, long offset, Span<byte> destination)
+    {
+        var window = _fileWindow!;
+        while (!destination.IsEmpty)
+        {
+            long start = offset - _windowOffset;
+            if (_windowOffset < 0 || (ulong)start >= (ulong)_windowBytes)
+            {
+                _windowOffset = -1;
+                if (file.Position != offset) file.Position = offset;
+                _windowBytes = file.Read(window);
+                if (_windowBytes == 0) throw new EndOfStreamException("The PCM cache ended inside a requested block.");
+                _windowOffset = offset;
+                start = 0;
+            }
+            int count = Math.Min(destination.Length, _windowBytes - (int)start);
+            window.AsSpan((int)start, count).CopyTo(destination);
+            destination = destination[count..];
+            offset += count;
+        }
     }
 
     private void ApplyPendingSeek()
