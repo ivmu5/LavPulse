@@ -11,3 +11,16 @@ The output includes macro and micro F1 at 50, 70 and 100 ms, precision, recall, 
 Передайте один ZIP или несколько ZIP-частей одного прогона. Команда ищет единственный manifest.json, в том числе во вложенной папке, и читает его без распаковки диагностических таблиц. Для пересылки достаточно небольшого RWC_summary.json. При A/B учитываются общие треки с тем же SHA-256. Сводка отдельно учитывает отсутствие сетки и разметки.
 
 [Dataset and terms](https://zenodo.org/records/18656623)
+
+## Offline report reduction
+
+Derive a smaller ZIP without reading audio or modifying the original report.
+
+    python tools/rhythm/rwc_convert.py RWC_run_1.zip RWC_run_2.zip --mode summary --output RWC_summary.zip
+    python tools/rhythm/rwc_convert.py RWC_run_1.zip RWC_run_2.zip --mode standard --output RWC_standard.zip
+
+Summary keeps recording metadata and scores. Standard also keeps reference and candidate positions, rhythm sections and timings. Full feature traces remain in the source. The original analysis mode is retained, so changing report detail does not change the recorded analysis time. Use `--missing-as-empty` in the summary CLI to count an absent path as zero predictions. The converter preserves the original reference domain and the comparison CLI rejects a strict/clipped pair.
+
+## Сокращение готовых отчётов
+
+Конвертер создаёт Summary или Standard из готовых ZIP с прежними оценками, хешами аудио и режимом эталона. Standard сохраняет сетки для повторного подсчёта метрик. Подробные признаки остаются в исходном Full. Режим строгой оценки и отсечение хвостовых отметок сравниваются отдельными прогонами.
