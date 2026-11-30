@@ -76,6 +76,7 @@ internal static partial class Program
             CheckRhythmContinuity();
             CheckLinearLagDots();
             CheckDiscretePhaseCosts();
+            CheckAuditFirWindow();
             CheckRhythmPhaseRefinement();
             CheckTemporalObservations();
             await TrackPreparationChecks.RunAsync(directory);
