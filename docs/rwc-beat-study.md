@@ -19,3 +19,12 @@ The cascade selects an existing grid and then adjusts its phase. A smaller candi
 Укажите обе части подробного прогона и метаданные из той же ревизии разметки. Сценарий группирует варианты произведений и исполнителей до обучения, выбирает параметры на разработочной части и проверяет результат на отложенных группах. Отчёт содержит F1 при 30, 50, 70, 100 и 180 мс, фазовые ошибки, непрерывность, локальный темп и результаты по записям. Экспериментальные зависимости устанавливаются отдельно от приложения.
 
 [Dataset and license](https://zenodo.org/records/18656623) · [RWC annotations](https://github.com/rwc-music/rwc-annotations) · [Continuity metrics](https://mir-eval.readthedocs.io/en/latest/api/beat.html)
+
+## Resumable feature cache / Возобновляемый кэш признаков
+
+    python -m rwc_study.prepare --resume --compressed --output /work/resumable /data/rwc_1.zip /data/rwc_2.zip
+    python -m unittest test_rwc_cache
+
+Use the same arguments after interruption. A cache contract binds the workspace to the input archive digests and the numeric schema. It verifies each completed track's checkpoint and the checksum of its NPZ. Only damaged or incomplete tracks are repacked. The cache publishes its index after processing all declared tracks. Compression preserves the original floating-point bits and integer frame positions. Use a fresh cache directory for different inputs or a different encoding.
+
+Кэш привязан к содержимому частей экспорта и версии числовой схемы. После прерывания повторите команду. Проверенные записи будут переиспользованы, а повреждённые и незавершённые таблицы — записаны заново. NPZ остаётся локальным исследовательским форматом.
