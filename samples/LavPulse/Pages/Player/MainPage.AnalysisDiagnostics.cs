@@ -163,7 +163,7 @@ public sealed partial class MainPage
 
     private Task<string?> ExportReportZipAsync(bool includeAudio) => ExportReportZipAsync(includeAudio, compact: false);
 
-    private async Task<string?> ExportReportZipAsync(bool includeAudio, bool compact)
+    private async Task<string?> ExportReportZipAsync(bool includeAudio, bool compact, bool annotationsOnly = false)
     {
         await _pendingBeatWrites;
         var reports = await _reports.ReadAllAsync(_lifetime.Token);
@@ -174,9 +174,9 @@ public sealed partial class MainPage
 #endif
             throw new InvalidOperationException("Отчёт пуст. Нет сохранённых отметок или комментариев.");
         }
-        string suggested = "LavPulse_Report_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".zip";
+        string suggested = (annotationsOnly ? "LavPulse_Annotations_" : "LavPulse_Report_") + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".zip";
 #if WINDOWS
-        return await ExportWindowsReportAsync(reports, suggested, includeAudio, compact);
+        return await ExportWindowsReportAsync(reports, suggested, includeAudio, compact, annotationsOnly);
 #else
         string temporary = Path.Combine(FileSystem.CacheDirectory, Guid.NewGuid().ToString("N") + ".zip");
         try
@@ -184,7 +184,7 @@ public sealed partial class MainPage
             string platform = DeviceInfo.Current.Platform.ToString();
             await Task.Run(() => TrackReportArchive.CreateAsync(reports, temporary,
                 _trackStore.ReportAudioPath, _lifetime.Token, _library.AnalyzeDiagnosticAsync,
-                DiagnosticAppVersion, platform, includeAudio: includeAudio, compact: compact), _lifetime.Token);
+                DiagnosticAppVersion, platform, includeAudio: includeAudio, compact: compact, annotationsOnly: annotationsOnly), _lifetime.Token);
 #if ANDROID
             if (Window?.Handler?.PlatformView is not MainActivity activity)
                 throw new InvalidOperationException("Выбор файла недоступен.");

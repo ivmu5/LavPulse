@@ -3,6 +3,7 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerSettingsPanel
 {
     public Func<bool, Task<string?>>? ExportCompactReport { private get; set; }
+    public Func<Task<string?>>? ExportAnnotationsReport { private get; set; }
     private bool _compactReport;
 
     private View CreateReportSection()
@@ -21,11 +22,13 @@ public sealed partial class PlayerSettingsPanel
         compact.CheckedChanged += (_, args) => _compactReport = args.Value;
         var compactOption = ControlRow("Компактный формат LPTR", compact);
         var archive = MixerStyle.Button("Экспорт ZIP", primary: true);
+        var annotations = MixerStyle.Button("Экспорт отметок и комментариев");
         var clear = MixerStyle.Button("Очистить отчёты");
-        foreach (var control in new[] { archive, clear })
+        foreach (var control in new[] { archive, annotations, clear })
             control.HorizontalOptions = LayoutOptions.Fill;
         includeAudio.IsEnabled = _exportReportZip is not null;
         archive.IsEnabled = _exportReportZip is not null;
+        annotations.IsEnabled = ExportAnnotationsReport is not null;
         clear.IsEnabled = _clearReports is not null;
 
         async Task Refresh()
@@ -37,9 +40,9 @@ public sealed partial class PlayerSettingsPanel
 
         async Task RunAsync(Button button, Func<Task<string?>> action)
         {
-            compact.IsEnabled = includeAudio.IsEnabled = archive.IsEnabled = clear.IsEnabled = false;
+            compact.IsEnabled = includeAudio.IsEnabled = archive.IsEnabled = annotations.IsEnabled = clear.IsEnabled = false;
 #if WINDOWS
-            message.Text = ReferenceEquals(button, archive) ? "Выберите место сохранения. Прогресс появится в уведомлении." : "Подготовка отчёта…";
+            message.Text = !ReferenceEquals(button, clear) ? "Выберите место сохранения. Прогресс появится в уведомлении." : "Подготовка отчёта…";
 #else
             message.Text = "Подготовка отчёта…";
 #endif
@@ -56,6 +59,7 @@ public sealed partial class PlayerSettingsPanel
                 compact.IsEnabled = ExportCompactReport is not null;
                 includeAudio.IsEnabled = _exportReportZip is not null;
                 archive.IsEnabled = _exportReportZip is not null;
+                annotations.IsEnabled = ExportAnnotationsReport is not null;
                 clear.IsEnabled = _clearReports is not null;
             }
         }
@@ -65,15 +69,17 @@ public sealed partial class PlayerSettingsPanel
             var operation = compact.IsChecked ? ExportCompactReport : _exportReportZip;
             await RunAsync(archive, async () => operation is null ? null : await operation(withAudio));
         };
+        annotations.Clicked += async (_, _) =>
+            await RunAsync(annotations, async () => ExportAnnotationsReport is { } export ? await export() : null);
         clear.Clicked += async (_, _) =>
             await RunAsync(clear, async () => _clearReports is null ? null : await _clearReports());
 
         var help = MixerStyle.Label("«Ритм» — ручная отметка басового удара и автоматическое добавление трека в отчёт. " +
             "«В отчёт» — комментарий к выбранному участку. " +
-            "ZIP всегда включает результаты анализа, ручные отметки и комментарии. " +
+            "ZIP включает диагностику. Экспорт отметок сохраняет нажатия, комментарии и сводки треков. " +
             "Галочка добавляет оригинальные аудиофайлы; без неё архив значительно меньше. " +
             "Экспорт выполняется локально, без автоматической отправки данных.", 11, MixerColor.Muted);
-        var result = Section("Диагностические отчёты", summary, help, audioOption, compactOption, archive, clear, message);
+        var result = Section("Диагностические отчёты", summary, help, audioOption, compactOption, archive, annotations, clear, message);
         // Open only this section on demand, so no background reads happen during playback.
         _ = Refresh();
         return _performanceReport is null ? result : new VerticalStackLayout
