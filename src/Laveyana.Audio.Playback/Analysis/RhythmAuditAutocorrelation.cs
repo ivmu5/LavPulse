@@ -1,3 +1,4 @@
+using Laveyana.Audio;
 using System.Numerics;
 
 namespace Laveyana.Audio.Playback;
@@ -7,8 +8,8 @@ namespace Laveyana.Audio.Playback;
 internal sealed class RhythmAuditAutocorrelation
 {
     internal const int Size=4096;
-    private static readonly RhythmFftPlan Fft=new(Size);
-    private static readonly RhythmFftPlan HalfFft = new(Size / 2);
+    private static readonly RadixTwoFftPlan Fft=new(Size);
+    private static readonly RadixTwoFftPlan HalfFft = new(Size / 2);
     private readonly Complex[] _buffer = new Complex[Size];
     private readonly double[] _weightedPower = new double[Size / 2 + 1];
     private int _sampleCount;

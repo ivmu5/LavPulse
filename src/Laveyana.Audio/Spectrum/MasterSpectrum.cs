@@ -10,6 +10,7 @@ public sealed class MasterSpectrum
     public const float FloorDb = -75f;
 
     private const int Channels = PcmMixer.ChannelCount;
+    private static readonly RadixTwoFftPlan DefaultFft = new(WindowFrames);
 
     private readonly object _snapshotGate = new();
     private readonly int _windowFrames;
@@ -18,8 +19,7 @@ public sealed class MasterSpectrum
     private readonly float[] _analysisInput;
     private readonly float[] _hann;
     private readonly Complex[] _stereo;
-    private readonly Complex[] _twiddles;
-    private readonly int[] _reversed;
+    private readonly RadixTwoFftPlan _fft;
     private readonly (int First, int End)[] _bandBins;
     private readonly double _magnitudeScale;
 
@@ -49,21 +49,13 @@ public sealed class MasterSpectrum
         _analysisInput = new float[_history.Length];
         _hann = new float[windowFrames];
         _stereo = new Complex[windowFrames];
-        _twiddles = new Complex[windowFrames / 2];
-        _reversed = new int[windowFrames];
+        _fft = windowFrames == WindowFrames ? DefaultFft : new(windowFrames);
         double windowSum = 0;
         for (int i = 0; i < _windowFrames; i++)
         {
             float coefficient = (float)(0.5 - 0.5 * Math.Cos(Math.Tau * i / _windowFrames));
             _hann[i] = coefficient;
             windowSum += coefficient;
-
-            _reversed[i] = (_reversed[i >> 1] >> 1) | ((i & 1) * (_windowFrames / 2));
-        }
-
-        for (int i = 0; i < _twiddles.Length; i++)
-        {
-            _twiddles[i] = Complex.FromPolarCoordinates(1, -Math.Tau * i / _windowFrames);
         }
 
         _magnitudeScale = 2.0 / windowSum;
@@ -150,11 +142,11 @@ public sealed class MasterSpectrum
         for (int frame = 0; frame < _windowFrames; frame++)
         {
             int sample = frame * Channels;
-            int fftIndex = _reversed[frame];
+            int fftIndex = _fft.Reverse(frame);
             _stereo[fftIndex] = new Complex(_analysisInput[sample] * _hann[frame],
                 _analysisInput[sample + 1] * _hann[frame]);
         }
-        Transform(_stereo);
+        _fft.Transform(_stereo);
         for (int band = 0; band < _bandBins.Length; band++)
         {
             (int first, int end) = _bandBins[band];
@@ -234,30 +226,6 @@ public sealed class MasterSpectrum
         finally
         {
             Monitor.Exit(_snapshotGate);
-        }
-    }
-
-    /// <summary>Runs the in-place radix-two FFT on an input already ordered by reversed bits.</summary>
-    private void Transform(Span<Complex> values)
-    {
-        // Input is already in bit-reversed order.
-        for (int size = 2; size <= values.Length; size *= 2)
-        {
-            int half = size / 2;
-            int step = values.Length / size;
-            for (int start = 0; start < values.Length; start += size)
-            {
-                for (int offset = 0; offset < half; offset++)
-                {
-                    int evenIndex = start + offset;
-                    int oddIndex = evenIndex + half;
-                    Complex even = values[evenIndex];
-                    Complex odd = values[oddIndex] * _twiddles[offset * step];
-
-                    values[evenIndex] = even + odd;
-                    values[oddIndex] = even - odd;
-                }
-            }
         }
     }
 

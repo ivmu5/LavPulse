@@ -61,6 +61,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release
+      - name: Build the performance benchmarks
+        run: dotnet build tools/benchmark/LavPulse.Benchmarks.csproj -c Release
 
   windows:
     name: Windows x64

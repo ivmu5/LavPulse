@@ -12,5 +12,7 @@
     <ProjectReference Include="$(LavPulseSourceRoot)/src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
     <Compile Include="$(LavPulseSourceRoot)/samples/LavPulse/Tracks/Reports/TrackDiagnosticCsv.cs" Link="TrackDiagnosticCsv.cs" />
     <Compile Include="$(LavPulseSourceRoot)/samples/LavPulse/Tracks/Reports/TrackIssueReport.cs" Link="TrackIssueReport.cs" />
+    <Compile Include="$(LavPulseSourceRoot)/samples/LavPulse/Tracks/Reports/ManualTapPasses.cs" Link="ManualTapPasses.cs" />
+    <Compile Include="$(LavPulseSourceRoot)/samples/LavPulse/Tracks/Reports/AdaptiveGridAnalyzer.cs" Link="AdaptiveGridAnalyzer.cs" />
   </ItemGroup>
 </Project>

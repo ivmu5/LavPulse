@@ -1,3 +1,4 @@
+using Laveyana.Audio;
 using Laveyana.Audio.Playback;
 
 internal static partial class Program
@@ -282,7 +283,7 @@ internal static partial class Program
     {
         foreach(int size in new[]{2,4,8,512,2048,4096,8192})
         {
-            var plan=new RhythmFftPlan(size);
+            var plan=new RadixTwoFftPlan(size);
             var original=Enumerable.Range(0,size).Select(i=>new System.Numerics.Complex(
                 Math.Sin(i*.031),Math.Cos(i*.071))).ToArray();
             var old=new System.Numerics.Complex[size];
