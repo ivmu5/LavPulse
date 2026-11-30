@@ -11,6 +11,7 @@ internal readonly record struct ReportExportProgress(int Completed, int Total, s
 
 internal static class TrackReportArchive
 {
+    private static readonly Encoding Utf8 = new UTF8Encoding(false);
     internal static string RenderText(IReadOnlyList<TrackIssueReport> reports)
     {
         var text = new StringBuilder();
@@ -69,9 +70,12 @@ internal static class TrackReportArchive
     internal static async Task<int> CreateAsync(IReadOnlyList<TrackIssueReport> reports, string destination,
         Func<string, string> audioPath, CancellationToken token,
         Func<string, CancellationToken, Task<TrackDiagnosticSnapshot>>? analyze = null,
-        string? appVersion = null, string? platform = null, IProgress<ReportExportProgress>? progress = null, bool includeAudio = false, bool compact = false)
+        string? appVersion = null, string? platform = null, IProgress<ReportExportProgress>? progress = null,
+        bool includeAudio = false, bool compact = false, bool annotationsOnly = false)
     {
         if (reports.Count == 0) throw new InvalidOperationException("Отчёт пуст. Нет сохранённых треков.");
+        if (annotationsOnly && (includeAudio || compact))
+            throw new ArgumentException("An annotation bundle cannot contain audio or LPTR tables.", nameof(annotationsOnly));
         int diagnosticErrors = 0;
         progress?.Report(new(0, reports.Count, null, "preparing", diagnosticErrors));
         // Validate IDs regardless of the selected export mode. Full bundles
@@ -102,7 +106,10 @@ internal static class TrackReportArchive
                 await WriteText(zip, "README.txt",
                     "LavPulse diagnostic bundle.\n" +
                     $"Bundle schema: {(compact ? 4 : 3)}. Original audio included: {(includeAudio ? "yes" : "no")}.\n" +
-                    "Each track folder contains recorded analysis, comments and exact annotations. Original audio is optional.\n" +
+                    (annotationsOnly
+                        ? "Report mode: annotations-only. Saved analysis text, raw/effective tap history and comments are included.\n" +
+                          "Fresh diagnostic tables and derived grid data are omitted in this mode.\n"
+                        : "Each track folder contains recorded analysis, comments and exact annotations. Original audio is optional.\n") +
                     "diagnostics/ contains a fresh export-time analysis, not necessarily the historical grid.\n" +
                     "PCM frame coordinates are at 48000 Hz; the 10 ms envelope contains filter-band mean absolute amplitudes, not instrument stems.\n" +
                     "Tap positions are approximate human observations, never ground truth.\n" +
@@ -112,7 +119,8 @@ internal static class TrackReportArchive
                 {
                     token.ThrowIfCancellationRequested();
                     var report = reports[i];
-                    progress?.Report(new(i, reports.Count, report.Title, "analyzing", diagnosticErrors));
+                    if (!annotationsOnly && analyze is not null)
+                        progress?.Report(new(i, reports.Count, report.Title, "analyzing", diagnosticErrors));
                     string baseName = $"tracks/{i + 1:D2}-{report.Id[..12]}/";
                     await WriteText(zip, baseName + "analysis.txt", report.Analysis, token);
                     await WriteText(zip, baseName + "comments.txt",
@@ -123,12 +131,14 @@ internal static class TrackReportArchive
                         RenderBeatTaps(report.BeatTaps ?? []), token);
                     // Preserve exact original annotations including older reports
                     // whose diagnostic snapshot fields are unavailable.
-                    var annotations = JsonSerializer.Serialize(new List<TrackIssueReport>
+                    await using (var output = zip.CreateEntry(baseName + "annotations.json", CompressionLevel.Fastest).Open())
                     {
-                        report with { Analysis = "" }
-                    }, TrackReportJson.Default.ListTrackIssueReport);
-                    await WriteText(zip, baseName + "annotations.json", annotations, token);
-                    if (analyze is not null)
+                        await JsonSerializer.SerializeAsync(output, new List<TrackIssueReport>
+                        {
+                            report with { Analysis = "", AdaptiveGrid = annotationsOnly ? null : report.AdaptiveGrid }
+                        }, TrackReportJson.Default.ListTrackIssueReport, token).ConfigureAwait(false);
+                    }
+                    if (!annotationsOnly && analyze is not null)
                     {
                         TrackDiagnosticSnapshot? snapshot = null;
                         try
@@ -161,7 +171,8 @@ internal static class TrackReportArchive
                     }
                 }
                 progress?.Report(new(reports.Count, reports.Count, null, "finalizing", diagnosticErrors));
-                await WriteText(zip, "full-report.txt", RenderText(reports), token);
+                if (!annotationsOnly)
+                    await WriteText(zip, "full-report.txt", RenderText(reports), token);
             }
             token.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: true);
@@ -198,8 +209,8 @@ internal static class TrackReportArchive
     private static async Task WriteText(ZipArchive archive, string entryName, string content, CancellationToken token)
     {
         var entry = archive.CreateEntry(entryName, CompressionLevel.Fastest);
-        await using var writer = entry.Open();
-        byte[] data = Encoding.UTF8.GetBytes(content);
-        await writer.WriteAsync(data, token).ConfigureAwait(false);
+        await using var output = entry.Open();
+        await using var writer = new StreamWriter(output, Utf8, 4096, leaveOpen: true);
+        await writer.WriteAsync(content.AsMemory(), token).ConfigureAwait(false);
     }
 }
