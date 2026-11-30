@@ -1,3 +1,4 @@
+using Laveyana.Audio;
 using System.Numerics;
 
 namespace Laveyana.Audio.Playback;
@@ -11,7 +12,7 @@ internal sealed class RhythmAuditFlux
     private static readonly double[] Fir=BuildFir();
     private static readonly double[] Hann=Enumerable.Range(0,Size)
         .Select(i=>.5-.5*Math.Cos(Math.Tau*i/(Size-1))).ToArray();
-    private static readonly RhythmFftPlan Fft=new(Size);
+    private static readonly RadixTwoFftPlan Fft=new(Size);
     private static readonly int[] BinBand=Enumerable.Range(0,Size/2).Select(i=>
     {
         double hz=i*16000d/Size;

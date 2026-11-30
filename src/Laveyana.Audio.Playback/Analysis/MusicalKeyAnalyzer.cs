@@ -1,3 +1,4 @@
+using Laveyana.Audio;
 using System.Numerics;
 
 namespace Laveyana.Audio.Playback;
@@ -19,7 +20,7 @@ internal sealed class MusicalKeyAnalyzer
     private static readonly double[][] Profiles = [Normalize(Major), Normalize(Minor)];
     private static readonly double[] Hann = Enumerable.Range(0, Size)
         .Select(i => .5 - .5 * Math.Cos(Math.Tau * i / Size)).ToArray();
-    private static readonly RhythmFftPlan Fft = new(Size);
+    private static readonly RadixTwoFftPlan Fft = new(Size);
 
     private readonly double _binHz;
     private readonly int _firstBin, _endBin;
