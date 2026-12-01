@@ -43,7 +43,7 @@ internal sealed class StorageChartView : VerticalStackLayout
             HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center,
             Children = { _name, _size, _percent } };
         chart.Children.Add(_center);
-        chart.SizeChanged += (_, _) => _center.WidthRequest = Math.Max(55, Math.Min(chart.Width, chart.Height) * .32);
+        chart.SizeChanged += (_, _) => _center.WidthRequest = Math.Max(55, Math.Min(chart.Width, chart.Height) * .36);
         var pointer = new PointerGestureRecognizer();
         pointer.PointerMoved += (_, e) => { if (e.GetPosition(_graphic) is { } p) Hit(p); };
         _graphic.GestureRecognizers.Add(pointer);
@@ -163,6 +163,8 @@ internal sealed class StorageChartView : VerticalStackLayout
         private readonly Color[] _colors;
         private readonly Color _border;
         private TrackStorageSlice? _selected;
+        private PathF[] _mainPaths = [];
+        private float _width, _height;
         public TrackStorageArc[] Main { get; }
         public TrackStorageArc[] Details { get; private set; } = [];
         public double Progress { get; set; }
@@ -178,13 +180,19 @@ internal sealed class StorageChartView : VerticalStackLayout
             float x = rect.Width / 2, y = rect.Height / 2;
             Geometry = (x, y, radius * .42f, radius * .72f, radius * .76f, radius);
             var g = Geometry;
+            if (_width != rect.Width || _height != rect.Height || _mainPaths.Length != Main.Length)
+            {
+                _width = rect.Width; _height = rect.Height;
+                _mainPaths = Main.Select(arc => MakePath(x, y, g.Inner, g.MainOuter, arc)).ToArray();
+            }
             canvas.StrokeSize = 1; canvas.StrokeColor = _border;
             canvas.DrawCircle(x, y, g.MainOuter); canvas.DrawCircle(x, y, g.Inner);
-            foreach (var arc in Main)
+            for (int i = 0; i < Main.Length; i++)
             {
+                var arc = Main[i];
                 Color color = _colors[Array.IndexOf(_slices, arc.Slice)];
                 if (_selected is not null && !ReferenceEquals(_selected, arc.Slice)) color = color.WithAlpha(.42f);
-                Fill(canvas, x, y, g.Inner, g.MainOuter, arc, color);
+                canvas.FillColor = color; canvas.FillPath(_mainPaths[i]);
             }
             if (_selected is null || Progress <= 0) return;
             Color parent = _colors[Array.IndexOf(_slices, _selected)];
@@ -192,14 +200,14 @@ internal sealed class StorageChartView : VerticalStackLayout
             for (int i = 0; i < Details.Length; i++)
             {
                 Color color = MixerTheme.Blend(parent, _colors[(i + 1) % _colors.Length], .30f + .12f * (i % 3));
-                Fill(canvas, x, y, g.DetailInner, outer, Details[i], color.WithAlpha((float)Progress));
+                canvas.FillColor = color.WithAlpha((float)Progress);
+                canvas.FillPath(MakePath(x, y, g.DetailInner, outer, Details[i]));
             }
         }
 
         // Screen-space polylines avoid different native arc winding conventions.
-        private static void Fill(ICanvas canvas, float x, float y, float inner, float outer, TrackStorageArc arc, Color color)
+        private static PathF MakePath(float x, float y, float inner, float outer, TrackStorageArc arc)
         {
-            if (outer <= inner || arc.End <= arc.Start) return;
             int steps = Math.Max(2, (int)Math.Ceiling((arc.End - arc.Start) * 96));
             var path = new PathF();
             for (int i = 0; i <= steps; i++)
@@ -213,7 +221,7 @@ internal sealed class StorageChartView : VerticalStackLayout
                 double a = (arc.Start + (arc.End - arc.Start) * i / steps) * Math.Tau;
                 path.LineTo(x + inner * (float)Math.Sin(a), y - inner * (float)Math.Cos(a));
             }
-            path.Close(); canvas.FillColor = color; canvas.FillPath(path);
+            path.Close(); return path;
         }
     }
 }

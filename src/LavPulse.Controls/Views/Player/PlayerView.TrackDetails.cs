@@ -7,6 +7,7 @@ public sealed partial class PlayerView
 {
     private readonly ContentView _trackDetailHost = new() { IsVisible = false, ZIndex = 110 };
     private Action? _closeTrackDetail;
+    private Action? _animateCloseTrackDetail;
     private DetailMotion? _detailMotion;
     private StorageChartView? _storageChart;
     private AnalysisFeedbackMenu? _feedbackMenu;
@@ -31,6 +32,14 @@ public sealed partial class PlayerView
 
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
         ShowTrackDetailAsync(content, heading, CancellationToken.None, 260, 310, GetDropdownAnchor(trigger));
+
+    private bool RequestCloseTrackDetail()
+    {
+        if (_closeTrackDetail is null) return false;
+        if (_animateCloseTrackDetail is { } animate) animate();
+        else CloseTrackDetail();
+        return true;
+    }
 
     private bool CloseTrackDetail()
     {
@@ -95,6 +104,7 @@ public sealed partial class PlayerView
         {
             if (!ReferenceEquals(_closeTrackDetail, closeAction)) return;
             _closeTrackDetail = null;
+            _animateCloseTrackDetail = null;
             _detailMotion = null;
             if (_feedbackMenu is { } menu) { menu.AnimationChanged -= SyncUiFrames; menu.FinishMotion(); _feedbackMenu = null; }
             _trackDetailHost.IsVisible = false; _trackDetailHost.Content = null;
@@ -104,7 +114,15 @@ public sealed partial class PlayerView
         }
         closeAction = Finish;
         _closeTrackDetail = closeAction;
-        close.Clicked += (_, _) => Finish();
+        _animateCloseTrackDetail = () =>
+        {
+            if (_detailMotion?.IsClosing == true) return;
+            if (_uiFramesSuspended || !positioned) { Finish(); return; }
+            card.InputTransparent = true;
+            _detailMotion = new DetailMotion(card, card.AnchorY == 1, Finish);
+            SyncUiFrames();
+        };
+        close.Clicked += (_, _) => RequestCloseTrackDetail();
         _body.IsEnabled = _panelHost.IsEnabled = _actionOverlayHost.IsEnabled = false;
         _trackDetailHost.Content = overlay; _trackDetailHost.IsVisible = true;
         try { await done.Task.WaitAsync(token); }
@@ -174,38 +192,49 @@ public sealed partial class PlayerView
 
     private void AdvanceDetailFrames(double time)
     {
-        if (_detailMotion is { } motion && motion.Advance(time)) _detailMotion = null;
+        if (_detailMotion is { } motion && motion.Advance(time) && ReferenceEquals(_detailMotion, motion)) _detailMotion = null;
         _storageChart?.Advance(time);
         _feedbackMenu?.Advance(time);
     }
 
     private void FinishDetailFrames()
     {
-        _detailMotion?.Finish(); _detailMotion = null;
+        var motion = _detailMotion; _detailMotion = null; motion?.Finish();
         _storageChart?.FinishMotion(); _feedbackMenu?.FinishMotion();
     }
 
     private sealed class DetailMotion
     {
         private readonly Border _card;
-        private readonly bool _above;
+        private readonly Action? _closed;
+        private readonly double _fromScale, _fromOpacity;
         private double? _start;
-        public DetailMotion(Border card, bool above)
+        private bool _finished;
+        public bool IsClosing => _closed is not null;
+        public DetailMotion(Border card, bool above, Action? closed = null)
         {
-            _card = card; _above = above;
+            _card = card; _closed = closed;
             card.AnchorY = above ? 1 : .5;
-            card.Scale = .92; card.Opacity = 0;
+            if (closed is null) { card.Scale = .92; card.Opacity = 0; }
+            _fromScale = card.Scale; _fromOpacity = card.Opacity;
         }
         public bool Advance(double time)
         {
             _start ??= time;
-            double t = Math.Clamp((time - _start.Value) / .16, 0, 1);
+            double t = Math.Clamp((time - _start.Value) / (IsClosing ? .13 : .16), 0, 1);
             double eased = PlayerMotion.Ease(t);
-            _card.Scale = .92 + .08 * eased; _card.Opacity = eased;
+            _card.Scale = _fromScale + ((IsClosing ? .92 : 1) - _fromScale) * eased;
+            _card.Opacity = _fromOpacity + ((IsClosing ? 0 : 1) - _fromOpacity) * eased;
             if (t < 1) return false;
             Finish(); return true;
         }
-        public void Finish() { _card.Scale = 1; _card.Opacity = 1; _card.AnchorY = .5; }
+        public void Finish()
+        {
+            if (_finished) return;
+            _finished = true;
+            if (_closed is not null) { _closed(); return; }
+            _card.Scale = 1; _card.Opacity = 1;
+        }
     }
 
     internal static string Bytes(long? count)

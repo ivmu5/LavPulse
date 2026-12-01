@@ -74,6 +74,16 @@ internal static class LocalTrackStoreChecks
             detailed.AnalysisParts.Sum(part => part.Bytes) == detailed.AnalysisBytes &&
             detailed.LastAnalysis == measured && detailed.BeatCount == cached.Rhythm!.BeatFrames.Length &&
             detailed.WaveformPoints == cached.Points.Length, "Storage breakdown or analysis statistics differ from saved files.");
+        var slices = TrackStorageChart.Build(detailed);
+        Require(slices.Sum(x => x.Bytes) == detailed.TotalBytes &&
+            slices.Single(x => x.Name == "Анализ").Children.Sum(x => x.Bytes) == detailed.AnalysisBytes,
+            "Chart counts shared bytes or double-counts analysis sections.");
+        var chartArcs = TrackStorageChart.Arcs(slices);
+        Require(chartArcs.Length > 0 && chartArcs[0].Start == 0 && chartArcs[^1].End == 1 &&
+            chartArcs.Select((arc, i) => TrackStorageChart.Hit(chartArcs, (arc.Start + arc.End) / 2) == i).All(x => x) &&
+            TrackStorageChart.Hit(chartArcs, 1) == 0, "Chart angle partition or hit testing failed.");
+        var emptyChart = TrackStorageChart.Arcs(TrackStorageChart.Build(new(null, 0, 0, 0, [], 500, 300)));
+        Require(emptyChart.Length == 0 && TrackStorageChart.Hit(emptyChart, 0) == -1, "Unknown audio or shared storage fabricated a slice.");
         await reopened.SaveAnalysisAsync(tracks[1], cached.Waveform, cached.AudioInfo, ready.Path, default, reuseAnalysis: true);
         Require((await reopened.ReadAnalysisAsync(tracks[1], default))?.LastAnalysis == measured,
             "PCM reuse overwrote the original analysis measurement.");
