@@ -44,7 +44,14 @@ internal static partial class Program
     {
         if (args is ["--rhythm-sequence-infer", var weights, var features, var activations])
         {
-            RhythmTemporalReplay.Run(weights, features, activations);
+            try { RhythmTemporalReplay.Run(weights, features, activations); }
+            catch (OperationCanceledException) { Environment.ExitCode = 130; }
+            return;
+        }
+        if (args is ["--rhythm-sequence-grid", var gridWeights, var input, var output])
+        {
+            try { RhythmTemporalReplay.Run(gridWeights, input, output, decode: true); }
+            catch (OperationCanceledException) { Environment.ExitCode = 130; }
             return;
         }
         if (args.Length >= 2 && args[0] is "--rhythm-report" or "--rhythm-report-fixed-window" or "--rhythm-report-phase")
@@ -79,6 +86,7 @@ internal static partial class Program
             CheckAuditFirWindow();
             CheckRhythmPhaseRefinement();
             CheckTemporalObservations();
+            CheckRhythmSequenceGrid();
             await TrackPreparationChecks.RunAsync(directory);
             await LocalTrackStoreChecks.RunAsync(directory);
             await CheckTrackReportBundleAsync(directory);
