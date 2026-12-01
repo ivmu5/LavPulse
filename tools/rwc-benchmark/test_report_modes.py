@@ -1,15 +1,17 @@
 """Synthetic end-to-end test. Give the already built benchmark command as arguments."""
 from io import BytesIO
 import json
+from math import exp, sin, tau
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import wave
 from zipfile import ZipFile
+from array import array
 
 
-def make_dataset(root):
+def make_dataset(root, *, pulse_tracks=()):
     collections = {"C": 61, "G": 102, "J": 50, "P": 100, "R": 15}
     audio, reference, reports = (root/name for name in ("audio", "refs", "reports"))
     for d in (audio, reference, reports):
@@ -26,14 +28,31 @@ def make_dataset(root):
                 samples = BytesIO()
                 with wave.open(samples, "wb") as stream:
                     stream.setparams((2, 2, 44100, 0, "NONE", ""))
-                    stream.writeframes(bytes(44100//2 * 4))
+                    if name in pulse_tracks:
+                        stream.writeframes(click_pcm())
+                    else:
+                        stream.writeframes(bytes(44100//2 * 4))
                 z.writestr("nested/"+name+".wav", samples.getvalue())
-                annotation = "t;beat\n.05;1\n.3;2\n"
-                if i == 1 and group in "CGP":
-                    annotation += ".5;3\n.8;4\n"
+                if name in pulse_tracks:
+                    annotation = "t;beat\n" + "".join(f"{.125 + beat / 2};{1 + beat % 4}\n" for beat in range(32))
+                else:
+                    annotation = "t;beat\n.05;1\n.3;2\n"
+                    if i == 1 and group in "CGP":
+                        annotation += ".5;3\n.8;4\n"
                 (folder/(name+".csv")).write_text(annotation, encoding="utf-8")
     metadata.write_text("RWCID;Title\n"+"\n".join(name+";Test" for name in ids)+"\n", encoding="utf-8")
     return audio, reference, reports, metadata
+
+
+def click_pcm():
+    rate = 44100
+    click = array("h")
+    for i in range(rate // 10):
+        value = round(24000 * exp(-i / 990) * sin(tau * i * (65 / rate)))
+        click.extend((value, value))
+    if sys.byteorder != "little":
+        click.byteswap()
+    return bytes(round(.125 * rate) * 4) + (click.tobytes() + bytes((rate // 2 - rate // 10) * 4)) * 32
 
 
 def run(benchmark, root):

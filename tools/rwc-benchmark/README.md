@@ -46,6 +46,8 @@ The manifest reports `resumedRecordings` and `analyzedRecordings`. Reused `analy
 
 Run `python tools/rwc-benchmark/test_resume.py dotnet path/to/Laveyana.Audio.Playback.Checks.dll` to compare clean and resumed reports and exercise abrupt termination, changed annotations, archive changes and damaged checkpoints. On Unix it also verifies Ctrl+C via SIGINT.
 
+Run `python tools/rwc-benchmark/test_python_pipeline.py dotnet path/to/Laveyana.Audio.Playback.Checks.dll` in the research Python environment. The test stops a native Full run mid-corpus, resumes it, splits the ZIP, derives Standard and Summary, creates NPZ snapshots and replays beat counts. It compares all 328 fresh and resumed recordings, including previously completed click-track inputs with nonempty grid matches. The collector stays in this research branch.
+
 ## Краткая инструкция
 
 `-Report Summary` сохраняет сводку и оценки записей. `-Report Standard` добавляет сетки, разметку, участки и время анализа. `-Report Full` сохраняет все диагностические трассы. Ветки анализа и метрики у этих трёх режимов одинаковы.
@@ -53,3 +55,5 @@ Run `python tools/rwc-benchmark/test_resume.py dotnet path/to/Laveyana.Audio.Pla
 По умолчанию действует прежняя методика проверки разметки. `-ClipReferenceTail` запускает отдельную оценку по отметкам внутри длительности PCM. В манифесте записаны режим, число обрезанных отметок, 315 произведений, 328 ожидаемых записей и число записей с пригодной разметкой.
 
 Для возобновления используйте `Run-RwcBenchmark.cmd -Report Standard -Resume RWC_standard`. При повторном запуске укажите то же имя и параметры. Сборщик проверит SHA-256 архивов, разметки и сохранённых результатов. Изменение разметки ведёт к пересчёту одной записи, изменение исходного архива — его коллекции. После смены сборки анализатора, режима или домена разметки задайте новое имя. В `manifest.json` указано, сколько записей восстановлено и сколько обработано заново. Для возобновления сохраните папку прогона. Для передачи достаточно итогового ZIP.
+
+Сквозной тест `test_python_pipeline.py` прерывает полный прогон, возобновляет его, обрабатывает две ZIP-части и сравнивает счётчики долей по готовым NPZ. Он проверяет прогоны с числовыми именами и именами по идентификатору записи.

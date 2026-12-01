@@ -42,10 +42,16 @@ internal static partial class Program
 
     private static async Task Main(string[] args)
     {
-        if (args.Length >= 2 && args[0] is "--rhythm-report" or "--rhythm-report-fixed-window")
+        if (args is ["--rhythm-sequence-infer", var weights, var features, var activations])
         {
-            bool fixedObservationWindow = args[0] == "--rhythm-report-fixed-window";
-            foreach (string archive in args.Skip(1)) RhythmReportReplay.Run(archive, fixedObservationWindow);
+            RhythmTemporalReplay.Run(weights, features, activations);
+            return;
+        }
+        if (args.Length >= 2 && args[0] is "--rhythm-report" or "--rhythm-report-fixed-window" or "--rhythm-report-phase")
+        {
+            bool fixedObservationWindow = args[0] != "--rhythm-report";
+            bool refinePhase = args[0] == "--rhythm-report-phase";
+            foreach (string archive in args.Skip(1)) RhythmReportReplay.Run(archive, fixedObservationWindow, refinePhase);
             return;
         }
         string directory = Directory.CreateTempSubdirectory("lavpulse-checks-").FullName;
@@ -70,6 +76,9 @@ internal static partial class Program
             CheckRhythmContinuity();
             CheckLinearLagDots();
             CheckDiscretePhaseCosts();
+            CheckAuditFirWindow();
+            CheckRhythmPhaseRefinement();
+            CheckTemporalObservations();
             await TrackPreparationChecks.RunAsync(directory);
             await LocalTrackStoreChecks.RunAsync(directory);
             await CheckTrackReportBundleAsync(directory);

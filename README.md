@@ -132,6 +132,8 @@ Performance sessions in Settings → Reports offer a bounded timeline at 1, 5, 1
 
 Use the deck's Rhythm button to tap beats manually, and mark problematic or strong-rhythm intervals with comments. The deck can display a locally adapted grid when user taps and audio onsets agree. Playback and automix use the original analysis. Settings → Diagnostic reports can export ZIP or clear reports. The optional “Export with audio” checkbox is off by default; all numerical diagnostics are retained in either mode. The separate annotation export includes raw taps, comments and saved summaries without decoding tracks. Full ZIP export includes a fresh numerical analysis trace: waveforms, onsets, tempo evidence, predicted/confirmed beats, section attempts, local keys, downbeats, loudness and energy/structure CSVs.
 
+Manual tap summaries estimate tempo in the 40–240 BPM range. They count possible skipped beats only in intervals consistent with that estimate. Tapping every other beat can still indicate half the musical tempo.
+
 Exports may include the actual music files and personal notes. Review the archive before sharing; share only audio you have rights to share. Nothing needs to be uploaded for ordinary local analysis.
 
 ## Build and run
@@ -310,3 +312,5 @@ Schema 17 adds diagnostic adjacent-event conditional evidence and paired soft-sc
 Experimental offline supervised rhythm ranking: see [research instructions](docs/RhythmJointDecoder.md). No model weights or Python dependencies are shipped with the player.
 
 The offline ranker now supports explicit development/test separation for cumulative reports, artist-group holdout and optional experimental phase features.
+
+[Offline beat sequence research](docs/rwc-sequence-stage7.md) trains and compares compact observation models and variable-tempo decoders on retained features.

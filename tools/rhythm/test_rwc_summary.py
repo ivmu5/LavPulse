@@ -35,6 +35,10 @@ class RwcSummaryTests(unittest.TestCase):
         self.assertEqual(report["candidate_only"], 1)
         self.assertEqual(report["quality_deltas"]["at70ms"]["macro_delta_f1"], .25)
         self.assertEqual(report["median_time_ratio"], 1)
+        resumed = rwc.compare(a, {**b, "resumedRecordings": 1}, before, after)
+        self.assertEqual(resumed["paired_tracks"], 1)
+        self.assertEqual(resumed["timing_pairs"], 0)
+        self.assertIsNone(resumed["median_time_ratio"])
         with self.assertRaisesRegex(ValueError, "commits differ"):
             rwc.compare(a, {**b, "annotationCommit": "different"}, before, after)
 
@@ -46,6 +50,28 @@ class RwcSummaryTests(unittest.TestCase):
                 archive.writestr("manifest.json", json.dumps(manifest))
                 archive.writestr("0000.json", "this trace need not be parsed")
             self.assertEqual(rwc.load_manifest(path), manifest)
+
+    def test_split_run_accepts_manifest_in_a_subdirectory(self):
+        with TemporaryDirectory() as directory:
+            first, last = (Path(directory) / name for name in ("run_1.zip", "run_2.zip"))
+            manifest = {"tracks": [row(1, 2)]}
+            with ZipFile(first, "w") as archive:
+                archive.writestr("run/tracks/0000.json", "unused")
+            with ZipFile(last, "w") as archive:
+                archive.writestr("run/manifest.json", json.dumps(manifest))
+            self.assertEqual(rwc.load_manifest([first, last]), manifest)
+            self.assertEqual(rwc.load_manifest(last), manifest)
+            with self.assertRaisesRegex(ValueError, "one manifest.json"):
+                rwc.load_manifest(first)
+
+    def test_manifest_from_a_second_run_is_rejected(self):
+        with TemporaryDirectory() as directory:
+            first, last = (Path(directory) / name for name in ("a.zip", "b.zip"))
+            for path in (first, last):
+                with ZipFile(path, "w") as archive:
+                    archive.writestr("run/manifest.json", '{"tracks": []}')
+            with self.assertRaisesRegex(ValueError, "one manifest.json"):
+                rwc.load_manifest([first, last])
 
     def test_duplicate_and_changing_counts_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "Duplicate"):

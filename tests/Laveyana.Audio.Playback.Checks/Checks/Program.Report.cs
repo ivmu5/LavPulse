@@ -106,6 +106,7 @@ internal static partial class Program
         Require(regions.Any(s => s.EstimatedBpm is double bpm && Math.Abs(bpm - 120) < 1) &&
             regions.Any(s => s.EstimatedBpm is double bpm && Math.Abs(bpm - 150) < 1),
             "The manual reporter merged separate 120 and 150 BPM sections.");
+        CheckManualTapTempoDomain();
 
         string tappedZip = Path.Combine(root, "manual-beats.zip");
         await TrackReportArchive.CreateAsync(withTaps, tappedZip,
@@ -340,5 +341,33 @@ internal static partial class Program
         Require((await new TrackReportStore(storage).ReadAllAsync(default)).Length == 0 &&
             File.Exists(mp3), "Clearing reports deleted the original audio or failed to clear marks.");
         Console.WriteLine("OK: automatic manual-BPM enrollment, persistent sections and original-MP3 ZIP export.");
+    }
+
+    private static void CheckManualTapTempoDomain()
+    {
+        foreach (double bpm in new[] { 40d, 60, 120, 150, 210, 235, 240 })
+        {
+            var taps = Enumerable.Range(0, 10).Where(i => i != 4).Select(i =>
+            {
+                double seconds = 60 * i / bpm;
+                return new ManualBeatTap((long)Math.Round(seconds * Rate), DateTimeOffset.UnixEpoch.AddSeconds(seconds));
+            }).ToArray();
+            var estimate = ManualTapTempoAnalyzer.Analyze(taps).Single();
+            Require(estimate.EstimatedBpm == bpm && estimate.InferredMissedBeats == 1,
+                $"Tap summary failed the {bpm} BPM pulse with one missing press.");
+        }
+
+        double[] gaps = [.5, .5, .5, .8, .5, .5, 1.5, .5, .5, .5, .5, .5, .5, .5, .5];
+        var offGrid = new ManualBeatTap[gaps.Length + 1];
+        offGrid[0] = new(0, DateTimeOffset.UnixEpoch);
+        for (int i = 0; i < gaps.Length; i++)
+        {
+            long frame = offGrid[i].Frame + (long)Math.Round(gaps[i] * Rate);
+            offGrid[i + 1] = new(frame, DateTimeOffset.UnixEpoch.AddSeconds(frame / (double)Rate));
+        }
+        var region = ManualTapTempoAnalyzer.Analyze(offGrid).Single();
+        Require(region.EstimatedBpm is > 115 and < 125 && region.InferredMissedBeats == 2,
+            "An off-grid interval was counted as a skipped press in the diagnostic summary.");
+        Console.WriteLine("OK: tap-tempo range and skipped-beat counts use consistent evidence.");
     }
 }
