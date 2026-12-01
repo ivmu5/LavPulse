@@ -8,7 +8,6 @@ internal sealed class AnalysisFeedbackMenu : Grid
 {
     private readonly GraphicsView _surface;
     private readonly WheelDrawable _wheel;
-    private readonly bool _positive;
     private readonly string?[][] _details;
     private readonly double[] _from = new double[AnalysisFeedbackReasons.All.Count];
     private int _selected = -1, _highlight = -1;
@@ -22,7 +21,6 @@ internal sealed class AnalysisFeedbackMenu : Grid
 
     internal AnalysisFeedbackMenu(bool positive, MixerTheme theme)
     {
-        _positive = positive;
         _details = AnalysisFeedbackReasons.All.Select(r => (positive ? r.Positive : r.Negative).Cast<string?>().Prepend(null).ToArray()).ToArray();
         _wheel = new WheelDrawable(positive, theme, _details);
         _surface = new GraphicsView { Drawable = _wheel };
@@ -40,6 +38,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
     private Point? _anchor;
     internal void SetAnchor(Point? anchor)
     {
+        if (_anchor == anchor && _wheel.Layout.Radius > 0) return;
         _anchor = anchor;
         UpdateLayout();
     }
@@ -47,8 +46,9 @@ internal sealed class AnalysisFeedbackMenu : Grid
     private void UpdateLayout()
     {
         if (_surface.Width <= 0 || _surface.Height <= 0) return;
-        var center = _anchor ?? new Point(_surface.Width / 2, _surface.Height / 2);
-        _wheel.Layout = AnalysisFeedbackWheel.Fit(_surface.Width, _surface.Height, center.X, center.Y);
+        _wheel.Layout = _anchor is { } center
+            ? AnalysisFeedbackWheel.Fit(_surface.Width, _surface.Height, center.X, center.Y)
+            : default;
         _surface.Invalidate();
     }
 
@@ -161,7 +161,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
         internal int Highlight = -1;
         internal AnalysisFeedbackWheel.Layout Layout;
         internal readonly double[] Progress = new double[AnalysisFeedbackReasons.All.Count];
-        private readonly string[][] _labels = details.Select((items, i) => items.Select(d => AnalysisFeedbackReasons.Label(AnalysisFeedbackReasons.All[i].Id, d)).ToArray()).ToArray();
+        private readonly string[][] _labels = details.Select((items, i) => items.Select(d => CompactLabel(AnalysisFeedbackReasons.All[i].Id, d)).ToArray()).ToArray();
 
         public void Draw(ICanvas canvas, RectF rect)
         {
@@ -177,7 +177,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
                 double p = Progress[i];
                 var sector = AnalysisFeedbackWheel.Main(Layout, i, count, p);
                 Paint(sector, MixerTheme.Blend(_base, accent, (float)(.27 * p)),
-                    AnalysisFeedbackReasons.All[i].Label, 11, 1, (float)p);
+                    Layout.Span < .8 ? ShortReason(AnalysisFeedbackReasons.All[i]) : AnalysisFeedbackReasons.All[i].Label, 11, 1, (float)p);
             }
             // The hole is deliberately not painted: the real thumb button remains visible.
 
@@ -206,6 +206,42 @@ internal sealed class AnalysisFeedbackMenu : Grid
                     Math.Min(font, (float)(font * Math.Max(.75, Layout.Scale))), opacity);
             }
         }
+
+        // Short visual captions only. Diagnostic reason IDs and their full descriptions remain unchanged.
+        private static string ShortReason(AnalysisFeedbackReason reason) => reason.Id switch
+        {
+            "key" => "Тон.", "structure" => "Структ.", "other" => "Прочее", _ => reason.Label
+        };
+
+        private static string CompactLabel(string reason, string? detail) => detail switch
+        {
+            null => "Общая",
+            "half" => "½ BPM",
+            "double" => "2× BPM",
+            "wrong-tempo" => "Неверный",
+            "tempo-change" => "Смена BPM",
+            "aligned" => "В такт",
+            "stable" => "Стабильная",
+            "recovered" => "Восст. фазы",
+            "early" => "Раньше",
+            "late" => "Позже",
+            "drift" => "Дрейф",
+            "phase-slip" => "Сдвиг фазы",
+            "missing" => reason == "key" ? "Не найдена" : "Пропуски",
+            "extra" => "Лишние доли",
+            "kick" => "Басовые",
+            "missed" => "Пропуски",
+            "false-positive" => "Ложные",
+            "wrong-accent" => "Акценты",
+            "key-change" => "Смена тон.",
+            "wrong-key" => "Неверная",
+            "wrong-mode" => "Неверный лад",
+            "meter" => "Размер",
+            "boundaries" => "Границы",
+            "missing-section" => "Пропуск",
+            "waveform" => "Волна",
+            _ => AnalysisFeedbackReasons.Label(reason, detail)
+        };
 
         private void Sector(ICanvas canvas, float x, float y, float inner, float outer, double start, double end, Color fill, Color border)
         {

@@ -46,6 +46,8 @@ public sealed partial class PlayerView
         }
         double x = source.X + local.X * source.Width / trigger.Width;
         double y = source.Y + local.Y * source.Height / trigger.Height;
+        menu.SetAnchor(new Point((source.X + source.Width / 2 - destination.X) * menu.Surface.Width / destination.Width,
+            (source.Y + source.Height / 2 - destination.Y) * menu.Surface.Height / destination.Height));
         var point = new Point((x - destination.X) * menu.Surface.Width / destination.Width,
             (y - destination.Y) * menu.Surface.Height / destination.Height);
         if (commit) menu.Activate(point, held: true); else menu.Hover(point);
@@ -107,6 +109,23 @@ public sealed partial class PlayerView
         else MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
         overlay.Add(card);
         bool positioned = false;
+        void SyncFeedbackAnchor(object? sender, EventArgs args)
+        {
+            if (content is not AnalysisFeedbackMenu wheel || feedbackTrigger is null ||
+                GetDropdownAnchor(feedbackTrigger) is not { } triggerBounds ||
+                GetDropdownAnchor(wheel.Surface) is not { } surfaceBounds ||
+                surfaceBounds.Width <= 0 || surfaceBounds.Height <= 0)
+                return;
+            wheel.SetAnchor(new Point(
+                (triggerBounds.X + triggerBounds.Width / 2 - surfaceBounds.X) * wheel.Surface.Width / surfaceBounds.Width,
+                (triggerBounds.Y + triggerBounds.Height / 2 - surfaceBounds.Y) * wheel.Surface.Height / surfaceBounds.Height));
+        }
+        if (content is AnalysisFeedbackMenu anchoredWheel)
+        {
+            anchoredWheel.Surface.Loaded += SyncFeedbackAnchor;
+            anchoredWheel.Surface.SizeChanged += SyncFeedbackAnchor;
+            if (feedbackTrigger is not null) feedbackTrigger.SizeChanged += SyncFeedbackAnchor;
+        }
         overlay.SizeChanged += (_, _) =>
         {
             bool above = false;
@@ -116,11 +135,7 @@ public sealed partial class PlayerView
                 card.VerticalOptions = LayoutOptions.Fill;
                 card.WidthRequest = card.HeightRequest = -1;
                 card.TranslationX = card.TranslationY = 0;
-                var bounds = feedbackTrigger is null ? null : GetDropdownAnchor(feedbackTrigger);
-                // The detail host spans PlayerView, with no padding in radial mode.
-                wheel.SetAnchor(bounds is { } triggerBounds
-                    ? new Point(triggerBounds.X + triggerBounds.Width / 2, triggerBounds.Y + triggerBounds.Height / 2)
-                    : null);
+                SyncFeedbackAnchor(overlay, EventArgs.Empty);
             }
             else
             {
@@ -164,7 +179,13 @@ public sealed partial class PlayerView
             _closeTrackDetail = null;
             _animateCloseTrackDetail = null;
             _detailMotion = null;
-            if (_feedbackMenu is { } menu) { menu.AnimationChanged -= SyncUiFrames; menu.FinishMotion(); _feedbackMenu = null; }
+            if (_feedbackMenu is { } menu)
+            {
+                menu.Surface.Loaded -= SyncFeedbackAnchor;
+                menu.Surface.SizeChanged -= SyncFeedbackAnchor;
+                if (feedbackTrigger is not null) feedbackTrigger.SizeChanged -= SyncFeedbackAnchor;
+                menu.AnimationChanged -= SyncUiFrames; menu.FinishMotion(); _feedbackMenu = null;
+            }
             _trackDetailHost.IsVisible = false; _trackDetailHost.Content = null;
             _body.IsEnabled = body; _panelHost.IsEnabled = panel; _actionOverlayHost.IsEnabled = editor;
             SyncUiFrames();
@@ -186,6 +207,7 @@ public sealed partial class PlayerView
         // The full-size overlay consumes new pointer gestures instead.
         if (!radial) _body.IsEnabled = _panelHost.IsEnabled = _actionOverlayHost.IsEnabled = false;
         _trackDetailHost.Content = overlay; _trackDetailHost.IsVisible = true;
+        if (radial) SyncFeedbackAnchor(overlay, EventArgs.Empty);
         try { await done.Task.WaitAsync(token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally { Finish(); }
