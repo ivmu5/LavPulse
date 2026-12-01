@@ -39,7 +39,7 @@ internal static class TrackImportMetadata
             string artist = stem[..i].Trim(), title = stem[(i + 1)..].Trim();
             if (artist.Length == 0 || title.Length == 0) return null;
             // Do not guess whether a leading numeric catalogue/track number is an artist.
-            if (artist.All(char.IsDigit) && title.Any(c => c is '-' or '–' or '—')) return null;
+            if (artist.All(char.IsDigit)) return null;
             return new(title, artist);
         }
         return null;

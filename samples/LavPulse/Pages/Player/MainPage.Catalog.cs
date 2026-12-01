@@ -78,7 +78,11 @@ public sealed partial class MainPage
 
     private async Task PlayCatalogTrackAsync(TrackFile file)
     {
-        await AddCatalogTrackAsync(file);
-        if (!_closed && QueueFile(file) is { } queued) await ChooseAsync(queued, autoPlay: true);
+        await ImportLocalTracksAsync([new Tracks.FolderTrack(file, [])], loadFirst: false, alreadyLocal: true);
+        if (!_closed && QueueFile(file) is { } queued)
+        {
+            _view.ShowQueueFeed();
+            await ChooseAsync(queued, autoPlay: true);
+        }
     }
 }

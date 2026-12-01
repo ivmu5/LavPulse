@@ -53,7 +53,7 @@ internal static class TrackCatalog
             // Keep the virtual root's ID when the original arrives, so its children remain connected.
             if (!media.ContainsKey(key) && IsOriginal(versions) && draft.AutoGroup && credits.Length > 0)
             {
-                var virtuals = records.Values.Where(r => r.MediaKey is null && r.ParentId is null &&
+                var virtuals = records.Values.Where(r => r.MediaKey is null && r.ParentId is null && IsOriginal(r.Versions) &&
                     SameWork(r, draft.Title, credits)).Take(2).ToArray();
                 var originals = records.Values.Any(r => r.MediaKey is not null && r.ParentId is null &&
                     IsOriginal(r.Versions) && SameWork(r, draft.Title, credits));
@@ -119,14 +119,24 @@ internal static class TrackCatalog
 
     internal static void Validate(TrackCatalogSnapshot snapshot)
     {
+        if (snapshot.Artists is null || snapshot.Recordings is null ||
+            snapshot.Artists.Any(a => a is null || a.Id == Guid.Empty || string.IsNullOrWhiteSpace(a.Name)) ||
+            snapshot.Recordings.Any(r => r is null || r.Id == Guid.Empty || r.Artists is null || r.Versions is null ||
+                r.Versions.Any(v => v is null || string.IsNullOrWhiteSpace(v.Kind) || v.Detail is null || v.Artists is null)))
+            throw new InvalidDataException("Некорректная структура каталога.");
+        if (snapshot.Artists.Select(a => a.Id).Distinct().Count() != snapshot.Artists.Length ||
+            snapshot.Recordings.Select(r => r.Id).Distinct().Count() != snapshot.Recordings.Length)
+            throw new InvalidDataException("Дублирующиеся идентификаторы каталога.");
         var artists = snapshot.Artists.ToDictionary(a => a.Id);
         var records = snapshot.Recordings.ToDictionary(r => r.Id);
         var keys = new HashSet<string>(StringComparer.Ordinal);
         var finished = new HashSet<Guid>();
         foreach (var r in records.Values)
         {
-            if (string.IsNullOrWhiteSpace(r.Title) || (r.MediaKey is not null && !keys.Add(r.MediaKey)) ||
-                r.Artists.Concat(r.Versions.SelectMany(v => v.Artists)).Any(c => !artists.ContainsKey(c.ArtistId)))
+            if (string.IsNullOrWhiteSpace(r.Title) || (r.MediaKey is not null &&
+                    (!ValidMediaKey(r.MediaKey) || !keys.Add(r.MediaKey))) ||
+                r.Artists.Concat(r.Versions.SelectMany(v => v.Artists)).Any(c => c is null ||
+                    c.JoinPhrase is null || c.Role is null || !artists.ContainsKey(c.ArtistId)))
                 throw new InvalidDataException("Некорректная запись каталога.");
             var chain = new HashSet<Guid>();
             CatalogRecording cursor = r;
@@ -140,6 +150,10 @@ internal static class TrackCatalog
             finished.UnionWith(chain);
         }
     }
+
+    private static bool ValidMediaKey(string key) => key.Length > 64 && key[64] == '.' &&
+        key[..64].All(char.IsAsciiHexDigitUpper) && key == Path.GetFileName(key) &&
+        TrackFile.IsKnownAudio(key) && TrackFile.StorageExtension(key) == key[64..];
 
     internal static CatalogTreeNode[] Tree(TrackCatalogSnapshot snapshot, IReadOnlyDictionary<string, TrackFile> files)
     {

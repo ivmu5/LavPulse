@@ -15,13 +15,14 @@ internal sealed partial class LocalTrackStore
         public Dictionary<string, CatalogRecording> Media { get; }
         public Dictionary<string, TrackDisplayMetadata> Display { get; }
 
-        public CatalogIndex(TrackCatalogSnapshot snapshot)
+        public CatalogIndex(TrackCatalogSnapshot snapshot, string mediaDirectory)
         {
             TrackCatalog.Validate(snapshot);
             Snapshot = snapshot;
             Artists = snapshot.Artists.ToDictionary(a => a.Id);
             Media = snapshot.Recordings.Where(r => r.MediaKey is not null).ToDictionary(r => r.MediaKey!, StringComparer.Ordinal);
-            Display = Media.ToDictionary(p => p.Key, p => TrackCatalog.Draft(p.Value, Artists).Display, StringComparer.Ordinal);
+            Display = Media.ToDictionary(p => Path.Combine(mediaDirectory, p.Key), p => TrackCatalog.Draft(p.Value, Artists).Display,
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         }
     }
 
@@ -34,7 +35,7 @@ internal sealed partial class LocalTrackStore
         var snapshot = await ReadAsync(CatalogPath, TrackStoreJson.Default.TrackCatalogSnapshot, token).ConfigureAwait(false);
         if (snapshot is null && File.Exists(CatalogPath))
             throw new InvalidDataException("Каталог метаданных повреждён; исходный файл сохранён.");
-        var index = new CatalogIndex(snapshot ?? TrackCatalogSnapshot.Empty);
+        var index = new CatalogIndex(snapshot ?? TrackCatalogSnapshot.Empty, MediaDirectory);
         Volatile.Write(ref _catalogIndex, index);
         return index;
     }
@@ -49,8 +50,8 @@ internal sealed partial class LocalTrackStore
     }
 
     internal TrackDisplayMetadata? GetCatalogDisplay(TrackFile file) =>
-        Volatile.Read(ref _catalogIndex) is { } index && CatalogKey(file) is { } key &&
-        index.Display.TryGetValue(key, out var value) ? value : null;
+        Volatile.Read(ref _catalogIndex) is { } index && file.LocalPath is { } path &&
+        index.Display.TryGetValue(path, out var value) ? value : null;
 
     internal async Task<TrackEditorRequest?> ReadCatalogEditorAsync(TrackFile file, TrackImportMetadataProposal proposal,
         CancellationToken token)
@@ -70,7 +71,7 @@ internal sealed partial class LocalTrackStore
             var current = await LoadCatalogLockedAsync(token).ConfigureAwait(false);
             var values = edits.Select(e => (Key: CatalogKey(e.File) is { } key && File.Exists(e.File.LocalPath)
                 ? key : throw new InvalidDataException("Трек не принадлежит медиатеке."), e.Draft)).ToArray();
-            var index = new CatalogIndex(TrackCatalog.Apply(current.Snapshot, values));
+            var index = new CatalogIndex(TrackCatalog.Apply(current.Snapshot, values), MediaDirectory);
             await WriteAsync(CatalogPath, index.Snapshot, TrackStoreJson.Default.TrackCatalogSnapshot, token).ConfigureAwait(false);
             Volatile.Write(ref _catalogIndex, index);
         }
@@ -86,7 +87,7 @@ internal sealed partial class LocalTrackStore
             var current = await LoadCatalogLockedAsync(token).ConfigureAwait(false);
             var snapshot = TrackCatalog.Remove(current.Snapshot, key);
             if (ReferenceEquals(snapshot, current.Snapshot)) return;
-            var index = new CatalogIndex(snapshot);
+            var index = new CatalogIndex(snapshot, MediaDirectory);
             await WriteAsync(CatalogPath, snapshot, TrackStoreJson.Default.TrackCatalogSnapshot, token).ConfigureAwait(false);
             Volatile.Write(ref _catalogIndex, index);
         }

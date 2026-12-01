@@ -195,7 +195,22 @@ public sealed partial class PlayerView
                 up.Clicked += (_, _) => { var a = read().ToArray(); (a[slot - 1], a[slot]) = (a[slot], a[slot - 1]); write(a); BuildCredits(host, read, write, suggestions); };
                 var del = MixerStyle.Button("Удалить");
                 del.Clicked += (_, _) => { write(read().Where((_, j) => j != slot).ToArray()); BuildCredits(host, read, write, suggestions); };
-                actions.Add(up); actions.Add(del); row.Add(actions);
+                actions.Add(up); actions.Add(del);
+                if (TrackCatalogText.AmbiguousCredits(credit.Name))
+                {
+                    var split = MixerStyle.Button("Разделить");
+                    split.Clicked += (_, _) =>
+                    {
+                        var original = read();
+                        var parts = TrackCatalogText.SplitAmbiguousCredits(original[slot].Name);
+                        if (parts.Length < 2) return;
+                        parts[0] = parts[0] with { JoinPhrase = original[slot].JoinPhrase, Role = original[slot].Role };
+                        write([.. original.Take(slot), .. parts, .. original.Skip(slot + 1)]);
+                        BuildCredits(host, read, write, suggestions);
+                    };
+                    actions.Add(split);
+                }
+                row.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = actions });
                 var card = new Border(); MixerStyle.StyleCard(card, row); host.Add(card);
                 void Modify(Func<ArtistCreditDraft, ArtistCreditDraft> change) =>
                     write(read().Select((x, j) => j == slot ? change(x) : x).ToArray());

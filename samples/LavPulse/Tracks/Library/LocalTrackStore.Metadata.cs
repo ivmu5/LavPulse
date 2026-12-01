@@ -22,7 +22,9 @@ internal sealed partial class LocalTrackStore
     {
         token.ThrowIfCancellationRequested();
         if (DisplayMetadataPath(file) is not { } path) return null;
-        await ReadCatalogAsync(token).ConfigureAwait(false);
+        try { await ReadCatalogAsync(token).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        { System.Diagnostics.Debug.WriteLine(ex); }
         if (GetDisplayMetadata(file) is { } cached) return cached;
         var saved = await ReadAsync(path, TrackStoreJson.Default.TrackDisplayMetadata, token).ConfigureAwait(false);
         if (saved is not null && !string.IsNullOrWhiteSpace(saved.Title))
