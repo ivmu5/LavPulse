@@ -65,6 +65,8 @@ internal sealed partial class PlayerLibrary
         }
     }
 
+    public TrackDisplayMetadata? GetDisplayMetadata(TrackFile file) => store.GetDisplayMetadata(file);
+
     public TrackMetadata? GetMetadata(TrackFile file)
     {
         lock (_cacheGate)
@@ -92,7 +94,7 @@ internal sealed partial class PlayerLibrary
         try
         {
             var tags = await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
-            await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false);
+            await ReadStoredDisplayMetadataAsync(file, token).ConfigureAwait(false);
             return store.ApplyDisplayMetadata(file, tags);
         }
         finally
@@ -103,7 +105,8 @@ internal sealed partial class PlayerLibrary
 
     internal async Task<TrackImportMetadataProposal?> InspectImportMetadataAsync(TrackFile file, CancellationToken token)
     {
-        if (await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false) is not null) return null;
+        if (TrackImportMetadata.Parse(file.Name) is null ||
+            await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false) is not null) return null;
         await _metadataSlots.WaitAsync(token).ConfigureAwait(false);
         try
         {
@@ -120,11 +123,18 @@ internal sealed partial class PlayerLibrary
         {
             bool Same(TrackFile other) => string.Equals(other.LocalPath, file.LocalPath,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-            foreach (var key in _metadata.Keys.Where(Same).ToArray()) _metadata.Remove(key);
-            foreach (var key in _queueMetadata.Keys.Where(Same).ToArray()) _queueMetadata.Remove(key);
+            // Keep in-flight tag and thumbnail work tracked for shutdown. Reads project
+            // the latest local override without discarding the original artwork task.
             foreach (var entry in _decodedFiles)
                 if (Same(entry.Value)) entry.Key.SetDisplayMetadata(value);
         }
+    }
+
+    private async Task ReadStoredDisplayMetadataAsync(TrackFile file, CancellationToken token)
+    {
+        try { await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { System.Diagnostics.Debug.WriteLine(ex); }
     }
 
     private void PublishDecodedMetadata(CachedTrack track, TrackFile file)

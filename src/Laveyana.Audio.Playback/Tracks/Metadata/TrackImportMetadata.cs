@@ -23,6 +23,12 @@ internal static class TrackImportMetadata
 {
     internal static TrackImportMetadataProposal? Analyze(string fileName, TrackMetadata tags)
     {
+        var parsed = Parse(fileName);
+        return parsed is null ? null : new(fileName, tags.TitleFromFileName ? null : Clean(tags.Title), Clean(tags.Artist), parsed);
+    }
+
+    internal static TrackDisplayMetadata? Parse(string fileName)
+    {
         string stem = Path.GetFileNameWithoutExtension(fileName).Trim();
         // Only a dash surrounded by whitespace is a reliable conventional separator.
         // Preserve internal hyphens, feature credits, remix suffixes and remaining dashes.
@@ -34,8 +40,7 @@ internal static class TrackImportMetadata
             if (artist.Length == 0 || title.Length == 0) return null;
             // Do not guess whether a leading numeric catalogue/track number is an artist.
             if (artist.All(char.IsDigit) && title.Any(c => c is '-' or '–' or '—')) return null;
-            return new(fileName, tags.TitleFromFileName ? null : Clean(tags.Title), Clean(tags.Artist),
-                new(title, artist));
+            return new(title, artist);
         }
         return null;
     }

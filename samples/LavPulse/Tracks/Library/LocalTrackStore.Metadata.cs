@@ -39,14 +39,14 @@ internal sealed partial class LocalTrackStore
     }
 
     internal TrackMetadata ApplyDisplayMetadata(TrackFile file, TrackMetadata tags) =>
-        GetDisplayMetadata(file) is { } value
+        GetDisplayMetadata(file) is { } value && (tags.Title != value.Title || tags.Artist != value.Artist || tags.TitleFromFileName)
             ? tags with { Title = value.Title, Artist = value.Artist, TitleFromFileName = false }
             : tags;
 
     private void ForgetDisplayMetadata(TrackFile file)
     {
         if (DisplayMetadataPath(file) is not { } path) return;
-        File.Delete(path);
+        CachedTrack.DeleteCacheFile(path);
         _displayMetadata.TryRemove(file.LocalPath!, out _);
     }
 }

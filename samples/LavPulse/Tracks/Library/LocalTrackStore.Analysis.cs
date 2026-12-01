@@ -24,8 +24,8 @@ internal sealed partial class LocalTrackStore
             _restoredPcm.TryRemove(media,out _);
             if(removeOriginal)
             {
-                ForgetDisplayMetadata(file);
                 File.Delete(media);
+                ForgetDisplayMetadata(file);
                 ForgetMedia(file);
             }
         }

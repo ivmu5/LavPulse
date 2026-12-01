@@ -28,6 +28,7 @@ public sealed partial class MainPage
             await _importGate.WaitAsync(token);
             var conflicts = new List<(TrackFile File, TrackImportMetadataProposal Proposal)>();
             var inspected = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            var changedMetadata = new HashSet<string>(inspected.Comparer);
             int metadataErrors = 0;
             int pending = 0;
             long lastCheckpoint = Stopwatch.GetTimestamp();
@@ -54,7 +55,11 @@ public sealed partial class MainPage
                             if (await _library.InspectImportMetadataAsync(local, token) is { } proposal)
                             {
                                 if (proposal.HasConflict) conflicts.Add((canonical, proposal));
-                                else await _library.SetImportedMetadataAsync(canonical, proposal.Suggested, token);
+                                else
+                                {
+                                    await _library.SetImportedMetadataAsync(canonical, proposal.Suggested, token);
+                                    changedMetadata.Add(path);
+                                }
                             }
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -63,6 +68,8 @@ public sealed partial class MainPage
                             Debug.WriteLine(ex);
                         }
                     }
+                    token.ThrowIfCancellationRequested();
+                    if (_closed) break;
                     bool remember = !alreadyLocal && _trackStore.Remember(local, item.Folders);
                     bool add = addToQueue && !_queue.Contains(canonical);
                     if (add)
@@ -86,16 +93,23 @@ public sealed partial class MainPage
                     {
                         for (int i = 0; i < choices.Length; i++)
                         {
-                            try { await _library.SetImportedMetadataAsync(conflicts[i].File, choices[i], token); }
+                            try
+                            {
+                                await _library.SetImportedMetadataAsync(conflicts[i].File, choices[i], token);
+                                changedMetadata.Add(conflicts[i].File.LocalPath!);
+                            }
                             catch (Exception ex) when (ex is not OperationCanceledException)
                             { metadataErrors++; Debug.WriteLine(ex); }
                         }
-                        _view.RefreshImportedMetadata();
-                        if (_view.Panel is Laveyana.LavPulse.Controls.TrackLibraryPanel panel)
-                            panel.RefreshImportedMetadata(conflicts.Select(x => x.File.LocalPath!).ToArray());
-                        UpdateQueue();
-                        UpdateSystemPlayback(_playback.PresentedSnapshot.Current, force: true);
                     }
+                }
+                if (!_closed && changedMetadata.Count > 0)
+                {
+                    _view.RefreshImportedMetadata();
+                    if (_view.Panel is Laveyana.LavPulse.Controls.TrackLibraryPanel panel)
+                        panel.RefreshImportedMetadata(changedMetadata);
+                    UpdateQueue();
+                    UpdateSystemPlayback(_playback.PresentedSnapshot.Current, force: true);
                 }
                 if (metadataErrors > 0 && !_closed)
                     _view.Status.Text = $"Импорт завершён. Не удалось обработать метаданные: {metadataErrors}.";

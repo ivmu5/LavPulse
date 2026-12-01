@@ -34,6 +34,10 @@ internal static partial class Program
         Require(before.SequenceEqual(await File.ReadAllBytesAsync(local.LocalPath!)), "Original audio was modified.");
         var alias = await store.CopyAsync(original with { Name = "Another artist - Another title.mp3" }, default);
         Require(await restored.ReadDisplayMetadataAsync(alias, default) == selected, "Reimport lost the content-addressed selection.");
+        await restored.ClearDerivedAsync(local, removeOriginal: false, default);
+        Require(await new LocalTrackStore(root).ReadDisplayMetadataAsync(local, default) == selected, "Clearing analysis removed the selected metadata.");
+        await restored.ClearDerivedAsync(local, removeOriginal: true, default);
+        Require(await new LocalTrackStore(root).ReadDisplayMetadataAsync(local, default) is null, "Removing original left its metadata override.");
         Console.WriteLine("OK: filename metadata parsing, mixed choices, local persistence and unchanged source bytes.");
     }
 }

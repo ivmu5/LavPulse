@@ -258,7 +258,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         }
 
         using var gate = await _trackGates.AcquireAsync(file, token).ConfigureAwait(false);
-        await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false);
+        await ReadStoredDisplayMetadataAsync(file, token).ConfigureAwait(false);
         var analysis = await store.ReadAnalysisAsync(file, token).ConfigureAwait(false);
         if (analysis is not null && store.FindPcm(analysis) is { } pcm)
         {
