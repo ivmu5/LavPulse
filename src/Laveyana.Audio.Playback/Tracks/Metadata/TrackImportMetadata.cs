@@ -8,7 +8,7 @@ public sealed record TrackImportMetadataProposal(string FileName, string? Tagged
     TrackDisplayMetadata Parsed)
 {
     public bool TitleConflict => TaggedTitle is not null && !Equivalent(TaggedTitle, Parsed.Title);
-    public bool ArtistConflict => TaggedArtist is not null && !Equivalent(TaggedArtist, Parsed.Artist!);
+    public bool ArtistConflict => TaggedArtist is not null && Parsed.Artist is not null && !Equivalent(TaggedArtist, Parsed.Artist);
     public bool HasConflict => TitleConflict || ArtistConflict;
     public TrackDisplayMetadata Suggested => new(TaggedTitle ?? Parsed.Title, TaggedArtist ?? Parsed.Artist);
 

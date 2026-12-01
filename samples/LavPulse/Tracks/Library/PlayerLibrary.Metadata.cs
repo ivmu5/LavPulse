@@ -105,13 +105,16 @@ internal sealed partial class PlayerLibrary
 
     internal async Task<TrackImportMetadataProposal?> InspectImportMetadataAsync(TrackFile file, CancellationToken token)
     {
-        if (TrackImportMetadata.Parse(file.Name) is null ||
-            await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false) is not null) return null;
+        await store.ReadCatalogAsync(token).ConfigureAwait(false);
+        if (store.GetCatalogDisplay(file) is not null) return null;
+        if (await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false) is { } saved)
+            return new(file.Name, saved.Title, saved.Artist, saved);
         await _metadataSlots.WaitAsync(token).ConfigureAwait(false);
         try
         {
             var raw = await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
-            return TrackImportMetadata.Analyze(file.Name, raw);
+            return TrackImportMetadata.Analyze(file.Name, raw) ?? new(file.Name,
+                raw.Title, raw.Artist, new(raw.Title, raw.Artist));
         }
         finally { _metadataSlots.Release(); }
     }
@@ -127,6 +130,26 @@ internal sealed partial class PlayerLibrary
             // the latest local override without discarding the original artwork task.
             foreach (var entry in _decodedFiles)
                 if (Same(entry.Value)) entry.Key.SetDisplayMetadata(value);
+        }
+    }
+
+    internal async Task<TrackEditorRequest> CreateTrackEditorAsync(TrackFile file, CancellationToken token)
+    {
+        var tags = await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
+        var parsed = TrackImportMetadata.Parse(file.Name) ?? new TrackDisplayMetadata(tags.Title, tags.Artist);
+        var proposal = new TrackImportMetadataProposal(file.Name, tags.TitleFromFileName ? null : tags.Title, tags.Artist, parsed);
+        var saved = await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false);
+        return await store.ReadCatalogEditorAsync(file, proposal, token).ConfigureAwait(false) ??
+            new(proposal, TrackCatalogText.Parse(saved ?? proposal.Suggested));
+    }
+
+    internal async Task SaveCatalogEditsAsync(IReadOnlyList<(TrackFile File, TrackCatalogDraft Draft)> edits, CancellationToken token)
+    {
+        await store.SaveCatalogBatchAsync(edits, token).ConfigureAwait(false);
+        lock (_cacheGate)
+        {
+            foreach (var entry in _decodedFiles)
+                if (store.GetCatalogDisplay(entry.Value) is { } value) entry.Key.SetDisplayMetadata(value);
         }
     }
 

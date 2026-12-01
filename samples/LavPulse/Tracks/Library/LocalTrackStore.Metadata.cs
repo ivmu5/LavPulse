@@ -16,12 +16,13 @@ internal sealed partial class LocalTrackStore
     }
 
     internal TrackDisplayMetadata? GetDisplayMetadata(TrackFile file) =>
-        file.LocalPath is { } path && _displayMetadata.TryGetValue(path, out var value) ? value : null;
+        GetCatalogDisplay(file) ?? (file.LocalPath is { } path && _displayMetadata.TryGetValue(path, out var value) ? value : null);
 
     internal async Task<TrackDisplayMetadata?> ReadDisplayMetadataAsync(TrackFile file, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (DisplayMetadataPath(file) is not { } path) return null;
+        await ReadCatalogAsync(token).ConfigureAwait(false);
         if (GetDisplayMetadata(file) is { } cached) return cached;
         var saved = await ReadAsync(path, TrackStoreJson.Default.TrackDisplayMetadata, token).ConfigureAwait(false);
         if (saved is not null && !string.IsNullOrWhiteSpace(saved.Title))
