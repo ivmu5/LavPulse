@@ -209,8 +209,11 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             helper = preferParallel && _analysisSlots.TryAcquireHelper(Environment.ProcessorCount);
             lock (_cacheGate) _analyzing[file] = _analyzing.GetValueOrDefault(file) + 1;
             scanning = true;
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
             var analysis = await preparation.AnalyzeAsync(file.LocalPath!, token, parallelKey: helper).ConfigureAwait(false);
-            await store.SaveAnalysisAsync(file, analysis.Waveform, analysis.Info, null, token, replaceAnalysis)
+            var run = TrackAnalysisRun.Capture(analysis.Waveform, replaceAnalysis ? "Rescan" : "Scan", helper,
+                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            await store.SaveAnalysisAsync(file, analysis.Waveform, analysis.Info, null, token, replaceAnalysis, run)
                 .ConfigureAwait(false);
             return true;
         }
@@ -275,11 +278,16 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         try
         {
             helper = analysis is null && _analysisSlots.TryAcquireHelper(Environment.ProcessorCount);
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var savedWaveform = analysis?.Waveform;
             var track = await preparation.ImportAsync(file, tags,
-                analysis is null ? null : (analysis.Waveform, analysis.AudioInfo), token, parallelKey: helper).ConfigureAwait(false);
+                savedWaveform is null ? null : (savedWaveform, analysis!.AudioInfo), token, parallelKey: helper).ConfigureAwait(false);
             try
             {
-                await store.SaveAnalysisAsync(file, track.Waveform, track.AudioInfo, track.Path, token).ConfigureAwait(false);
+                bool reused = savedWaveform is not null && ReferenceEquals(track.Waveform, savedWaveform);
+                await store.SaveAnalysisAsync(file, track.Waveform, track.AudioInfo, track.Path, token,
+                    run: reused ? null : TrackAnalysisRun.Capture(track.Waveform, "Playback preparation", helper,
+                        System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds), reuseAnalysis: reused).ConfigureAwait(false);
             }
             catch
             {
