@@ -31,7 +31,8 @@ internal static partial class Program
         var effective = restored.ApplyDisplayMetadata(local, tagged);
         Require(effective.Title == selected.Title && effective.Artist == selected.Artist && effective.Album == "Album",
             "Mixed field selection did not preserve the other tags.");
-        Require(before.SequenceEqual(await File.ReadAllBytesAsync(local.LocalPath!)), "Original audio was modified.");
+        byte[] after = await File.ReadAllBytesAsync(local.LocalPath!);
+        Require(before.SequenceEqual(after), "Original audio was modified.");
         var alias = await store.CopyAsync(original with { Name = "Another artist - Another title.mp3" }, default);
         Require(await restored.ReadDisplayMetadataAsync(alias, default) == selected, "Reimport lost the content-addressed selection.");
         await restored.ClearDerivedAsync(local, removeOriginal: false, default);
