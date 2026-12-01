@@ -264,6 +264,11 @@ public sealed partial class DeckView : Border
     }
 
     /// <summary>Updates the playhead and gesture availability with the overview visible.</summary>
+    internal void RefreshImportedMetadata()
+    {
+        if (_track is not null) _name.Text = _track.Title;
+    }
+
     public void Show(PlayingTrack? playing, bool canSeek) => Show(playing, canSeek, showOverview: true);
 
     /// <summary>Updates the playhead and suppresses the overview and gestures during a mix.</summary>

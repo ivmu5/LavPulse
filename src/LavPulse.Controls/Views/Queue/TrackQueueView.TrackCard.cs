@@ -91,11 +91,16 @@ internal sealed partial class TrackQueueView
                     SemanticProperties.SetDescription(_cover, details.Text);
                 }
             }
-            _title.Text = track?.Title ?? "Трек не выбран";
-            _artist.Text = track is null ? "" : track.Artist ?? "Неизвестный исполнитель";
-            _artist.IsVisible = track is not null;
+            RefreshMetadata();
             _state.Text = state;
             _state.IsVisible = state.Length > 0;
+        }
+
+        public void RefreshMetadata()
+        {
+            _title.Text = _displayed?.Title ?? "Трек не выбран";
+            _artist.Text = _displayed is null ? "" : _displayed.Artist ?? "Неизвестный исполнитель";
+            _artist.IsVisible = _displayed is not null;
         }
 
         /// <summary>Formats the source properties as four compact lines next to the cover.</summary>

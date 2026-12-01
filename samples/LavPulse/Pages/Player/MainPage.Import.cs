@@ -26,6 +26,11 @@ public sealed partial class MainPage
         {
             await (_restoreQueue ??= RestoreLocalQueueAsync());
             await _importGate.WaitAsync(token);
+            var conflicts = new List<(TrackFile File, TrackEditorRequest Request)>();
+            var automatic = new List<(TrackFile File, TrackCatalogDraft Draft)>();
+            var inspected = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            var changedMetadata = new HashSet<string>(inspected.Comparer);
+            int metadataErrors = 0;
             int pending = 0;
             long lastCheckpoint = Stopwatch.GetTimestamp();
             try
@@ -44,6 +49,27 @@ public sealed partial class MainPage
                     }
                     if (_closed) break;
                     var canonical = _library.Add([local], [])[0];
+                    if (!alreadyLocal && local.LocalPath is { } path && inspected.Add(path))
+                    {
+                        try
+                        {
+                            if (await _library.InspectImportMetadataAsync(local, token) is { } proposal)
+                            {
+                                var draft = TrackCatalogText.Parse(proposal.Suggested);
+                                if (proposal.HasConflict || TrackCatalogText.AmbiguousCredits(proposal.Suggested.Artist) ||
+                                    TrackCatalogText.AmbiguousCredits(proposal.Parsed.Artist))
+                                    conflicts.Add((canonical, new(proposal, draft)));
+                                else automatic.Add((canonical, draft));
+                            }
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            metadataErrors++;
+                            Debug.WriteLine(ex);
+                        }
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if (_closed) break;
                     bool remember = !alreadyLocal && _trackStore.Remember(local, item.Folders);
                     bool add = addToQueue && !_queue.Contains(canonical);
                     if (add)
@@ -59,6 +85,44 @@ public sealed partial class MainPage
                         Stopwatch.GetElapsedTime(lastCheckpoint) < ImportCheckpointInterval)) continue;
                     await FlushAsync();
                 }
+                if (pending > 0) await FlushAsync();
+                if (automatic.Count > 0)
+                {
+                    try
+                    {
+                        await _library.SaveCatalogEditsAsync(automatic, token);
+                        foreach (var edit in automatic) changedMetadata.Add(edit.File.LocalPath!);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    { metadataErrors += automatic.Count; Debug.WriteLine(ex); }
+                }
+                if (conflicts.Count > 0 && !_closed)
+                {
+                    var choices = await _view.ReviewTrackCatalogAsync(conflicts.Select(x => x.Request).ToArray(),
+                        await _trackStore.ReadParentOptionsAsync(token),
+                        (await _trackStore.ReadCatalogAsync(token)).Artists, token);
+                    if (choices is not null)
+                    {
+                        try
+                        {
+                            var edits = choices.Select((choice, i) => (conflicts[i].File, choice)).ToArray();
+                            await _library.SaveCatalogEditsAsync(edits, token);
+                            foreach (var edit in edits) changedMetadata.Add(edit.File.LocalPath!);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        { metadataErrors += conflicts.Count; Debug.WriteLine(ex); }
+                    }
+                }
+                if (!_closed && changedMetadata.Count > 0)
+                {
+                    _view.RefreshImportedMetadata();
+                    if (_view.Panel is Laveyana.LavPulse.Controls.TrackLibraryPanel panel)
+                        panel.RefreshImportedMetadata(changedMetadata);
+                    UpdateQueue();
+                    UpdateSystemPlayback(_playback.PresentedSnapshot.Current, force: true);
+                }
+                if (metadataErrors > 0 && !_closed)
+                    _view.Status.Text = $"Импорт завершён. Не удалось обработать метаданные: {metadataErrors}.";
             }
             finally
             {

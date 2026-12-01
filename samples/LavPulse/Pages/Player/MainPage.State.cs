@@ -20,8 +20,9 @@ public sealed partial class MainPage
         if (!_closed && !_library.HasQueueMetadataRequest(file)) _ = ReadQueueTagsAsync(file);
         var track = _library.GetPrepared(file);
         var tags = _library.GetMetadata(file);
-        return new(track?.Title ?? tags?.Title ?? Path.GetFileNameWithoutExtension(file.Name),
-            track?.Artist ?? tags?.Artist, tags?.Artwork ?? default, _library.IsPreparing(file))
+        var display = _library.GetDisplayMetadata(file);
+        return new(display?.Title ?? track?.Title ?? tags?.Title ?? Path.GetFileNameWithoutExtension(file.Name),
+            display is not null ? display.Artist : track is not null ? track.Artist : tags?.Artist, tags?.Artwork ?? default, _library.IsPreparing(file))
         {
             IsLoaded = track is not null,
             PlaybackState = QueueRowPlaybackState(file,track)

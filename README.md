@@ -316,3 +316,11 @@ The offline ranker now supports explicit development/test separation for cumulat
 [Offline beat sequence research](docs/rwc-sequence-stage7.md) trains and compares compact observation models and variable-tempo decoders on retained features.
 
 [Adaptive rhythm selection and continuity](docs/rhythm-adaptive-stage7.md) documents the offline selector and its external evaluation.
+
+### Import metadata
+
+During import, LavPulse recognizes `Artist - Title` (including spaced en/em dashes). Missing tags are filled automatically; differences in populated tags are reviewed once per import, with independent artist and title choices and batch defaults. Choices are saved locally by audio identity, without rewriting the original audio, invalidating analysis, or changing the file name. Cancelling the review leaves conflicting tracks' tags unchanged.
+
+### Track editor and composition catalog
+
+The track editor uses movable suggestions and freely editable text gaps. Titles, ordered artist credits, version types and remix contributors are stored in the normalized local `catalog-v1.json` snapshot. The library can switch between folders and a catalog with compositions, flat recordings and artist views. Explicit version suffixes are recognized; uncertain artist separators require review. Exact title and artist-set matches can group versions under an original (or a virtual original until its audio is imported); parent selection supports nested derivatives and rejects cycles. Older metadata is imported lazily when opening the catalog. Original audio and analysis files are not rewritten. This first implementation uses an atomic JSON catalog, not SQLite; each recording has at most one parent.

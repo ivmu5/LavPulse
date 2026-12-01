@@ -14,6 +14,7 @@ public sealed partial class MainPage
     private const string RemoveQueue="Убрать из очереди";
     private const string NextQueue="Воспроизвести следующим";
     private const string PlayNow="Воспроизвести сейчас";
+    private const string EditTrack="Редактировать трек";
 
     private bool InQueue(TrackFile file)=>_queue.Tracks.Any(t=>SameMedia(t,file));
     private static bool SameMedia(TrackFile a,TrackFile b)=>a.LocalPath is { } x && b.LocalPath is { } y
@@ -48,7 +49,7 @@ public sealed partial class MainPage
     {
         var actions = Enum.GetValues<ListEditAction>();
         return labels.Select(label => new ActionMenuOption(label, label,
-            ListEditActionPresentation.Icon(actions.First(action => SelectionActionName(action) == label)))).ToArray();
+            label == EditTrack ? "player_edit.png" : ListEditActionPresentation.Icon(actions.First(action => SelectionActionName(action) == label)))).ToArray();
     }
 
     private Task ExecuteQueueSelectionActionAsync(IReadOnlyList<TrackFile> files, ListEditAction action) =>
@@ -65,6 +66,7 @@ public sealed partial class MainPage
         if(_closed||files.Count==0) return;
         var options=new List<string>{PlayNow,NextQueue,RemoveQueue,ClearDerived,Rescan,RemoveCatalog};
         if(files.Count!=1) options.Remove(PlayNow);
+        if(files.Count==1 && files[0].LocalPath is not null) options.Insert(0,EditTrack);
 #if WINDOWS
         if(files.Count==1 && files[0].LocalPath is not null) options.Insert(0,OpenLocation);
 #endif
@@ -73,6 +75,7 @@ public sealed partial class MainPage
         await RunListActionAsync(async ()=>
         {
             if(choice==OpenLocation) { RevealPath(files[0].LocalPath!); return; }
+            if(choice==EditTrack) { await EditCatalogTrackAsync(files[0]); return; }
             if(choice==PlayNow) { await ChooseAsync(files[0],autoPlay:true); return; }
             if(choice==NextQueue) { await PlayNextAsync(files); return; }
             if(choice==RemoveQueue) { foreach(var file in files) await RemoveQueueTrackAsync(file); return; }
@@ -104,7 +107,7 @@ public sealed partial class MainPage
         if(selections.All(s=>s.Local))
         {
             options.AddRange([ClearDerived,Rescan,RemoveCatalog,RemoveStorage]);
-            if(files.Count==1) options.Insert(0,PlayNow);
+            if(files.Count==1) { options.Insert(0,PlayNow); options.Insert(0,EditTrack); }
             if(files.Count>0) options.Insert(0,NextQueue);
         }
 #if WINDOWS
@@ -120,6 +123,7 @@ public sealed partial class MainPage
                 await _view.NotifyActionAsync(choice, "Нет подходящих элементов среди выбранных.", "OK");
             return;
         }
+        if(choice==EditTrack) { await RunListActionAsync(() => EditCatalogTrackAsync(files[0])); return; }
         if(choice==OpenLocation)
         {
             var selection=selections[0];

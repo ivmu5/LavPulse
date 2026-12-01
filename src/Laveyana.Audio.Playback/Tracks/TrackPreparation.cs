@@ -117,12 +117,13 @@ public sealed partial class TrackPreparation(string cacheDirectory)
                 catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or NotSupportedException)
                 { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }
-            return new TrackMetadata(fallback, null, ReadOnlyMemory<byte>.Empty);
+            return new TrackMetadata(fallback, null, ReadOnlyMemory<byte>.Empty) { TitleFromFileName = true };
         }
         var tags = Mp3Tags.Read(source);
         return new TrackMetadata(tags.Title ?? Path.GetFileNameWithoutExtension(file.Name), tags.Artist, tags.Artwork ?? [])
         {
-            Album = tags.Album
+            Album = tags.Album,
+            TitleFromFileName = string.IsNullOrWhiteSpace(tags.Title)
         };
     }
 }

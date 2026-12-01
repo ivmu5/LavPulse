@@ -25,7 +25,9 @@ internal sealed partial class LocalTrackStore
             if(removeOriginal)
             {
                 File.Delete(media);
+                ForgetDisplayMetadata(file);
                 ForgetMedia(file);
+                await RemoveCatalogRecordingAsync(file, token).ConfigureAwait(false);
             }
         }
         finally { _analysisWrites.Release(); }

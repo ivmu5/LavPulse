@@ -47,6 +47,6 @@ internal sealed class VorbisSampleDecoder : IMp3SampleDecoder
         var tags = reader.Tags;
         return new TrackMetadata(string.IsNullOrWhiteSpace(tags.Title) ? fallback : tags.Title,
             string.IsNullOrWhiteSpace(tags.Artist) ? null : tags.Artist, ReadOnlyMemory<byte>.Empty)
-        { Album = string.IsNullOrWhiteSpace(tags.Album) ? null : tags.Album };
+        { Album = string.IsNullOrWhiteSpace(tags.Album) ? null : tags.Album, TitleFromFileName = string.IsNullOrWhiteSpace(tags.Title) };
     }
 }
