@@ -29,7 +29,27 @@ public sealed partial class PlayerView
     internal void DismissTrackDetail() => CloseTrackDetail();
     internal void DismissFeedbackMenu() => RequestCloseTrackDetail();
     internal Task ShowFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu, string heading) =>
-        ShowTrackDetailAsync(menu, heading, CancellationToken.None, 620, 550, GetDropdownAnchor(trigger), preferAbove: true);
+        ShowTrackDetailAsync(menu, heading, CancellationToken.None, 440, 440, GetDropdownAnchor(trigger), preferAbove: true);
+
+    internal void UpdateHeldFeedback(View trigger, AnalysisFeedbackMenu menu, PointF local, bool commit)
+    {
+        if (!ReferenceEquals(_feedbackMenu, menu) || _detailMotion?.IsClosing == true) return;
+        // The native capture belongs to the original button. Convert its local
+        // position into the wheel surface's coordinates, even outside the button.
+        if (GetDropdownAnchor(trigger) is not { } source ||
+            GetDropdownAnchor(menu.Surface) is not { } destination ||
+            source.Width <= 0 || source.Height <= 0 || destination.Width <= 0 || destination.Height <= 0 ||
+            trigger.Width <= 0 || trigger.Height <= 0)
+        {
+            if (commit) menu.Cancel();
+            return;
+        }
+        double x = source.X + local.X * source.Width / trigger.Width;
+        double y = source.Y + local.Y * source.Height / trigger.Height;
+        var point = new Point((x - destination.X) * menu.Surface.Width / destination.Width,
+            (y - destination.Y) * menu.Surface.Height / destination.Height);
+        if (commit) menu.Activate(point); else menu.Hover(point);
+    }
 
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
         ShowTrackDetailAsync(content, heading, CancellationToken.None, 260, 310, GetDropdownAnchor(trigger));
@@ -54,28 +74,56 @@ public sealed partial class PlayerView
         double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false)
     {
         if (_closeTrackDetail is not null || token.IsCancellationRequested) return;
+        bool radial = content is AnalysisFeedbackMenu;
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var close = MixerStyle.Button("×");
         close.WidthRequest = 36;
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
         header.Add(MixerStyle.Label(heading, 18, bold: true)); header.Add(close, 1);
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
-        layout.Add(header); layout.Add(content, row: 1);
+        if (!radial) { layout.Add(header); layout.Add(content, row: 1); }
         var card = new Border { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
-        MixerStyle.StyleCard(card, layout);
-        MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
+        if (radial)
+        {
+            // No rectangular panel or title bar: only the wheel itself is visible.
+            card.Padding = 0; card.StrokeThickness = 0; card.BackgroundColor = Colors.Transparent;
+            card.Content = content;
+        }
+        else
+        {
+            MixerStyle.StyleCard(card, layout);
+            MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
+        }
         var overlay = new Grid { Padding = 10 };
-        MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
+        if (radial)
+        {
+            var outside = new BoxView { Color = Colors.Transparent };
+            var dismiss = new TapGestureRecognizer();
+            dismiss.Tapped += (_, _) => RequestCloseTrackDetail();
+            outside.GestureRecognizers.Add(dismiss);
+            overlay.Add(outside);
+        }
+        else MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
         overlay.Add(card);
         bool positioned = false;
         overlay.SizeChanged += (_, _) =>
         {
             double availableWidth = Math.Max(1, overlay.Width - 20), availableHeight = Math.Max(1, overlay.Height - 20);
-            card.WidthRequest = Math.Min(width, availableWidth);
-            double anchoredHeight = Math.Min(340, availableHeight);
-            bool above = preferAbove && anchor is { } target && availableWidth >= 570 && anchoredHeight >= 280 &&
+            double anchoredHeight = radial && anchor is { } triggerBounds
+                ? Math.Min(Math.Min(width, availableWidth), triggerBounds.Top - 18)
+                : Math.Min(340, availableHeight);
+            bool above = preferAbove && anchor is { } target && availableWidth >= 340 && anchoredHeight >= 300 &&
                 target.Top >= anchoredHeight + 18;
-            card.HeightRequest = above ? anchoredHeight : Math.Min(height, availableHeight);
+            if (radial)
+            {
+                double side = above ? anchoredHeight : Math.Min(width, Math.Min(availableWidth, availableHeight));
+                card.WidthRequest = card.HeightRequest = side;
+            }
+            else
+            {
+                card.WidthRequest = Math.Min(width, availableWidth);
+                card.HeightRequest = above ? anchoredHeight : Math.Min(height, availableHeight);
+            }
             bool anchored = anchor.HasValue && (!preferAbove || above);
             card.HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
             card.VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
@@ -91,7 +139,7 @@ public sealed partial class PlayerView
             if (!positioned)
             {
                 positioned = true;
-                if (!_uiFramesSuspended) { _detailMotion = new DetailMotion(card, above); SyncUiFrames(); }
+                if (!_uiFramesSuspended) { _detailMotion = new DetailMotion(card, above, scale: !radial); SyncUiFrames(); }
                 else card.Opacity = 1;
             }
         };
@@ -121,12 +169,15 @@ public sealed partial class PlayerView
         {
             if (_detailMotion?.IsClosing == true) return;
             if (_uiFramesSuspended || !positioned) { Finish(); return; }
+            if (radial && _feedbackMenu is { } wheel) wheel.StopInput();
             card.InputTransparent = true;
-            _detailMotion = new DetailMotion(card, card.AnchorY == 1, Finish);
+            _detailMotion = new DetailMotion(card, card.AnchorY == 1, Finish, scale: !radial);
             SyncUiFrames();
         };
         close.Clicked += (_, _) => RequestCloseTrackDetail();
-        _body.IsEnabled = _panelHost.IsEnabled = _actionOverlayHost.IsEnabled = false;
+        // Disabling the original button would cancel native pointer capture mid-hold.
+        // The full-size overlay consumes new pointer gestures instead.
+        if (!radial) _body.IsEnabled = _panelHost.IsEnabled = _actionOverlayHost.IsEnabled = false;
         _trackDetailHost.Content = overlay; _trackDetailHost.IsVisible = true;
         try { await done.Task.WaitAsync(token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -211,14 +262,15 @@ public sealed partial class PlayerView
         private readonly Border _card;
         private readonly Action? _closed;
         private readonly double _fromScale, _fromOpacity;
+        private readonly bool _scale;
         private double? _start;
         private bool _finished;
         public bool IsClosing => _closed is not null;
-        public DetailMotion(Border card, bool above, Action? closed = null)
+        public DetailMotion(Border card, bool above, Action? closed = null, bool scale = true)
         {
-            _card = card; _closed = closed;
+            _card = card; _closed = closed; _scale = scale;
             card.AnchorY = above ? 1 : .5;
-            if (closed is null) { card.Scale = .92; card.Opacity = 0; }
+            if (closed is null) { card.Scale = scale ? .92 : 1; card.Opacity = 0; }
             _fromScale = card.Scale; _fromOpacity = card.Opacity;
         }
         public bool Advance(double time)
@@ -226,7 +278,7 @@ public sealed partial class PlayerView
             _start ??= time;
             double t = Math.Clamp((time - _start.Value) / (IsClosing ? .13 : .16), 0, 1);
             double eased = PlayerMotion.Ease(t);
-            _card.Scale = _fromScale + ((IsClosing ? .92 : 1) - _fromScale) * eased;
+            _card.Scale = _fromScale + ((IsClosing && _scale ? .92 : 1) - _fromScale) * eased;
             _card.Opacity = _fromOpacity + ((IsClosing ? 0 : 1) - _fromOpacity) * eased;
             if (t < 1) return false;
             Finish(); return true;
