@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using Laveyana.LavPulse.Tracks;
 using Laveyana.Audio.Playback;
+using Laveyana.LavPulse.Controls;
 using System.Text.Json;
 
 internal static partial class Program

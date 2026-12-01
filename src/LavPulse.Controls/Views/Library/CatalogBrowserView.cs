@@ -44,7 +44,7 @@ internal sealed class CatalogBrowserView : Grid
         Publish();
     }
 
-    public void Clear()
+    public void ResetCatalog()
     {
         _roots = []; _expanded.Clear(); _list.SetItems([]);
     }
