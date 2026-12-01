@@ -23,7 +23,7 @@ public sealed class App : Application
         {
             if (window.Handler?.PlatformView is Microsoft.UI.Xaml.Window native)
             {
-                WindowsMouseNavigation.Attach(native, page.TryNavigateBack, page.TryNavigateForward);
+                WindowsMouseNavigation.Attach(native, page.TryNavigateBack, page.TryNavigateForward, page.TryDismissOverlay);
                 native.VisibilityChanged += OnVisibilityChanged;
                 window.Destroying += (_, _) => native.VisibilityChanged -= OnVisibilityChanged;
             }
@@ -38,12 +38,14 @@ public sealed class App : Application
             {
                 activity.PlayerVisibilityChanged += page.SetWindowVisible;
                 activity.DisplayClockRefreshRequested += page.RefreshDisplayClock;
+                activity.OverlayDismissRequested = page.TryDismissOverlay;
                 activity.SetPlayerOnLockScreen(page.ShowOnLockScreen);
                 page.SetWindowVisible(activity.IsPlayerVisible);
                 window.Destroying += (_, _) =>
                 {
                     activity.PlayerVisibilityChanged -= page.SetWindowVisible;
                     activity.DisplayClockRefreshRequested -= page.RefreshDisplayClock;
+                    activity.OverlayDismissRequested = null;
                 };
             }
         };

@@ -16,7 +16,8 @@ internal partial class TrackListRow
         Point down = default;
         double density = 1, threshold = 12;
         bool tracking = false, captured = false, suppress = false, interceptHeld = false;
-        bool wasClickable = false, wasLongClickable = false;
+        bool wasClickable = false, wasLongClickable = false, wasContextClickable = false;
+        int[] location = new int[2];
 
         void Intercept(NativeView native, bool disallow)
         {
@@ -44,6 +45,7 @@ internal partial class TrackListRow
                 case MotionAction.Down:
                     Cancel(native);
                     suppress = false;
+                    if ((motion.ButtonState & global::Android.Views.MotionEventButtonState.Secondary) != 0) return;
                     if (item() is not { } current) return;
                     density = Math.Max(.1, native.Resources?.DisplayMetrics?.Density ?? 1);
                     threshold = Math.Max(12, (ViewConfiguration.Get(native.Context!)?.ScaledTouchSlop ?? 12) / density);
@@ -144,18 +146,29 @@ internal partial class TrackListRow
             if (sender is not NativeView native || !tracking || captured || !enabled() ||
                 !ReferenceEquals(pressedItem, item())) return;
             args.Handled = true;
-            Point? anchor = null;
-            if (FindPlayer(view)?.Handler?.PlatformView is NativeView root)
-            {
-                var location = new int[2];
-                root.GetLocationOnScreen(location);
-                double rootDensity = Math.Max(.1, root.Resources?.DisplayMetrics?.Density ?? 1);
-                anchor = new Point((down.X - location[0]) / rootDensity, (down.Y - location[1]) / rootDensity);
-            }
+            var anchor = PlayerPoint(down);
             suppress = true;
             Cancel(native);
             native.Pressed = false;
             hold(anchor);
+        }
+
+        Point? PlayerPoint(Point screen)
+        {
+            if (FindPlayer(view)?.Handler?.PlatformView is not NativeView root) return null;
+            root.GetLocationOnScreen(location);
+            double rootDensity = Math.Max(.1, root.Resources?.DisplayMetrics?.Density ?? 1);
+            return new Point((screen.X - location[0]) / rootDensity, (screen.Y - location[1]) / rootDensity);
+        }
+
+        void Context(object? sender, NativeView.ContextClickEventArgs args)
+        {
+            if (sender is not NativeView native || !enabled() || item() is null) return;
+            args.Handled = true;
+            Cancel(native);
+            native.GetLocationOnScreen(location);
+            // ContextClick identifies the view, but carries no pointer coordinates.
+            hold(PlayerPoint(new Point(location[0] + native.Width / 2d, location[1] + native.Height / 2d)));
         }
 
         void Click(object? sender, EventArgs args)
@@ -170,9 +183,11 @@ internal partial class TrackListRow
             suppress = false;
             native.Touch -= Touch;
             native.LongClick -= Hold;
+            native.ContextClick -= Context;
             native.Click -= Click;
             native.Clickable = wasClickable;
             native.LongClickable = wasLongClickable;
+            native.ContextClickable = wasContextClickable;
             attached = null;
         }
 
@@ -183,10 +198,13 @@ internal partial class TrackListRow
             attached = native;
             wasClickable = native.Clickable;
             wasLongClickable = native.LongClickable;
+            wasContextClickable = native.ContextClickable;
             native.Clickable = true;
             native.LongClickable = true;
+            native.ContextClickable = true;
             native.Click += Click;
             native.LongClick += Hold;
+            native.ContextClick += Context;
             native.Touch += Touch;
         }
         view.HandlerChanged += (_, _) => Attach();

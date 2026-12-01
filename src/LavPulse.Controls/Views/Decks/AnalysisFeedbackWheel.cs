@@ -93,7 +93,7 @@ internal static class AnalysisFeedbackWheel
         }
     }
 
-    internal static Sector Main(Layout layout, int index, int count, double progress)
+    internal static Sector MainSector(Layout layout, int index, int count, double progress)
     {
         double step = layout.Span / count, mid = layout.Start + (index + .5) * step;
         double lift = Lift * layout.Scale * progress;

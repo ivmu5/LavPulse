@@ -1,3 +1,5 @@
+using System.Threading;
+
 namespace Laveyana.LavPulse.Controls;
 
 /// <summary>A themed menu entry with a stable value, separate from the visible caption.</summary>
@@ -9,7 +11,31 @@ public sealed partial class PlayerView
     private readonly ContentView _actionOverlayHost = new() { IsVisible = false, ZIndex = 100 };
     private TaskCompletionSource<string?>? _actionOverlayResult;
     private OverlayRevealMotion? _overlayReveal;
-    private bool _bodyWasEnabled, _panelWasEnabled, _bodyWasTransparent, _panelWasTransparent;
+    private readonly Grid _actionMenuChrome = new();
+    private readonly BoxView _actionMenuScrim = new() { Color = Colors.Transparent };
+    private readonly Border _actionMenuCard = new();
+    private Action? _placeActionMenu;
+    private bool _dismissMenuOutside;
+#if ANDROID
+    private readonly int[] _anchorSourceLocation = new int[2];
+    private readonly int[] _anchorRootLocation = new int[2];
+#endif
+
+    private void InitializeActionMenu()
+    {
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) =>
+        {
+            if (_dismissMenuOutside && _actionOverlayResult is { } result) CompleteOverlay(result, null);
+        };
+        _actionMenuScrim.GestureRecognizers.Add(tap);
+        MixerStyle.StyleCard(_actionMenuCard, new Grid());
+        MixerStyle.UseColor(_actionMenuCard, BackgroundColorProperty, MixerColor.Overlay);
+        _actionMenuChrome.Add(_actionMenuScrim);
+        _actionMenuChrome.Add(_actionMenuCard);
+        _actionMenuChrome.SizeChanged += (_, _) => _placeActionMenu?.Invoke();
+        _actionMenuCard.SizeChanged += (_, _) => _placeActionMenu?.Invoke();
+    }
 
     /// <summary>Displays themed actions within the player window, without an OS dialog.</summary>
     public Task<string?> ChooseActionAsync(string title, IReadOnlyList<string> choices, Point? anchor = null) =>
@@ -20,7 +46,7 @@ public sealed partial class PlayerView
 
     // Use the same overlay host as context menus; dropdowns never expand the
     // underlying panel or create a separate native window.
-    internal static Task<string?> ChooseDropdownAsync(View trigger, string title, IReadOnlyList<ActionMenuOption> choices)
+    public static Task<string?> ChooseDropdownAsync(View trigger, string title, IReadOnlyList<ActionMenuOption> choices)
     {
         for (Element? element = trigger; element is not null; element = element.Parent)
             if (element is PlayerView player)
@@ -33,9 +59,85 @@ public sealed partial class PlayerView
                     // Keep the menu usable with the centered fallback.
                     System.Diagnostics.Debug.WriteLine(ex);
                 }
-                return player.ShowActionOverlayAsync(title, null, choices, null, null, dropdownAnchor: anchor);
+                return player._actionOverlayResult is null
+                    ? player.ShowActionOverlayAsync(title, null, choices, null, null, dropdownAnchor: anchor)
+                    : player.ChooseOverEditorAsync(title, choices, anchor);
             }
         return Task.FromResult<string?>(null);
+    }
+
+    private async Task<string?> ChooseOverEditorAsync(string title, IReadOnlyList<ActionMenuOption> choices, Rect? anchor)
+    {
+        if (_closeTrackDetail is not null) return null;
+        string? selected = null;
+        void Select(ActionMenuOption choice)
+        {
+            selected = choice.Value;
+            RequestCloseTrackDetail();
+        }
+        View panel;
+        if (choices.Count <= 12 || choices.Any(choice => choice.Icon is not null))
+        {
+            var stack = new VerticalStackLayout { Spacing = 2 };
+            foreach (var choice in choices)
+            {
+                var button = CreateMenuOption(choice);
+                button.Clicked += (_, _) => Select(choice);
+                stack.Add(button);
+            }
+            panel = new ScrollView { Content = stack };
+        }
+        else
+        {
+            panel = new CollectionView
+            {
+                ItemsSource = choices,
+                ItemTemplate = new DataTemplate(() =>
+                {
+                    var button = CreateMenuOption(new("", ""));
+                    button.Margin = new Thickness(0, 0, 0, 2);
+                    button.BindingContextChanged += (_, _) =>
+                    {
+                        if (button.BindingContext is ActionMenuOption item) ApplyMenuOption(button, item);
+                    };
+                    button.Clicked += (_, _) =>
+                    {
+                        if (button.BindingContext is ActionMenuOption item) Select(item);
+                    };
+                    return button;
+                })
+            };
+        }
+        double height = Math.Min(420, 62 + 46 * choices.Count);
+        await ShowTrackDetailAsync(panel, title, CancellationToken.None, 320, height, anchor);
+        return selected;
+    }
+
+    private static Button CreateMenuOption(ActionMenuOption choice)
+    {
+        var button = MixerStyle.Button("", icon: choice.Icon);
+        button.HorizontalOptions = LayoutOptions.Fill;
+        MixerStyle.StyleMenuOption(button);
+        button.MinimumHeightRequest = MixerStyle.IsPhone ? 44 : 34;
+        button.Padding = new Thickness(7, 3);
+        button.CornerRadius = 5;
+        ApplyMenuOption(button, choice);
+        MixerStyle.UseReadableButtonText(button);
+        return button;
+    }
+
+    private static void ApplyMenuOption(Button button, ActionMenuOption choice)
+    {
+        button.Text = choice.Selected ? "✓  " + choice.Label : choice.Label;
+        if (choice.Selected)
+            MixerStyle.UseColor(button, BackgroundColorProperty, MixerColor.Selected);
+        else if (choice.Tint is { } tint && tint.Alpha > 0)
+        {
+            button.RemoveDynamicResource(BackgroundColorProperty);
+            button.BackgroundColor = tint;
+        }
+        else MixerStyle.UseColor(button, BackgroundColorProperty, MixerColor.Button);
+        SemanticProperties.SetDescription(button, choice.Selected ? choice.Label + " (выбрано)" : choice.Label);
     }
 
     private Rect? GetDropdownAnchor(View trigger)
@@ -55,14 +157,12 @@ public sealed partial class PlayerView
         if (trigger.Handler?.PlatformView is global::Android.Views.View source &&
             Handler?.PlatformView is global::Android.Views.View root)
         {
-            var sourceLocation = new int[2];
-            var rootLocation = new int[2];
-            source.GetLocationOnScreen(sourceLocation);
-            root.GetLocationOnScreen(rootLocation);
+            source.GetLocationOnScreen(_anchorSourceLocation);
+            root.GetLocationOnScreen(_anchorRootLocation);
             double density = root.Resources?.DisplayMetrics?.Density ?? 1;
             if (density > 0)
-                return new Rect((sourceLocation[0] - rootLocation[0]) / density,
-                    (sourceLocation[1] - rootLocation[1]) / density, source.Width / density, source.Height / density);
+                return new Rect((_anchorSourceLocation[0] - _anchorRootLocation[0]) / density,
+                    (_anchorSourceLocation[1] - _anchorRootLocation[1]) / density, source.Width / density, source.Height / density);
         }
 #elif IOS || MACCATALYST
         if (trigger.Handler?.PlatformView is global::UIKit.UIView source &&
@@ -85,7 +185,7 @@ public sealed partial class PlayerView
 
     public bool TryDismissActionOverlay()
     {
-        if (RequestCloseTrackDetail()) return true;
+        if (!_actionCoversDetail && RequestCloseTrackDetail()) return true;
         if (_actionOverlayResult is not { } result) return false;
         CompleteOverlay(result, null);
         return true;
@@ -97,36 +197,23 @@ public sealed partial class PlayerView
     {
         // Keep one owner; concurrent actions must not replace an awaiting confirmation.
         if (_actionOverlayResult is not null) return Task.FromResult<string?>(null);
+#if ANDROID && LAVPULSE_PERF_TRACE
+        using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.ActionMenu");
+#endif
         var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool compact = choices.Count > 0;
         bool dropdown = dropdownAnchor is { } r && double.IsFinite(r.X) && double.IsFinite(r.Y) &&
             double.IsFinite(r.Width) && double.IsFinite(r.Height) && r.Width > 0 && r.Height > 0;
         bool anchored = dropdown || anchor is { } p && double.IsFinite(p.X) && double.IsFinite(p.Y);
-        var heading = MixerStyle.Label(title, compact ? 14 : 18, bold: true);
-        heading.LineBreakMode = compact ? LineBreakMode.TailTruncation : LineBreakMode.WordWrap;
-        if (compact) heading.MaxLines = 2;
+        var heading = MixerStyle.RoleLabel(title, compact ? MixerTextRole.MenuHeading : MixerTextRole.Title);
+        SemanticProperties.SetDescription(heading, title);
         SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level1);
         var body = new VerticalStackLayout { Spacing = compact ? 2 : 6 };
         if (!string.IsNullOrWhiteSpace(message))
-            body.Add(MixerStyle.Label(message, 13, MixerColor.Muted));
+            body.Add(MixerStyle.RoleLabel(message, MixerTextRole.Body, MixerColor.Muted));
         foreach (var choice in choices)
         {
-            var button = MixerStyle.Button(choice.Selected ? "✓  " + choice.Label : choice.Label, icon: choice.Icon);
-            button.HorizontalOptions = LayoutOptions.Fill;
-            button.LineBreakMode = LineBreakMode.WordWrap;
-            button.FontSize = MixerStyle.PhoneFont(13, 12);
-            button.MinimumHeightRequest = MixerStyle.IsPhone ? 40 : 34;
-            button.Padding = new Thickness(7, 3);
-            button.CornerRadius = 5;
-            if (choice.Selected)
-                MixerStyle.UseColor(button, BackgroundColorProperty, MixerColor.Selected);
-            else if (choice.Tint is { } tint && tint.Alpha > 0)
-            {
-                button.RemoveDynamicResource(BackgroundColorProperty);
-                button.BackgroundColor = tint;
-            }
-            MixerStyle.UseReadableButtonText(button);
-            SemanticProperties.SetDescription(button, choice.Selected ? choice.Label + " (выбрано)" : choice.Label);
+            var button = CreateMenuOption(choice);
             button.Clicked += (_, _) => CompleteOverlay(result, choice.Value);
             body.Add(button);
         }
@@ -141,10 +228,11 @@ public sealed partial class PlayerView
         layout.Add(scroll, row: 1);
         // An anchored menu is dismissed by tapping outside or navigating back.
         // Centered fallback menus retain an explicit Back button.
+        Grid? footer = null;
         if (showFooter)
         {
             layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var footer = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
+            footer = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
             var primary = MixerStyle.Button(accept ?? "Назад", primary: true);
             primary.HorizontalOptions = LayoutOptions.Fill;
             primary.Clicked += (_, _) => CompleteOverlay(result, accept);
@@ -160,27 +248,23 @@ public sealed partial class PlayerView
             layout.Add(footer, row: 2);
         }
 
-        var card = new Border
-        {
-            HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center,
-            VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center,
-            Opacity = anchored ? 0 : 1,
-            InputTransparent = anchored
-        };
-        MixerStyle.StyleCard(card, layout);
-        if (compact) card.Padding = new Thickness(7, 6);
-        MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
-        var overlay = new Grid { Padding = anchored ? new Thickness(0) : new Thickness(16) };
+        var card = _actionMenuCard;
+        card.HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
+        card.VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
+        card.Opacity = anchored ? 0 : 1;
+        card.InputTransparent = anchored;
+        card.TranslationX = card.TranslationY = 0;
+        card.Padding = compact ? new Thickness(7, 6) : new Thickness(15, 13);
+        card.Content = layout;
+        var overlay = _actionMenuChrome;
+        overlay.Padding = anchored ? new Thickness(0) : new Thickness(16);
+        _dismissMenuOutside = anchored;
         if (anchored)
         {
-            var backdrop = new BoxView { Color = Colors.Transparent };
-            var tap = new TapGestureRecognizer();
-            tap.Tapped += (_, _) => CompleteOverlay(result, null);
-            backdrop.GestureRecognizers.Add(tap);
-            overlay.Add(backdrop);
+            overlay.RemoveDynamicResource(BackgroundColorProperty);
+            overlay.BackgroundColor = Colors.Transparent;
         }
         else MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
-        overlay.Add(card);
         bool revealed = false;
         double placedWidth = 0, placedHeight = 0;
         void Place()
@@ -205,11 +289,11 @@ public sealed partial class PlayerView
             // Reserve actual header/footer sizes, including wrapped titles
             // and large text, instead of allowing the footer to be clipped.
             double fixedHeight = Math.Max(heading.Height, compact ? 22 : 28) +
-                (showFooter ? Math.Max(44, layout.Children.OfType<Grid>().LastOrDefault()?.Height ?? 0) : 0) +
+                (footer is not null ? Math.Max(44, footer.Height) : 0) +
                 card.Padding.VerticalThickness + layout.RowSpacing * (showFooter ? 2 : 1) + 4;
             double bodyHeight = Math.Max(24, maximumHeight - fixedHeight);
             if (scroll.MaximumHeightRequest != bodyHeight) scroll.MaximumHeightRequest = bodyHeight;
-            if (!anchored || card.Width <= 0 || card.Height <= 0) return;
+            if (!anchored || layout.Width <= 0 || layout.Height <= 0 || card.Width <= 0 || card.Height <= 0) return;
             var point = dropdown ? new Point(dropdownAnchor!.Value.X, dropdownAnchor.Value.Bottom) : anchor!.Value;
             var (x, y) = dropdown
                 ? TrackListLayout.DropdownPosition(dropdownAnchor!.Value.X, dropdownAnchor.Value.Y,
@@ -226,17 +310,9 @@ public sealed partial class PlayerView
             if (_uiFramesSuspended) FinishOverlayReveal();
             else SyncUiFrames();
         }
-        overlay.SizeChanged += (_, _) => Place();
-        card.SizeChanged += (_, _) => Place();
-        _actionOverlayResult = result;
-        _bodyWasEnabled = _body.IsEnabled;
-        _panelWasEnabled = _panelHost.IsEnabled;
-        _bodyWasTransparent = _body.InputTransparent;
-        _panelWasTransparent = _panelHost.InputTransparent;
-        _actionOverlayHost.Content = overlay;
-        _body.InputTransparent = _panelHost.InputTransparent = true;
-        _body.IsEnabled = _panelHost.IsEnabled = false;
-        _actionOverlayHost.IsVisible = true;
+        layout.SizeChanged += (_, _) => Place();
+        _placeActionMenu = Place;
+        PresentActionOverlay(result, overlay);
         Place();
         return result.Task;
     }
@@ -308,15 +384,16 @@ public sealed partial class PlayerView
     private void CompleteOverlay(TaskCompletionSource<string?> result, string? choice)
     {
         if (!ReferenceEquals(_actionOverlayResult, result)) return;
-        CloseTrackDetail();
+        if (!_actionCoversDetail) CloseTrackDetail();
         _actionOverlayResult = null;
+        _actionCoversDetail = false;
+        _placeActionMenu = null;
         FinishOverlayReveal();
         _actionOverlayHost.IsVisible = false;
         _actionOverlayHost.Content = null;
-        _body.InputTransparent = _bodyWasTransparent;
-        _panelHost.InputTransparent = _panelWasTransparent;
-        _body.IsEnabled = _bodyWasEnabled;
-        _panelHost.IsEnabled = _panelWasEnabled;
+        _actionMenuCard.Content = null;
+        _actionInput?.Dispose();
+        _actionInput = null;
         SyncUiFrames();
         result.TrySetResult(choice);
     }

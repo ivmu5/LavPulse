@@ -8,8 +8,8 @@ namespace Laveyana.LavPulse.Controls;
 internal sealed class StorageChartView : VerticalStackLayout
 {
     private readonly GraphicsView _graphic;
-    private readonly Label _name = MixerStyle.Label("", 13, bold: true);
-    private readonly Label _size = MixerStyle.Label("", 18, bold: true);
+    private readonly Label _name = MixerStyle.RoleLabel("", MixerTextRole.Section);
+    private readonly Label _size = MixerStyle.RoleLabel("", MixerTextRole.Title);
     private readonly Label _percent = MixerStyle.Label("", 11, MixerColor.Muted);
     private readonly VerticalStackLayout _center;
     private readonly VerticalStackLayout _children = new() { Spacing = 3 };
@@ -53,7 +53,8 @@ internal sealed class StorageChartView : VerticalStackLayout
 
         Spacing = 6;
         Children.Add(chart);
-        var summary = MixerStyle.Label("Основное кольцо — доли общего объёма. Внешнее кольцо — состав выбранной доли.", 12, MixerColor.Muted);
+        var summary = MixerStyle.RoleLabel("Основное кольцо — доли общего объёма. Внешнее кольцо — состав выбранной доли.",
+            MixerTextRole.Hint);
         Children.Add(summary);
         var clear = MixerStyle.Button("Весь трек");
         clear.Clicked += (_, _) => Select(null);
@@ -157,7 +158,13 @@ internal sealed class StorageChartView : VerticalStackLayout
         _moving = false; _progress = 1; _ring.Progress = 1; _graphic.Invalidate();
     }
 
-    private sealed class RingDrawable : IDrawable
+    internal void ReleaseGraphics()
+    {
+        _graphic.Drawable = null;
+        _ring.Dispose();
+    }
+
+    private sealed class RingDrawable : IDrawable, IDisposable
     {
         private readonly TrackStorageSlice[] _slices;
         private readonly Color[] _colors;
@@ -165,6 +172,7 @@ internal sealed class StorageChartView : VerticalStackLayout
         private TrackStorageSlice? _selected;
         private PathF[] _mainPaths = [];
         private PathF[] _detailPaths = [];
+        private bool _disposed;
         private float _width, _height;
         public TrackStorageArc[] Main { get; }
         public TrackStorageArc[] Details { get; private set; } = [];
@@ -173,9 +181,14 @@ internal sealed class StorageChartView : VerticalStackLayout
         internal RingDrawable(TrackStorageSlice[] slices, Color[] colors, Color border)
         { _slices = slices; _colors = colors; _border = border; Main = TrackStorageChart.Arcs(slices); }
         internal void SetSelected(TrackStorageSlice? slice)
-        { _selected = slice; Details = TrackStorageChart.Arcs(slice?.Children ?? []); _detailPaths = []; }
+        {
+            _selected = slice;
+            Details = TrackStorageChart.Arcs(slice?.Children ?? []);
+            ClearPaths(ref _detailPaths);
+        }
         public void Draw(ICanvas canvas, RectF rect)
         {
+            if (_disposed) return;
             float radius = Math.Min(rect.Width, rect.Height) / 2 - 5;
             if (radius <= 0) return;
             float x = rect.Width / 2, y = rect.Height / 2;
@@ -183,7 +196,10 @@ internal sealed class StorageChartView : VerticalStackLayout
             var g = Geometry;
             if (_width != rect.Width || _height != rect.Height || _mainPaths.Length != Main.Length)
             {
-                _width = rect.Width; _height = rect.Height; _detailPaths = [];
+                _width = rect.Width;
+                _height = rect.Height;
+                ClearPaths(ref _detailPaths);
+                ClearPaths(ref _mainPaths);
                 _mainPaths = Main.Select(arc => MakePath(x, y, g.Inner, g.MainOuter, arc)).ToArray();
             }
             canvas.StrokeSize = 1; canvas.StrokeColor = _border;
@@ -204,27 +220,29 @@ internal sealed class StorageChartView : VerticalStackLayout
             {
                 Color color = MixerTheme.Blend(parent, _colors[(i + 1) % _colors.Length], .30f + .12f * (i % 3));
                 canvas.FillColor = color.WithAlpha((float)Progress);
-                canvas.FillPath(Progress >= 1 ? _detailPaths[i] : MakePath(x, y, g.DetailInner, outer, Details[i]));
+                if (Progress >= 1) canvas.FillPath(_detailPaths[i]);
+                else
+                {
+                    using var path = MakePath(x, y, g.DetailInner, outer, Details[i]);
+                    canvas.FillPath(path);
+                }
             }
         }
 
-        // Screen-space polylines avoid different native arc winding conventions.
-        private static PathF MakePath(float x, float y, float inner, float outer, TrackStorageArc arc)
+        private static PathF MakePath(float x, float y, float inner, float outer, TrackStorageArc arc) =>
+            RingSectorPath.Build(x, y, inner, outer, arc.Start, arc.End, samplesPerTurn: 96, minimum: 2);
+
+        private static void ClearPaths(ref PathF[] paths)
         {
-            int steps = Math.Max(2, (int)Math.Ceiling((arc.End - arc.Start) * 96));
-            var path = new PathF();
-            for (int i = 0; i <= steps; i++)
-            {
-                double a = (arc.Start + (arc.End - arc.Start) * i / steps) * Math.Tau;
-                float px = x + outer * (float)Math.Sin(a), py = y - outer * (float)Math.Cos(a);
-                if (i == 0) path.MoveTo(px, py); else path.LineTo(px, py);
-            }
-            for (int i = steps; i >= 0; i--)
-            {
-                double a = (arc.Start + (arc.End - arc.Start) * i / steps) * Math.Tau;
-                path.LineTo(x + inner * (float)Math.Sin(a), y - inner * (float)Math.Cos(a));
-            }
-            path.Close(); return path;
+            foreach (var path in paths) path.Dispose();
+            paths = [];
+        }
+
+        public void Dispose()
+        {
+            _disposed = true;
+            ClearPaths(ref _mainPaths);
+            ClearPaths(ref _detailPaths);
         }
     }
 }
