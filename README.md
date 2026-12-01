@@ -316,3 +316,7 @@ The offline ranker now supports explicit development/test separation for cumulat
 [Offline beat sequence research](docs/rwc-sequence-stage7.md) trains and compares compact observation models and variable-tempo decoders on retained features.
 
 [Adaptive rhythm selection and continuity](docs/rhythm-adaptive-stage7.md) documents the offline selector and its external evaluation.
+
+### Import metadata
+
+During import, LavPulse recognizes `Artist - Title` (including spaced en/em dashes). Missing tags are filled automatically; differences in populated tags are reviewed once per import, with independent artist and title choices and batch defaults. Choices are saved locally by audio identity, without rewriting the original audio, invalidating analysis, or changing the file name. Cancelling the review leaves conflicting tracks' tags unchanged.

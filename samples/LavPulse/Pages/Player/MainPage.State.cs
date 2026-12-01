@@ -21,7 +21,7 @@ public sealed partial class MainPage
         var track = _library.GetPrepared(file);
         var tags = _library.GetMetadata(file);
         return new(track?.Title ?? tags?.Title ?? Path.GetFileNameWithoutExtension(file.Name),
-            track?.Artist ?? tags?.Artist, tags?.Artwork ?? default, _library.IsPreparing(file))
+            track is not null ? track.Artist : tags?.Artist, tags?.Artwork ?? default, _library.IsPreparing(file))
         {
             IsLoaded = track is not null,
             PlaybackState = QueueRowPlaybackState(file,track)

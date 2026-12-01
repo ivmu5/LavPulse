@@ -22,6 +22,14 @@ public sealed partial class TrackLibraryPanel : ContentView
         RefreshTrackStorageSize(path);
     }
 #endif
+    public void RefreshImportedMetadata(IEnumerable<string> paths)
+    {
+        if (_closed || !_local) return;
+        var changed = new HashSet<string>(paths, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        _metadataCache.Invalidate(changed);
+        foreach (var row in _rows)
+            if (row.File?.LocalPath is { } path && changed.Contains(path)) row.RefreshMetadata();
+    }
     private readonly HashSet<TreeRow> _checkedRows = [];
     private readonly ListEditToolbar _editToolbar;
     public Func<IReadOnlyList<TrackLibrarySelection>, ListEditAction, Task>? SelectionActionRequested { get; set; }

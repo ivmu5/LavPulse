@@ -68,6 +68,7 @@ internal static partial class Program
             CheckRenderMetrics();
             CheckRenderTimeline();
             CheckSystemAudioFileNames();
+            await CheckImportMetadataAsync(directory);
             CheckQueuePreservesOrderOnDirectSelection();
             CheckQueueChangesDuringPreparation();
             CheckQueueClear();

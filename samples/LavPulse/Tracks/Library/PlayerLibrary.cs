@@ -258,12 +258,13 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         }
 
         using var gate = await _trackGates.AcquireAsync(file, token).ConfigureAwait(false);
+        await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false);
         var analysis = await store.ReadAnalysisAsync(file, token).ConfigureAwait(false);
         if (analysis is not null && store.FindPcm(analysis) is { } pcm)
         {
             tags ??= await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
             var cached = new CachedTrack(file.Name, pcm, analysis.Waveform, tags, analysis.AudioInfo);
-            _decodedFiles[cached] = file;
+            PublishDecodedMetadata(cached, file);
             store.ClaimRestoredPcm(file);
             return cached;
         }
@@ -285,7 +286,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 track.Delete();
                 throw;
             }
-            _decodedFiles[track] = file;
+            PublishDecodedMetadata(track, file);
             store.ClaimRestoredPcm(file);
             return track;
         }

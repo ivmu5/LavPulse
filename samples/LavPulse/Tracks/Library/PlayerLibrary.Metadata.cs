@@ -71,7 +71,7 @@ internal sealed partial class PlayerLibrary
         {
             if (!_queueMetadata.TryGetValue(file, out var task) || !task.IsCompletedSuccessfully) return null;
             _thumbnailAccess[file] = ++_access;
-            return task.Result;
+            return store.ApplyDisplayMetadata(file, task.Result);
         }
     }
 
@@ -81,7 +81,7 @@ internal sealed partial class PlayerLibrary
     private async Task<TrackMetadata> ReadLibraryThumbnailAsync(TrackFile file, CancellationToken token)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
-        return await CreateThumbnailAsync(await ReadTagsAsync(file, linked.Token).ConfigureAwait(false), linked.Token).ConfigureAwait(false);
+        return store.ApplyDisplayMetadata(file, await CreateThumbnailAsync(await ReadTagsAsync(file, linked.Token).ConfigureAwait(false), linked.Token).ConfigureAwait(false));
     }
 
     private Task<TrackMetadata> ReadTagsAsync(TrackFile file) => ReadTagsAsync(file, lifetime);
@@ -91,11 +91,48 @@ internal sealed partial class PlayerLibrary
         await _metadataSlots.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            return await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
+            var tags = await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
+            await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false);
+            return store.ApplyDisplayMetadata(file, tags);
         }
         finally
         {
             _metadataSlots.Release();
+        }
+    }
+
+    internal async Task<TrackImportMetadataProposal?> InspectImportMetadataAsync(TrackFile file, CancellationToken token)
+    {
+        if (await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false) is not null) return null;
+        await _metadataSlots.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var raw = await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
+            return TrackImportMetadata.Analyze(file.Name, raw);
+        }
+        finally { _metadataSlots.Release(); }
+    }
+
+    internal async Task SetImportedMetadataAsync(TrackFile file, TrackDisplayMetadata value, CancellationToken token)
+    {
+        await store.SaveDisplayMetadataAsync(file, value, token).ConfigureAwait(false);
+        lock (_cacheGate)
+        {
+            bool Same(TrackFile other) => string.Equals(other.LocalPath, file.LocalPath,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+            foreach (var key in _metadata.Keys.Where(Same).ToArray()) _metadata.Remove(key);
+            foreach (var key in _queueMetadata.Keys.Where(Same).ToArray()) _queueMetadata.Remove(key);
+            foreach (var entry in _decodedFiles)
+                if (Same(entry.Value)) entry.Key.SetDisplayMetadata(value);
+        }
+    }
+
+    private void PublishDecodedMetadata(CachedTrack track, TrackFile file)
+    {
+        lock (_cacheGate)
+        {
+            if (store.GetDisplayMetadata(file) is { } value) track.SetDisplayMetadata(value);
+            _decodedFiles[track] = file;
         }
     }
 }

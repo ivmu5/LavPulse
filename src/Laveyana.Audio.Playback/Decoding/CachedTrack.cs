@@ -9,16 +9,17 @@ public sealed class CachedTrack
         Name = name;
         Path = path;
         Waveform = waveform;
-        Title = tags?.Title ?? System.IO.Path.GetFileNameWithoutExtension(name);
-        Artist = tags?.Artist;
+        _display = new(tags?.Title ?? System.IO.Path.GetFileNameWithoutExtension(name), tags?.Artist);
         Album = tags?.Album;
         Artwork = tags?.Artwork ?? ReadOnlyMemory<byte>.Empty;
         AudioInfo = audioInfo;
     }
 
     public string Name { get; }
-    public string Title { get; }
-    public string? Artist { get; }
+    private TrackDisplayMetadata _display;
+    public string Title => Volatile.Read(ref _display).Title;
+    public string? Artist => Volatile.Read(ref _display).Artist;
+    internal void SetDisplayMetadata(TrackDisplayMetadata value) => Volatile.Write(ref _display, value);
     public string? Album { get; }
     public ReadOnlyMemory<byte> Artwork { get; }
     public TrackAudioInfo? AudioInfo { get; }
