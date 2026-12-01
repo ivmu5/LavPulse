@@ -31,9 +31,18 @@ internal static class TrackReportArchive
                 text.AppendLine(RenderMark(note));
             text.AppendLine();
             text.AppendLine(RenderBeatTaps(item.BeatTaps ?? []));
+            text.AppendLine(RenderFeedback(item.Feedback ?? []));
             text.AppendLine();
             text.AppendLine(item.Analysis);
         }
+        return text.ToString();
+    }
+
+    internal static string RenderFeedback(IReadOnlyList<TrackAnalysisFeedback> feedback)
+    {
+        var text = new StringBuilder("ANALYSIS FEEDBACK (subjective, not ground truth)\n");
+        foreach (var item in feedback)
+            text.AppendLine($"{Time(item.Frame)} | {(item.Positive ? "positive" : "negative")} | {item.Reason}/{item.Detail ?? "general"} | adaptive={item.AdaptiveGrid} | {item.CreatedUtc:O} | snapshot={item.SnapshotId}");
         return text.ToString();
     }
 
@@ -129,6 +138,8 @@ internal static class TrackReportArchive
                             : string.Join(Environment.NewLine, report.Marks.Select(RenderMark)), token);
                     await WriteText(zip, baseName + "manual-beat-taps.txt",
                         RenderBeatTaps(report.BeatTaps ?? []), token);
+                    if (report.Feedback is { Length: > 0 } feedback)
+                        await WriteText(zip, baseName + "analysis-feedback.txt", RenderFeedback(feedback), token);
                     // Preserve exact original annotations including older reports
                     // whose diagnostic snapshot fields are unavailable.
                     await using (var output = zip.CreateEntry(baseName + "annotations.json", CompressionLevel.Fastest).Open())
