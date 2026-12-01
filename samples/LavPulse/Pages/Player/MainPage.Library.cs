@@ -32,7 +32,9 @@ public sealed partial class MainPage
 
     private void OnTrackStorageChanged(string path) => Dispatcher.Dispatch(() =>
     {
-        if (!_closed && _view.Panel is TrackLibraryPanel library) library.RefreshTrackStorageSize(path);
+        if (_closed) return;
+        if (_view.Panel is TrackLibraryPanel library) library.RefreshTrackStorageSize(path);
+        _view.RefreshTrackCardStorage();
     });
 
     private async Task<TrackFolderSource> OpenSavedLibraryAsync()

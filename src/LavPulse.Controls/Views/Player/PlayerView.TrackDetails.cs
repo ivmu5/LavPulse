@@ -10,6 +10,10 @@ public sealed partial class PlayerView
     public Func<TrackFile, CancellationToken, Task<TrackEditorDetails>>? TrackDetailsRequested { get; set; }
     public Func<ArtistCreditDraft, Task>? ArtistRequested { get; set; }
     public bool HasTrackEditor => _actionOverlayResult is not null;
+    public void ConfigureTrackCardDetails(Func<CachedTrack, ArtistCreditDraft[]?> credits,
+        Func<CachedTrack, Task<(long? Audio, long? Data)>> storage, Func<CachedTrack, Task> info, Func<CachedTrack, Task> menu) =>
+        _queue.ConfigureTrackCardDetails(credits, storage, info, menu);
+    public void RefreshTrackCardStorage() => _queue.RefreshTrackCardStorage();
 
     internal static PlayerView? FindPlayerFor(View view)
     {

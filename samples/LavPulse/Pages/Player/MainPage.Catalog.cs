@@ -5,6 +5,70 @@ namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
+    private async Task<TrackEditorDetails> ReadTrackDetailsAsync(TrackFile file, CancellationToken token)
+    {
+        var report = await Task.Run(() => _trackStore.ReadStorageReportAsync(file, token), token);
+        long shared = 0;
+        try { shared = new FileInfo(Path.Combine(FileSystem.AppDataDirectory, "track-reports-v1.json")).Length; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        ReadOnlyMemory<byte> artwork = default;
+        try { artwork = (await _library.ReadMetadataAsync(file).WaitAsync(token)).Artwork; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { System.Diagnostics.Debug.WriteLine(ex); }
+        return new(artwork, report with { SharedReportsBytes = shared }, report.LastAnalysis);
+    }
+
+    private Task OpenArtistAsync(ArtistCreditDraft credit) => RunListActionAsync(async () =>
+    {
+        if (_closed) return;
+        var token = _lifetime.Token;
+        var profile = await Task.Run(() => _trackStore.ReadArtistProfileAsync(credit, token), token);
+        if (_closed) return;
+        // An import/editor may own the import gate. Its nested profile is read-only.
+        bool readOnly = _view.HasTrackEditor;
+        await _view.ShowArtistProfileAsync(profile, readOnly ? null : EditCatalogTrackAsync,
+            readOnly ? null : AddCatalogTrackAsync, readOnly ? null : PlayCatalogTrackAsync, token);
+    });
+
+    private async Task ShowTrackArtistsAsync(TrackFile file)
+    {
+        await _trackStore.ReadCatalogAsync(_lifetime.Token);
+        var credits = _trackStore.GetCatalogCredits(file) ??
+            TrackCatalogText.SplitCredits((await _library.ReadMetadataAsync(file)).Artist);
+        if (credits.Length == 0) { await _view.NotifyActionAsync("Исполнители", "Исполнитель не указан."); return; }
+        if (credits.Length == 1) { await OpenArtistAsync(credits[0]); return; }
+        var options = credits.Select((credit, i) => new ActionMenuOption(i.ToString(), credit.Name)).ToArray();
+        var chosen = await _view.ChooseActionAsync("Исполнители", options);
+        if (int.TryParse(chosen, out int index) && index >= 0 && index < credits.Length)
+            await OpenArtistAsync(credits[index]);
+    }
+
+    private async Task ShowTrackInfoAsync(TrackFile file)
+    {
+        var report = await ReadTrackDetailsAsync(file, _lifetime.Token);
+        if (!_closed) await _view.ShowStorageReportAsync(report.Storage, _lifetime.Token);
+    }
+
+    private ArtistCreditDraft[]? CurrentArtistCredits(CachedTrack track) =>
+        _library.Find(track) is { } file ? _trackStore.GetCatalogCredits(file) : null;
+
+    private async Task<(long? Audio, long? Data)> CurrentStorageSummaryAsync(CachedTrack track)
+    {
+        if (_library.Find(track) is not { } file) return (null, null);
+        long? total = await _trackStore.ReadTrackStorageSizeAsync(file, _lifetime.Token);
+        long? audio = await Task.Run<long?>(() =>
+        {
+            try { return file.LocalPath is { } path ? new FileInfo(path).Length : file.SizeBytes; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        }, _lifetime.Token);
+        return (audio, audio.HasValue && total.HasValue ? Math.Max(0, total.Value - audio.Value) : null);
+    }
+
+    private Task CurrentTrackInfoAsync(CachedTrack track) => _library.Find(track) is { } file
+        ? RunListActionAsync(() => ShowTrackInfoAsync(file)) : Task.CompletedTask;
+
+    private Task CurrentTrackMenuAsync(CachedTrack track) => _library.Find(track) is { } file
+        ? ShowQueueActionsAsync([QueueFile(file) ?? file], null) : Task.CompletedTask;
+
     private async Task<CatalogTreeNode[]> OpenCompositionTreeAsync(CancellationToken token)
     {
         await (_restoreQueue ??= RestoreLocalQueueAsync());

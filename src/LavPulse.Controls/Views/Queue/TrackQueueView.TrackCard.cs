@@ -16,6 +16,15 @@ internal sealed partial class TrackQueueView
         private readonly Grid _coverRow;
         private readonly VerticalStackLayout _details;
         private CachedTrack? _displayed;
+        private readonly Label _storage = MixerStyle.Label("", 10, MixerColor.Accent);
+        private CachedTrack? _linkedTrack;
+        private string? _linkedArtist;
+        private ArtistCreditDraft[]? _linkedCredits;
+        private int _storageGeneration;
+        internal Func<CachedTrack, ArtistCreditDraft[]?>? ReadCredits { get; set; }
+        internal Func<CachedTrack, Task<(long? Audio, long? Data)>>? ReadStorage { get; set; }
+        internal Func<CachedTrack, Task>? OpenInfo { get; set; }
+        internal Func<CachedTrack, Task>? OpenMenu { get; set; }
         private bool _compact;
         private PlayerColors _palette = MixerTheme.Default.Artwork;
 
@@ -64,6 +73,18 @@ internal sealed partial class TrackQueueView
             };
             Children.Add(_coverRow);
             Children.Add(_details);
+            _storage.IsVisible = false;
+            _storage.LineBreakMode = LineBreakMode.WordWrap;
+            _details.Children.Add(_storage);
+            var info = new TapGestureRecognizer();
+            info.Tapped += async (_, _) => { if (_displayed is { } track && OpenInfo is { } open) await open(track); };
+            _storage.GestureRecognizers.Add(info);
+            if (_audioInfo is not null) _audioInfo.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => { if (_displayed is { } track && OpenInfo is { } open) await open(track); }) });
+            var menu = MixerStyle.Button("⋯"); menu.WidthRequest = 34; menu.HorizontalOptions = LayoutOptions.End;
+            menu.Clicked += async (_, _) => { if (_displayed is { } track && OpenMenu is { } open) await open(track); };
+            var titleRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 3 };
+            _details.Children.Remove(_title); titleRow.Add(_title); titleRow.Add(menu, 1); _details.Children.Insert(0, titleRow);
+            TokenContextGesture.Attach(_cover, async () => { if (_displayed is { } track && OpenMenu is { } open) await open(track); });
         }
 
         public void ApplyPalette(PlayerColors colors)
@@ -82,6 +103,7 @@ internal sealed partial class TrackQueueView
             if (!ReferenceEquals(_displayed, track))
             {
                 _displayed = track;
+                _ = RefreshStorageAsync();
                 UpdateCoverBackground();
                 _art.Source = TrackCover.FromArtwork(track?.Artwork ?? default);
                 if (_audioInfo is { } details)
@@ -99,8 +121,31 @@ internal sealed partial class TrackQueueView
         public void RefreshMetadata()
         {
             _title.Text = _displayed?.Title ?? "Трек не выбран";
-            _artist.Text = _displayed is null ? "" : _displayed.Artist ?? "Неизвестный исполнитель";
             _artist.IsVisible = _displayed is not null;
+            var credits = _displayed is { } track ? ReadCredits?.Invoke(track) : null;
+            if (ReferenceEquals(_linkedTrack, _displayed) && _linkedArtist == _displayed?.Artist &&
+                ReferenceEquals(_linkedCredits, credits)) return;
+            _linkedTrack = _displayed; _linkedArtist = _displayed?.Artist; _linkedCredits = credits;
+            if (_displayed is null) { _artist.FormattedText = null; _artist.Text = ""; return; }
+            var player = PlayerView.FindPlayerFor(this);
+            ArtistCreditLinks.Set(_artist, credits ?? TrackCatalogText.SplitCredits(_displayed.Artist),
+                player?.Theme[MixerColor.Accent] ?? MixerTheme.Default[MixerColor.Accent], player?.ArtistRequested);
+        }
+
+        internal async Task RefreshStorageAsync()
+        {
+            int generation = ++_storageGeneration;
+            var track = _displayed;
+            if (track is null || ReadStorage is not { } read) { _storage.IsVisible = false; return; }
+            try
+            {
+                var size = await read(track);
+                if (generation != _storageGeneration || !ReferenceEquals(track, _displayed)) return;
+                _storage.Text = $"Аудио: {PlayerView.Bytes(size.Audio)} · Данные: {PlayerView.Bytes(size.Data)}";
+                _storage.IsVisible = true;
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
         /// <summary>Formats the source properties as four compact lines next to the cover.</summary>
