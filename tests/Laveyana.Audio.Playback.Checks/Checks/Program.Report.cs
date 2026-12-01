@@ -9,6 +9,41 @@ internal static partial class Program
     private static void CheckAnalysisFeedbackWheel()
     {
         int count = AnalysisFeedbackReasons.All.Count;
+        var full = AnalysisFeedbackWheel.Fit(600, 400, 200, 200);
+        Require(full.X == 200 && full.Y == 200 && full.Span == 1 && full.Radius == 117,
+            "Compact wheel lost its trigger center or preferred radius.");
+        var reduced = AnalysisFeedbackWheel.Fit(600, 400, 102, 200);
+        Require(reduced.X == 102 && reduced.Span == 1 && reduced.Radius < full.Radius,
+            "Wheel did not shrink before falling back to an inward fan.");
+        var edge = AnalysisFeedbackWheel.Fit(600, 400, 24, 200);
+        Require(edge.X == 24 && edge.Y == 200 && edge.Span > 0 && edge.Span < 1,
+            "Edge layout shifted the button center or failed to choose an inward fan.");
+        foreach (var layout in new[] { full, reduced, edge, AnalysisFeedbackWheel.Fit(320, 240, 24, 24) })
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var main = AnalysisFeedbackWheel.Main(layout, i, count, 0);
+                var expanded = AnalysisFeedbackWheel.Main(layout, i, count, 1);
+                double turn = (main.Start + main.End) / 2 * Math.Tau;
+                double r = (main.Inner + main.Outer) / 2;
+                Require(main.Contains(main.X + Math.Sin(turn) * r, main.Y - Math.Cos(turn) * r) &&
+                    !main.Contains(layout.X, layout.Y) && expanded.Outer > main.Outer,
+                    "Main sector does not match the visible ring, transparent center, or hover expansion.");
+                double gap = layout.Start + i * layout.Span / count;
+                Require(!main.Contains(main.X + Math.Sin(gap * Math.Tau) * r, main.Y - Math.Cos(gap * Math.Tau) * r),
+                    "A visible angular gap accepted a selection.");
+                int details = AnalysisFeedbackReasons.All[i].Negative.Length + 1;
+                for (int j = 0; j < details; j++)
+                {
+                    var child = AnalysisFeedbackWheel.Child(layout, i, count, j, details, 1);
+                    double a = (child.Start + child.End) / 2 * Math.Tau;
+                    double radius = (child.Inner + child.Outer) / 2;
+                    Require(child.Inner > expanded.Outer &&
+                        child.Contains(child.X + Math.Sin(a) * radius, child.Y - Math.Cos(a) * radius),
+                        "Expanded child geometry overlaps its parent or cannot be selected.");
+                }
+            }
+        }
         Require(AnalysisFeedbackWheel.Hit(0, count) == 0 &&
             AnalysisFeedbackWheel.Hit(1, count) == 0 &&
             AnalysisFeedbackWheel.Hit(-.001, count) == count - 1 &&

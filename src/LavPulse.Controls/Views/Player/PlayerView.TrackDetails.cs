@@ -29,7 +29,7 @@ public sealed partial class PlayerView
     internal void DismissTrackDetail() => CloseTrackDetail();
     internal void DismissFeedbackMenu() => RequestCloseTrackDetail();
     internal Task ShowFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu, string heading) =>
-        ShowTrackDetailAsync(menu, heading, CancellationToken.None, 440, 440, GetDropdownAnchor(trigger), preferAbove: true);
+        ShowTrackDetailAsync(menu, heading, CancellationToken.None, feedbackTrigger: trigger);
 
     internal void UpdateHeldFeedback(View trigger, AnalysisFeedbackMenu menu, PointF local, bool commit)
     {
@@ -48,7 +48,7 @@ public sealed partial class PlayerView
         double y = source.Y + local.Y * source.Height / trigger.Height;
         var point = new Point((x - destination.X) * menu.Surface.Width / destination.Width,
             (y - destination.Y) * menu.Surface.Height / destination.Height);
-        if (commit) menu.Activate(point); else menu.Hover(point);
+        if (commit) menu.Activate(point, held: true); else menu.Hover(point);
     }
 
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
@@ -71,7 +71,7 @@ public sealed partial class PlayerView
     // An independent overlay preserves the editor's draft and native text controls.
     // Back closes the detail first; never wait on the editor's own completion.
     internal async Task ShowTrackDetailAsync(View content, string heading, CancellationToken token,
-        double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false)
+        double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false, View? feedbackTrigger = null)
     {
         if (_closeTrackDetail is not null || token.IsCancellationRequested) return;
         bool radial = content is AnalysisFeedbackMenu;
@@ -87,6 +87,7 @@ public sealed partial class PlayerView
         {
             // No rectangular panel or title bar: only the wheel itself is visible.
             card.Padding = 0; card.StrokeThickness = 0; card.BackgroundColor = Colors.Transparent;
+            card.HorizontalOptions = card.VerticalOptions = LayoutOptions.Fill;
             card.Content = content;
         }
         else
@@ -94,7 +95,7 @@ public sealed partial class PlayerView
             MixerStyle.StyleCard(card, layout);
             MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
         }
-        var overlay = new Grid { Padding = 10 };
+        var overlay = new Grid { Padding = radial ? new Thickness(0) : new Thickness(10) };
         if (radial)
         {
             var outside = new BoxView { Color = Colors.Transparent };
@@ -108,34 +109,40 @@ public sealed partial class PlayerView
         bool positioned = false;
         overlay.SizeChanged += (_, _) =>
         {
-            double availableWidth = Math.Max(1, overlay.Width - 20), availableHeight = Math.Max(1, overlay.Height - 20);
-            double anchoredHeight = radial && anchor is { } triggerBounds
-                ? Math.Min(Math.Min(width, availableWidth), triggerBounds.Top - 18)
-                : Math.Min(340, availableHeight);
-            bool above = preferAbove && anchor is { } target && availableWidth >= 340 && anchoredHeight >= 300 &&
-                target.Top >= anchoredHeight + 18;
-            if (radial)
+            bool above = false;
+            if (content is AnalysisFeedbackMenu wheel)
             {
-                double side = above ? anchoredHeight : Math.Min(width, Math.Min(availableWidth, availableHeight));
-                card.WidthRequest = card.HeightRequest = side;
+                card.HorizontalOptions = LayoutOptions.Fill;
+                card.VerticalOptions = LayoutOptions.Fill;
+                card.WidthRequest = card.HeightRequest = -1;
+                card.TranslationX = card.TranslationY = 0;
+                var bounds = feedbackTrigger is null ? null : GetDropdownAnchor(feedbackTrigger);
+                // The detail host spans PlayerView, with no padding in radial mode.
+                wheel.SetAnchor(bounds is { } triggerBounds
+                    ? new Point(triggerBounds.X + triggerBounds.Width / 2, triggerBounds.Y + triggerBounds.Height / 2)
+                    : null);
             }
             else
             {
+                double availableWidth = Math.Max(1, overlay.Width - 20), availableHeight = Math.Max(1, overlay.Height - 20);
+                double anchoredHeight = Math.Min(340, availableHeight);
+                above = preferAbove && anchor is { } target && availableWidth >= 340 && anchoredHeight >= 300 &&
+                    target.Top >= anchoredHeight + 18;
                 card.WidthRequest = Math.Min(width, availableWidth);
                 card.HeightRequest = above ? anchoredHeight : Math.Min(height, availableHeight);
+                bool anchored = anchor.HasValue && (!preferAbove || above);
+                card.HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
+                card.VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
+                if (anchored && anchor is { } point)
+                {
+                    double x = Math.Clamp(point.X + (preferAbove ? point.Width / 2 - card.WidthRequest / 2 : 0) - 10,
+                        0, Math.Max(0, availableWidth - card.WidthRequest));
+                    double y = Math.Clamp((above ? point.Top - card.HeightRequest - 8 : point.Bottom) - 10,
+                        0, Math.Max(0, availableHeight - card.HeightRequest));
+                    card.TranslationX = x; card.TranslationY = y;
+                }
+                else card.TranslationX = card.TranslationY = 0;
             }
-            bool anchored = anchor.HasValue && (!preferAbove || above);
-            card.HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
-            card.VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
-            if (anchored && anchor is { } point)
-            {
-                double x = Math.Clamp(point.X + (preferAbove ? point.Width / 2 - card.WidthRequest / 2 : 0) - 10,
-                    0, Math.Max(0, availableWidth - card.WidthRequest));
-                double y = Math.Clamp((above ? point.Top - card.HeightRequest - 8 : point.Bottom) - 10,
-                    0, Math.Max(0, availableHeight - card.HeightRequest));
-                card.TranslationX = x; card.TranslationY = y;
-            }
-            else card.TranslationX = card.TranslationY = 0;
             if (!positioned)
             {
                 positioned = true;
