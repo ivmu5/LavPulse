@@ -28,7 +28,7 @@ public sealed partial class DeckView
                 ? "Хороший анализ. Удерживайте и перемещайте указатель для выбора причины."
                 : "Ошибка анализа. Удерживайте и перемещайте указатель для выбора причины.");
             int press = 0;
-            bool tracking = false, held = false;
+            bool tracking = false, held = false, movedAway = false;
             PointF origin = default;
             AnalysisFeedbackMenu? gestureMenu = null;
             (CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At)? captured = null;
@@ -36,7 +36,7 @@ public sealed partial class DeckView
             TimelineInput.Attach(input, point =>
             {
                 if (_feedbackOpen || Capture() is not { } value) return false;
-                origin = point; captured = value; tracking = true; held = false; gestureMenu = null;
+                origin = point; captured = value; tracking = true; held = false; movedAway = false; gestureMenu = null;
                 int generation = ++press;
                 Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(500), () =>
                 {
@@ -56,7 +56,10 @@ public sealed partial class DeckView
                 if (held && gestureMenu is { } menu)
                     PlayerView.FindPlayerFor(input)?.UpdateHeldFeedback(input, menu, point, commit: false);
                 else if (Math.Abs(point.X - origin.X) > 12 || Math.Abs(point.Y - origin.Y) > 12)
+                {
+                    movedAway = true;
                     ++press; // Moving away before the threshold cancels a quick rating.
+                }
             }, point =>
             {
                 if (!tracking) return;
@@ -66,7 +69,7 @@ public sealed partial class DeckView
                     if (gestureMenu is { } menu)
                         PlayerView.FindPlayerFor(input)?.UpdateHeldFeedback(input, menu, point, commit: true);
                 }
-                else if (captured is { } item && ReferenceEquals(item.Track, _track) &&
+                else if (!movedAway && captured is { } item && ReferenceEquals(item.Track, _track) &&
                     Math.Abs(point.X - origin.X) <= 12 && Math.Abs(point.Y - origin.Y) <= 12 &&
                     point.X >= 0 && point.Y >= 0 && point.X <= input.Width && point.Y <= input.Height)
                     Publish(item, positive, "overall", null);

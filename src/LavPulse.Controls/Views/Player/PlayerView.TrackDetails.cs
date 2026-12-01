@@ -33,7 +33,7 @@ public sealed partial class PlayerView
 
     internal void UpdateHeldFeedback(View trigger, AnalysisFeedbackMenu menu, PointF local, bool commit)
     {
-        if (!ReferenceEquals(_feedbackMenu, menu)) return;
+        if (!ReferenceEquals(_feedbackMenu, menu) || _detailMotion?.IsClosing == true) return;
         // The native capture belongs to the original button. Convert its local
         // position into the wheel surface's coordinates, even outside the button.
         if (GetDropdownAnchor(trigger) is not { } source ||
@@ -81,13 +81,12 @@ public sealed partial class PlayerView
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
         header.Add(MixerStyle.Label(heading, 18, bold: true)); header.Add(close, 1);
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
-        layout.Add(header); layout.Add(content, row: 1);
+        if (!radial) { layout.Add(header); layout.Add(content, row: 1); }
         var card = new Border { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
         if (radial)
         {
             // No rectangular panel or title bar: only the wheel itself is visible.
             card.Padding = 0; card.StrokeThickness = 0; card.BackgroundColor = Colors.Transparent;
-            layout.Children.Remove(content);
             card.Content = content;
         }
         else
@@ -170,6 +169,7 @@ public sealed partial class PlayerView
         {
             if (_detailMotion?.IsClosing == true) return;
             if (_uiFramesSuspended || !positioned) { Finish(); return; }
+            if (radial && _feedbackMenu is { } wheel) wheel.StopInput();
             card.InputTransparent = true;
             _detailMotion = new DetailMotion(card, card.AnchorY == 1, Finish, scale: !radial);
             SyncUiFrames();

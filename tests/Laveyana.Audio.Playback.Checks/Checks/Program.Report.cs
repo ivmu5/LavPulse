@@ -5,6 +5,40 @@ using System.Text.Json;
 
 internal static partial class Program
 {
+    private static void CheckAnalysisFeedbackWheel()
+    {
+        int count = AnalysisFeedbackReasons.All.Count;
+        Require(AnalysisFeedbackWheel.Hit(0, count) == 0 &&
+            AnalysisFeedbackWheel.Hit(1, count) == 0 &&
+            AnalysisFeedbackWheel.Hit(-.001, count) == count - 1 &&
+            AnalysisFeedbackWheel.Hit(double.NaN, count) == -1 &&
+            AnalysisFeedbackWheel.Hit(0, 0) == -1, "Feedback wheel wraparound is inconsistent.");
+        for (int i = 0; i < count; i++)
+        {
+            double mid = (i + .5) / count;
+            Require(AnalysisFeedbackWheel.Hit(mid, count) == i, "Reason sectors are not equal.");
+            var reason = AnalysisFeedbackReasons.All[i];
+            foreach (bool positive in new[] { true, false })
+            {
+                var details = (positive ? reason.Positive : reason.Negative).Cast<string?>().Prepend(null).ToArray();
+                var fan = AnalysisFeedbackWheel.DetailFan(i, count, details.Length);
+                Require(Math.Abs(fan.Start + fan.Span / 2 - mid) < 1e-10,
+                    "Subreason fan is not centered on the selected category.");
+                for (int j = 0; j < details.Length; j++)
+                {
+                    double turn = fan.Start + fan.Span * (j + .5) / details.Length;
+                    Require(AnalysisFeedbackWheel.Hit(turn, details.Length, fan.Start, fan.Span) == j &&
+                        AnalysisFeedbackWheel.Hit(turn + 1, details.Length, fan.Start, fan.Span) == j &&
+                        AnalysisFeedbackReasons.IsValid(positive, reason.Id, details[j]),
+                        "A visible subreason does not resolve to the original diagnostic taxonomy.");
+                }
+                if (fan.Span < 1)
+                    Require(AnalysisFeedbackWheel.Hit(fan.Start + fan.Span + (1 - fan.Span) / 2,
+                        details.Length, fan.Start, fan.Span) == -1, "Empty outer ring committed feedback.");
+            }
+        }
+    }
+
     private static async Task CheckTrackReportBundleAsync(string directory)
     {
         string root = Path.Combine(directory, "report-check");

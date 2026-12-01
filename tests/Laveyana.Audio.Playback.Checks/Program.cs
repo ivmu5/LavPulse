@@ -91,6 +91,7 @@ internal static partial class Program
             CheckRhythmSequenceGrid();
             await TrackPreparationChecks.RunAsync(directory);
             await LocalTrackStoreChecks.RunAsync(directory);
+            CheckAnalysisFeedbackWheel();
             await CheckTrackReportBundleAsync(directory);
             CheckAdaptiveGrid();
             CheckSpectrumCaptureToggle();

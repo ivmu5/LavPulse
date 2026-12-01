@@ -79,6 +79,8 @@ internal sealed class AnalysisFeedbackMenu : Grid
         else Cancel();
     }
 
+    internal void StopInput() => _completed = true;
+
     internal void Cancel()
     {
         if (_completed) return;
@@ -133,6 +135,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
         private readonly Color _text = theme[MixerColor.Text];
         private readonly Color _border = theme[MixerColor.Border];
         private readonly Color _accent = theme[MixerColor.Accent];
+        private readonly Dictionary<(string Label, float FontSize), (string[] Glyphs, float[] Widths, float Total)> _measurements = new();
         internal int Selected = -1;
         internal int Highlight = -1;
         internal string[] Labels = [];
@@ -213,13 +216,24 @@ internal sealed class AnalysisFeedbackMenu : Grid
             if (radius <= 0 || opacity <= 0) return;
             canvas.Font = GraphicsFont.Default;
             float available = (float)(Math.Tau * radius * span * .88);
-            var widths = new float[label.Length];
-            float total = 0;
-            for (int i = 0; i < label.Length; i++)
+            var key = (label, fontSize);
+            if (!_measurements.TryGetValue(key, out var measure))
             {
-                widths[i] = Math.Max(fontSize * .20f, canvas.GetStringSize(label[i].ToString(), GraphicsFont.Default, fontSize).Width);
-                total += widths[i];
+                if (_measurements.Count >= 128) _measurements.Clear();
+                var glyphs = new string[label.Length];
+                var advances = new float[label.Length];
+                float sum = 0;
+                for (int i = 0; i < label.Length; i++)
+                {
+                    glyphs[i] = label[i].ToString();
+                    advances[i] = Math.Max(fontSize * .20f, canvas.GetStringSize(glyphs[i], GraphicsFont.Default, fontSize).Width);
+                    sum += advances[i];
+                }
+                measure = (glyphs, advances, sum);
+                _measurements[key] = measure;
             }
+            var widths = measure.Widths;
+            float total = measure.Total;
             if (total <= 0) return;
             float scale = Math.Min(1, available / total);
             fontSize *= scale; total *= scale;
@@ -238,7 +252,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
                 canvas.SaveState();
                 canvas.Translate(px, py);
                 canvas.Rotate((float)(a * 180 / Math.PI + (direction < 0 ? 180 : 0)));
-                canvas.DrawString(label[i].ToString(), -width, -fontSize, width * 2, fontSize * 2,
+                canvas.DrawString(measure.Glyphs[i], -width, -fontSize, width * 2, fontSize * 2,
                     HorizontalAlignment.Center, VerticalAlignment.Center);
                 canvas.RestoreState();
             }
