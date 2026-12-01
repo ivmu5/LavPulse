@@ -37,15 +37,21 @@ internal sealed class CatalogBrowserView : Grid
         _mode.SelectedIndexChanged += (_, _) => Publish();
     }
 
+    private int _reloadGeneration;
+
     public async Task ReloadAsync()
     {
-        _roots = await _load(_token);
+        int generation = ++_reloadGeneration;
+        var roots = await _load(_token);
         _token.ThrowIfCancellationRequested();
+        if (generation != _reloadGeneration) return;
+        _roots = roots;
         Publish();
     }
 
     public void ResetCatalog()
     {
+        _reloadGeneration++;
         _roots = []; _expanded.Clear(); _list.SetItems([]);
     }
 
@@ -117,8 +123,8 @@ internal sealed class CatalogBrowserView : Grid
     {
         private readonly CatalogBrowserView _owner;
         private readonly Button _expand = MixerStyle.Button("");
-        private readonly Label _title = MixerStyle.Label("", 13, bold: true);
-        private readonly Label _detail = MixerStyle.Label("", 10, MixerColor.Muted);
+        private readonly Label _title = MixerStyle.RoleLabel("", MixerTextRole.ListTitle);
+        private readonly Label _detail = MixerStyle.RoleLabel("", MixerTextRole.Hint);
         private readonly ImageButton _play = MixerStyle.IconButton("player_play.png", 34);
         private readonly ImageButton _add = MixerStyle.IconButton("player_queue_add.png", 34);
         private readonly ImageButton _edit = MixerStyle.IconButton("player_edit.png", 34);

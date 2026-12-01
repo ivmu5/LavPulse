@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Laveyana.Audio.Playback;
+using Laveyana.LavPulse.Controls;
 using Laveyana.Maui.UI.Themes;
 using Microsoft.Maui.ApplicationModel.DataTransfer;
 using Microsoft.Maui.Storage;
@@ -29,6 +30,7 @@ public sealed partial class MainPage
         _playback.SetRenderMetrics(null);
         _view.StopFrameMeasurement();
         run.Frames = run.Detailed ? ReadPerformanceCounters() : default;
+        if (run.Detailed) run.FrameTimings = _view.FrameTimingMeasurement;
         run.Stop();
     }
 
@@ -44,14 +46,22 @@ public sealed partial class MainPage
 
     private View CreatePerformanceView()
     {
-        var status = SharedUi.Text("", 12, UiColorRole.Muted);
+        var status = SharedUi.Text("", 12, UiColorRole.Muted, font: "Inter");
         var detailed = new CheckBox { IsChecked = _performance?.Detailed ?? false };
         int[] intervals = [1, 5, 15, 60];
-        var period = new Picker { Title = "Интервал диагностики, с", ItemsSource = intervals,
-            SelectedItem = _performance?.Seconds ?? 5 };
+        int periodSeconds = _performance?.Seconds ?? 5;
+        var period = SharedUi.Button($"Интервал диагностики · {periodSeconds}\u00a0с", font: "Inter");
+        period.Clicked += async (_, _) =>
+        {
+            var options = intervals.Select(seconds => new ActionMenuOption(seconds.ToString(), $"{seconds}\u00a0с",
+                Selected: seconds == periodSeconds)).ToArray();
+            if (!int.TryParse(await PlayerView.ChooseDropdownAsync(period, "Интервал диагностики", options), out int selected)) return;
+            periodSeconds = selected;
+            period.Text = $"Интервал диагностики · {periodSeconds}\u00a0с";
+        };
         SemanticProperties.SetDescription(detailed, "Дополнительно измерять обновления экрана и память");
         var explanation = SharedUi.Text("Расширенный сбор добавляет фактические вызовы Draw, счётчики PCM и выборки памяти.",
-            11, UiColorRole.Muted);
+            11, UiColorRole.Muted, font: "Inter");
         var comment = new Entry { Placeholder = "Комментарий к проблеме (необязательно)", MaxLength = 160 };
         var start = SharedUi.Button("Начать новую сессию", primary: true);
         var finish = SharedUi.Button("Завершить сбор");
@@ -80,7 +90,7 @@ public sealed partial class MainPage
                 $"Отметки: {run.MarkerCount}/64 · до 120 интервалов по {run.Seconds} с";
         }
 
-        start.Clicked += (_, _) => { StartPerformanceRun(detailed.IsChecked, period.SelectedItem is int seconds ? seconds : 5); Refresh(); };
+        start.Clicked += (_, _) => { StartPerformanceRun(detailed.IsChecked, periodSeconds); Refresh(); };
         finish.Clicked += (_, _) => { StopPerformanceRun(); Refresh(); };
         reset.Clicked += (_, _) => { StopPerformanceRun(); _performance = null; Refresh(); };
         mark.Clicked += (_, _) =>
@@ -96,7 +106,8 @@ public sealed partial class MainPage
             var frames = run.Running && run.Detailed ? ReadPerformanceCounters() : run.Frames;
             try
             {
-                string json = run.Export(frames);
+                var timing = run.Running && run.Detailed ? _view.FrameTimingMeasurement : run.FrameTimings;
+                string json = run.Export(frames, timing);
                 await Microsoft.Maui.ApplicationModel.DataTransfer.Clipboard.Default.SetTextAsync(json);
                 Refresh();
                 status.Text += $"\nСкопировано {Encoding.UTF8.GetByteCount(json)} Б.";
@@ -117,7 +128,8 @@ public sealed partial class MainPage
             try
             {
                 var frames = run.Running && run.Detailed ? ReadPerformanceCounters() : run.Frames;
-                string payload = run.Export(frames);
+                var timing = run.Running && run.Detailed ? _view.FrameTimingMeasurement : run.FrameTimings;
+                string payload = run.Export(frames, timing);
                 string name = "LavPulse_Performance_" + Guid.NewGuid().ToString("N") + (zip ? ".zip" : ".json");
                 string path = Path.Combine(FileSystem.CacheDirectory, name);
                 temporary = path + ".tmp";
@@ -189,6 +201,7 @@ public sealed partial class MainPage
         public TimeSpan Elapsed => Stopwatch.GetElapsedTime(_start, Running ? Stopwatch.GetTimestamp() : _end);
         public PlaybackRenderMetrics Audio { get; }
         public FrameCounters Frames { get; set; }
+        public (UiFrameTiming Callbacks, UiFrameTiming Updates) FrameTimings { get; set; }
         public int MarkerCount => _count;
 
         public void Mark(string? comment)
@@ -245,7 +258,7 @@ public sealed partial class MainPage
         private readonly record struct SystemSample(double Seconds, FrameCounters Frames, PcmPrefetchStatistics Pcm,
             long Managed, long Resident, long Allocated, int Gen0, int Gen1, int Gen2);
 
-        public string Export(FrameCounters frames)
+        public string Export(FrameCounters frames, (UiFrameTiming Callbacks, UiFrameTiming Updates) frameTimings)
         {
             using var output = new MemoryStream();
             using (var json = new Utf8JsonWriter(output, new JsonWriterOptions { Indented = true }))
@@ -271,6 +284,8 @@ public sealed partial class MainPage
                     json.WriteNumber("spectrumDraws", frames.Draws);
                     json.WriteNumber("spectrumDrawTotalMs", frames.DrawTicks * 1000d / Stopwatch.Frequency);
                     json.WriteNumber("spectrumDrawMaxMs", frames.MaxDrawTicks * 1000d / Stopwatch.Frequency);
+                    WriteUiTiming(json, "callbackIntervals", frameTimings.Callbacks);
+                    WriteUiTiming(json, "managedUiUpdate", frameTimings.Updates);
                     json.WriteEndObject();
                     json.WriteStartObject("memory");
                     json.WriteNumber("sampledPeakManagedBytes", Volatile.Read(ref _peakManaged));
@@ -293,6 +308,23 @@ public sealed partial class MainPage
                 json.WriteEndObject();
             }
             return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
+        }
+
+        private static void WriteUiTiming(Utf8JsonWriter json, string name, UiFrameTiming timing)
+        {
+            json.WriteStartObject(name);
+            json.WriteNumber("samples", timing.Samples);
+            json.WriteNumber("meanMs", timing.MeanMs);
+            json.WriteNumber("p50Ms", timing.P50Ms);
+            json.WriteNumber("p95Ms", timing.P95Ms);
+            json.WriteNumber("p99Ms", timing.P99Ms);
+            json.WriteNumber("p999Ms", timing.P999Ms);
+            json.WriteNumber("maxMs", timing.MaxMs);
+            json.WriteNumber("above30FpsBudget", timing.OverBudget30Fps);
+            json.WriteNumber("above60FpsBudget", timing.OverBudget60Fps);
+            json.WriteNumber("above90FpsBudget", timing.OverBudget90Fps);
+            json.WriteNumber("above120FpsBudget", timing.OverBudget120Fps);
+            json.WriteEndObject();
         }
 
         private static void WriteTiming(Utf8JsonWriter json, RenderTiming timing)

@@ -6,6 +6,8 @@ English (primary) | [Русский](README.ru.md)
 
 [Download releases](https://github.com/ivmu5/LavPulse/releases) · [Report an issue](https://github.com/ivmu5/LavPulse/issues) · [License](LICENSE)
 
+For player transitions, text roles and diagnostics, see [UI responsiveness](docs/ui-performance-audit.md).
+
 ## At a glance
 
 - Listen continuously with two automatically crossfading decks, a repeat-one mode and an editable local queue.

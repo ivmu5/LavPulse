@@ -46,6 +46,7 @@ public sealed partial class PlayerView : Grid
     public void StopFrameMeasurement() => Spectrum.StopMeasurement();
     public (long Ticks, long Updates, long Invalidations) FrameMeasurement => Spectrum.Measurement;
     public (long Calls, long Ticks, long MaxTicks) SpectrumDrawMeasurement => Spectrum.DrawMeasurement;
+    public (UiFrameTiming Callbacks, UiFrameTiming Updates) FrameTimingMeasurement => Spectrum.TimingMeasurement;
 
     public PlayerView()
     {
@@ -125,6 +126,9 @@ public sealed partial class PlayerView : Grid
         void UpdatePlayerWidth()
         {
             if (_body.Width <= 0 || _body.Height <= 0) return;
+#if ANDROID && LAVPULSE_PERF_TRACE
+            using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.AdaptiveLayout");
+#endif
             bool shortWindow = AdaptivePanelLayout.IsShortLandscape(_body.Width, _body.Height);
             int inset = shortWindow ? Math.Max(4, topPadding - 8) : topPadding;
             int bottom = shortWindow ? 6 : 12;

@@ -21,6 +21,17 @@ internal static class LocalTrackStoreChecks
             "A track without cached data did not report its MP3 size.");
         Require(await store.ReadTrackStorageSummaryAsync(first, default) == (mediaBytes, mediaBytes),
             "The storage card must use the same media length as the total without analysis.");
+        var savedFolder = new[] { new StoredFolder("queue-snapshot", "Queue snapshot") };
+        store.Remember(first, savedFolder);
+        var capturedWrite = store.CaptureQueueWrite([second, first], first);
+        store.ForgetAllLibraryMemberships(first);
+        await capturedWrite();
+        var captured = new LocalTrackStore(root);
+        var restoredSnapshot = await captured.ReadQueueAsync(default, pcmLookahead: 0);
+        Require(restoredSnapshot.Current?.LocalPath == first.LocalPath &&
+            captured.LibrarySnapshot().Any(entry => entry.Folders.Any(folder => folder.Id == savedFolder[0].Id)) &&
+            !store.LibrarySnapshot().Any(entry => entry.Folders.Any(folder => folder.Id == savedFolder[0].Id)),
+            "The deferred queue write did not retain the state captured before the library edit.");
         await store.SaveQueueAsync(store.Snapshot([second, first], first));
 
         var preparation = new TrackPreparation(store.PcmDirectory);

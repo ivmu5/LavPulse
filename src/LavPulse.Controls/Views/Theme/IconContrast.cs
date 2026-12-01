@@ -73,4 +73,16 @@ internal static class IconContrast
         double a = Math.Clamp(opacity, 0, 1);
         return Luminance(r + (tr-r)*a, g + (tg-g)*a, b + (tb-b)*a);
     }
+
+    internal static double SwipeLuminance(float red, float green, float blue, float alpha,
+        float backRed, float backGreen, float backBlue, float tintRed, float tintGreen, float tintBlue, double opacity)
+    {
+        if (alpha < .999f)
+        {
+            red = backRed + (red - backRed) * alpha;
+            green = backGreen + (green - backGreen) * alpha;
+            blue = backBlue + (blue - backBlue) * alpha;
+        }
+        return BlendLuminance(red, green, blue, tintRed, tintGreen, tintBlue, opacity);
+    }
 }

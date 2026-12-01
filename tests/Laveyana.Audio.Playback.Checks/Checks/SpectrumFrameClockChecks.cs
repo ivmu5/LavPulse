@@ -30,8 +30,26 @@ internal static class SpectrumFrameClockChecks
             "Automatic cadence retained an obsolete FPS deadline.");
         CheckMotionCadence();
         CheckLongRunningCadence();
+        CheckFrameHistogram();
         CheckWaveformDynamics();
         Console.WriteLine("OK: spectrum frame limits, FPS-synchronized motion and waveform transient contrast.");
+    }
+
+    private static void CheckFrameHistogram()
+    {
+        var timing = new UiFrameHistogram();
+        Require(timing.Snapshot().Samples == 0, "Empty diagnostics fabricated callbacks.");
+        timing.Record(double.NaN);
+        timing.Record(-1);
+        for (int i = 0; i < 950; i++) timing.Record(8.1);
+        for (int i = 0; i < 40; i++) timing.Record(16.1);
+        for (int i = 0; i < 9; i++) timing.Record(34);
+        timing.Record(301);
+        var result = timing.Snapshot();
+        Require(result.Samples == 1000 && result.P50Ms == 8.25 && result.P95Ms == 8.25 &&
+            result.P99Ms == 16.25 && result.P999Ms == 34 && result.MaxMs == 301 &&
+            result.OverBudget30Fps == 10 && result.OverBudget120Fps == 50,
+            "The UI frame percentiles or budget counts did not match the fixed distribution.");
     }
 
     private static void CheckMotionCadence()

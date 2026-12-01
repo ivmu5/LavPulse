@@ -9,9 +9,9 @@ public sealed partial class DeckView : Border
     private const double MaxScrubSpeed = 30;
     private const double OverviewHeight = 44;
     private const double OverviewRevealSeconds = .42;
-    private readonly Label _name = MixerStyle.Label("", MixerStyle.PhoneFont(13, 12), bold: true);
-    private readonly Label _time = MixerStyle.Label("", MixerStyle.PhoneFont(11, 10), MixerColor.Muted);
-    private readonly Label _bpm = MixerStyle.Label("", MixerStyle.PhoneFont(11, 10), MixerColor.Accent);
+    private readonly Label _name = MixerStyle.RoleLabel("", MixerTextRole.ListTitle);
+    private readonly Label _time = MixerStyle.RoleLabel("", MixerTextRole.Counter);
+    private readonly Label _bpm = MixerStyle.RoleLabel("", MixerTextRole.Counter, MixerColor.Accent);
     // Temporary diagnostic controls; exporting reports lives in Settings.
     private readonly Button _markProblem = new()
     {
@@ -107,9 +107,6 @@ public sealed partial class DeckView : Border
             ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(new GridLength(40))],
             ColumnSpacing = 4
         };
-        _name.MaxLines = 1;
-        _name.LineBreakMode = LineBreakMode.TailTruncation;
-        _bpm.MaxLines = 1;
         _bpm.LineBreakMode = LineBreakMode.TailTruncation;
         _name.VerticalTextAlignment = _time.VerticalTextAlignment = _bpm.VerticalTextAlignment = TextAlignment.Center;
         _bpm.IsVisible = false;
@@ -308,6 +305,9 @@ public sealed partial class DeckView : Border
         bool trackChanged = !ReferenceEquals(_track, deck.Track);
         if (trackChanged)
         {
+#if ANDROID && LAVPULSE_PERF_TRACE
+            using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DeckBind");
+#endif
             _track = deck.Track;
             ResetAdaptiveGrid();
             _manualTaps.Clear();
@@ -318,6 +318,7 @@ public sealed partial class DeckView : Border
             _detailDrawable.Waveform = _overviewDrawable.Waveform = deck.Track.Waveform;
             InvalidateWaveGeometry();
             _name.Text = deck.Track.Title;
+            SemanticProperties.SetDescription(_name, deck.Track.Title);
             _deck = deck.Deck;
             UpdateTitleColor();
         }
@@ -346,7 +347,7 @@ public sealed partial class DeckView : Border
             _shownBpm = localBpm;
             _shownKey = localKey;
             _shownUnknownKey = localUnknown;
-            string tempo = localBpm > 0 ? $"≈{localBpm:0} BPM" : "";
+            string tempo = localBpm > 0 ? $"≈{localBpm:0}\u00a0BPM" : "";
             if (localKey is { IsValid: true } key)
                 tempo += (tempo.Length == 0 ? "" : " · ") + $"{key.Name} / {key.Camelot}";
             if (localUnknown) tempo += (tempo.Length == 0 ? "" : " · ") + "Key ?";
