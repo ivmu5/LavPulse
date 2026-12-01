@@ -18,6 +18,10 @@ public sealed partial class PlayerView
         return null;
     }
 
+    internal void DismissTrackDetail() => CloseTrackDetail();
+    internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
+        ShowTrackDetailAsync(content, heading, CancellationToken.None, 260, 310, GetDropdownAnchor(trigger));
+
     private bool CloseTrackDetail()
     {
         if (_closeTrackDetail is not { } close) return false;

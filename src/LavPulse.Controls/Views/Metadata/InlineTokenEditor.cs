@@ -9,15 +9,17 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
     private readonly HorizontalStackLayout _line = new() { Spacing = 0 };
     private readonly List<Entry> _entries = [];
     private readonly Label _preview;
-    private readonly Button _left, _right, _delete, _expand;
+    private readonly Button _reset, _clear;
+    private readonly string _initial;
     private int _active, _caret, _selection, _selected = -1;
     private int _drag = -1, _drop = -1;
     private bool _building;
     public string Value => string.Concat(_tokens.Select((t, i) => _gaps[i] + t)) + _gaps[^1];
     public event Action<string>? Changed;
 
-    public InlineTokenEditor(string label, string value, IEnumerable<string> suggestions)
+    public InlineTokenEditor(string label, string value, IEnumerable<string> suggestions, string? initial = null)
     {
+        _initial = initial ?? value;
         Spacing = 5;
         Children.Add(MixerStyle.Label(label, 12, MixerColor.Muted));
         _preview = MixerStyle.Label("", 18, bold: true);
@@ -27,7 +29,16 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
         var field = new Border();
         MixerStyle.StyleCard(field, new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _line });
         field.Padding = new Thickness(5, 3);
-        Children.Add(field);
+        var fieldRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)], ColumnSpacing = 3 };
+        fieldRow.Add(field);
+        _clear = MixerStyle.Button("×"); _clear.WidthRequest = 34; _clear.Padding = 0;
+        _reset = MixerStyle.Button("↶"); _reset.WidthRequest = 34; _reset.Padding = 0;
+        SemanticProperties.SetDescription(_clear, "Очистить поле");
+        SemanticProperties.SetDescription(_reset, "Восстановить исходное значение");
+        _clear.Clicked += (_, _) => ResetTo("");
+        _reset.Clicked += (_, _) => ResetTo(_initial);
+        fieldRow.Add(_reset, 1); fieldRow.Add(_clear, 2);
+        Children.Add(fieldRow);
 
         var suggestionsRow = new HorizontalStackLayout { Spacing = 5 };
         foreach (var text in suggestions.Distinct(StringComparer.OrdinalIgnoreCase).Take(100))
@@ -40,23 +51,67 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
             suggestionsRow.Add(button);
         }
         Children.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = suggestionsRow });
-        var tools = new HorizontalStackLayout { Spacing = 4 };
-        _left = Tool("←", () => Move(_selected, _selected - 1));
-        _right = Tool("→", () => Move(_selected, _selected + 1));
-        _expand = Tool("В текст", ExpandSelected);
-        _delete = Tool("Удалить", RemoveSelected);
-        Tool("Очистить", () => { _tokens.Clear(); _gaps.Clear(); _gaps.Add(""); _active = _caret = _selection = 0; _selected = -1; Rebuild(true); });
-        Children.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = tools });
         Rebuild(false);
+    }
 
-        Button Tool(string text, Action action)
+    private void ResetTo(string text)
+    {
+        _tokens.Clear(); _gaps.Clear(); _gaps.Add("");
+        if (text.Length > 0) { _tokens.Add(text); _gaps.Add(""); }
+        _active = _tokens.Count; _caret = _selection = 0; _selected = -1;
+        Rebuild(true);
+    }
+
+    private async Task ShowChipMenuAsync(View chip, int index)
+    {
+        if (index >= _tokens.Count || PlayerView.FindPlayerFor(chip) is not { } player) return;
+        _selected = index;
+        var body = new VerticalStackLayout { Spacing = 4 };
+        var arrows = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 4 };
+        var left = MixerStyle.Button("←"); var right = MixerStyle.Button("→");
+        left.IsEnabled = index > 0; right.IsEnabled = index + 1 < _tokens.Count;
+        left.Clicked += (_, _) => { player.DismissTrackDetail(); Move(index, index - 1); };
+        right.Clicked += (_, _) => { player.DismissTrackDetail(); Move(index, index + 1); };
+        arrows.Add(left); arrows.Add(right, 1); body.Add(arrows);
+        Add("Преобразовать в текст", ExpandSelected);
+        Add("Разделить на слова", SplitSelected);
+        var copy = MixerStyle.Button("Копировать");
+        copy.Clicked += async (_, _) =>
         {
-            var b = MixerStyle.Button(text);
-            b.MinimumHeightRequest = 32; b.FontSize = 12;
-            b.Clicked += (_, _) => action();
-            tools.Add(b);
-            return b;
+            string text = _tokens[index]; player.DismissTrackDetail();
+            try { await Microsoft.Maui.ApplicationModel.DataTransfer.Clipboard.Default.SetTextAsync(text); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        };
+        body.Add(copy);
+        Add("Удалить блок", RemoveSelected);
+        await player.ShowTokenMenuAsync(chip, body, _tokens[index]);
+        void Add(string title, Action action)
+        {
+            var button = MixerStyle.Button(title);
+            button.Clicked += (_, _) => { player.DismissTrackDetail(); action(); };
+            body.Add(button);
         }
+    }
+
+    private void SplitSelected()
+    {
+        if (_selected < 0 || _selected >= _tokens.Count) return;
+        int i = _selected;
+        string original = _tokens[i];
+        var matches = System.Text.RegularExpressions.Regex.Matches(original, @"\S+");
+        if (matches.Count <= 1) return;
+        _tokens.RemoveAt(i);
+        _gaps[i] += original[..matches[0].Index];
+        for (int j = 0; j < matches.Count; j++)
+        {
+            var match = matches[j];
+            _tokens.Insert(i + j, match.Value);
+            int end = match.Index + match.Length;
+            if (j + 1 < matches.Count) _gaps.Insert(i + j + 1, original[end..matches[j + 1].Index]);
+            else _gaps[i + j + 1] = original[end..] + _gaps[i + j + 1];
+        }
+        _active = i + matches.Count; _selected = -1; _caret = _selection = 0;
+        Rebuild(false);
     }
 
     private void Rebuild(bool focus)
@@ -97,9 +152,10 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
                 tap.Tapped += (_, _) =>
                 {
                     _selected = index; _active = index + 1; _caret = _selection = 0;
-                    Rebuild(false);
+                    _entries[_active].Focus();
                 };
                 chip.GestureRecognizers.Add(tap);
+                TokenContextGesture.Attach(chip, () => ShowChipMenuAsync(chip, index));
                 var drag = new DragGestureRecognizer { CanDrag = true };
                 drag.DragStarting += (_, _) => { _drag = index; _drop = -1; };
                 drag.DropCompleted += (_, _) =>
@@ -178,9 +234,8 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
 
     private void UpdateButtons()
     {
-        _left.IsEnabled = _selected > 0;
-        _right.IsEnabled = _selected >= 0 && _selected < _tokens.Count - 1;
-        _delete.IsEnabled = _expand.IsEnabled = _selected >= 0;
+        _clear.IsEnabled = Value.Length > 0;
+        _reset.IsVisible = !string.Equals(Value, _initial, StringComparison.Ordinal);
     }
 
     private void Publish()
