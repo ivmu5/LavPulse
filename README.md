@@ -314,3 +314,5 @@ Experimental offline supervised rhythm ranking: see [research instructions](docs
 The offline ranker now supports explicit development/test separation for cumulative reports, artist-group holdout and optional experimental phase features.
 
 [Offline beat sequence research](docs/rwc-sequence-stage7.md) trains and compares compact observation models and variable-tempo decoders on retained features.
+
+[Adaptive rhythm selection and continuity](docs/rhythm-adaptive-stage7.md) documents the offline selector and its external evaluation.
