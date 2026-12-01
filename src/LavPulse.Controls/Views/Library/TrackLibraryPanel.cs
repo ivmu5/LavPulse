@@ -281,7 +281,7 @@ public sealed partial class TrackLibraryPanel : ContentView
         _closed = true;
         _session.Cancel();
         _metadataCache.Clear();
-        _catalogBrowser?.Clear();
+        _catalogBrowser?.ResetCatalog();
         ResetFolderSizes();
         ResetEditing();
         ClearScanRows();

@@ -1,7 +1,9 @@
-namespace Laveyana.Audio.Playback;
+using System;
+
+namespace Laveyana.LavPulse.Controls;
 
 /// <summary>Equal angular partitions in clockwise screen-space turns, zero at twelve o'clock.</summary>
-public static class AnalysisFeedbackWheel
+internal static class AnalysisFeedbackWheel
 {
     public static double Normalize(double turn) => turn - Math.Floor(turn);
 
