@@ -1,0 +1,184 @@
+using System.Threading;
+using Laveyana.Audio.Playback;
+
+namespace Laveyana.LavPulse.Controls;
+
+public sealed partial class PlayerView
+{
+    private readonly ContentView _trackDetailHost = new() { IsVisible = false, ZIndex = 110 };
+    private Action? _closeTrackDetail;
+    public Func<TrackFile, CancellationToken, Task<TrackEditorDetails>>? TrackDetailsRequested { get; set; }
+    public Func<ArtistCreditDraft, Task>? ArtistRequested { get; set; }
+    public bool HasTrackEditor => _actionOverlayResult is not null;
+
+    internal static PlayerView? FindPlayerFor(View view)
+    {
+        for (Element? element = view; element is not null; element = element.Parent)
+            if (element is PlayerView player) return player;
+        return null;
+    }
+
+    private bool CloseTrackDetail()
+    {
+        if (_closeTrackDetail is not { } close) return false;
+        close(); return true;
+    }
+
+    // An independent overlay preserves the editor's draft and native text controls.
+    // Back closes the detail first; never wait on the editor's own completion.
+    internal async Task ShowTrackDetailAsync(View content, string heading, CancellationToken token,
+        double width = 720, double height = 780, Rect? anchor = null)
+    {
+        if (_closeTrackDetail is not null || token.IsCancellationRequested) return;
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var close = MixerStyle.Button("×");
+        close.WidthRequest = 36;
+        var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
+        header.Add(MixerStyle.Label(heading, 18, bold: true)); header.Add(close, 1);
+        var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
+        layout.Add(header); layout.Add(content, row: 1);
+        var card = new Border { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+        MixerStyle.StyleCard(card, layout);
+        MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
+        var overlay = new Grid { Padding = 10 };
+        MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
+        overlay.Add(card);
+        if (anchor is not null) { card.HorizontalOptions = LayoutOptions.Start; card.VerticalOptions = LayoutOptions.Start; }
+        overlay.SizeChanged += (_, _) =>
+        {
+            if (overlay.Width > 20) card.WidthRequest = Math.Min(width, overlay.Width - 20);
+            if (overlay.Height > 20) card.HeightRequest = Math.Min(height, overlay.Height - 20);
+            if (anchor is { } a)
+            {
+                double x = Math.Clamp(a.Left - 10, 0, Math.Max(0, overlay.Width - 20 - card.WidthRequest));
+                double y = Math.Clamp(a.Bottom - 10, 0, Math.Max(0, overlay.Height - 20 - card.HeightRequest));
+                card.TranslationX = x; card.TranslationY = y;
+            }
+        };
+        bool body = _body.IsEnabled, panel = _panelHost.IsEnabled, editor = _actionOverlayHost.IsEnabled;
+        void Finish()
+        {
+            if (_closeTrackDetail is null) return;
+            _closeTrackDetail = null;
+            _trackDetailHost.IsVisible = false; _trackDetailHost.Content = null;
+            _body.IsEnabled = body; _panelHost.IsEnabled = panel; _actionOverlayHost.IsEnabled = editor;
+            done.TrySetResult(true);
+        }
+        _closeTrackDetail = Finish;
+        close.Clicked += (_, _) => Finish();
+        _body.IsEnabled = _panelHost.IsEnabled = _actionOverlayHost.IsEnabled = false;
+        _trackDetailHost.Content = overlay; _trackDetailHost.IsVisible = true;
+        try { await done.Task.WaitAsync(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { Finish(); }
+    }
+
+    public async Task ShowStorageReportAsync(TrackStorageReport report, CancellationToken token)
+    {
+        var body = new VerticalStackLayout { Spacing = 7 };
+        body.Add(MixerStyle.Label("Файлы трека", 16, bold: true));
+        Add("Аудиофайл (включая встроенные теги и обложку)", Bytes(report.AudioBytes));
+        Add("PCM-кэш", Bytes(report.PcmBytes));
+        Add("Анализ (JSON)", Bytes(report.AnalysisBytes));
+        Add("Локальные метаданные", Bytes(report.MetadataBytes));
+        Add("Всего данных трека", Bytes(report.DataBytes));
+        Add("Итого", Bytes(report.TotalBytes));
+        if (report.AnalysisParts.Length > 0)
+        {
+            body.Add(MixerStyle.Label("Состав файла анализа", 15, bold: true));
+            foreach (var part in report.AnalysisParts) Add(part.Name, Bytes(part.Bytes));
+        }
+        body.Add(MixerStyle.Label("Общие файлы медиатеки (не входят в итог трека)", 14, bold: true));
+        Add("Каталог исполнителей и композиций", Bytes(report.SharedCatalogBytes));
+        Add("Общий диагностический отчёт", Bytes(report.SharedReportsBytes));
+        body.Add(MixerStyle.Label("Размеры — длина файлов на диске, не размер в оперативной памяти. Общие файлы не распределяются между треками.", 12, MixerColor.Muted));
+        if (report.Partial) body.Add(MixerStyle.Label("Некоторые данные недоступны; отчёт неполный.", 12, MixerColor.Muted));
+        body.Add(MixerStyle.Label("Последний успешный анализ", 16, bold: true));
+        if (report.LastAnalysis is { } run)
+        {
+            Add("Завершён", run.CompletedUtc.ToLocalTime().ToString("g"));
+            Add("Версия анализатора", run.AnalyzerVersion);
+            Add("Режим", run.Mode);
+            Add("Платформа", run.Platform + " · " + run.Architecture);
+            Add("Параллельная тональность", run.ParallelKey ? "Да" : "Нет");
+            Add("Подготовка (без ожидания очереди и сохранения)", Ms(run.PreparationMs));
+            if (run.Timing is { } timing)
+            {
+                Add("Декодирование и признаки", Ms(timing.DecodeAndFeaturesMs));
+                Add("Ритм", Ms(timing.RhythmMs));
+                Add("Завершение", Ms(timing.FinalizeMs));
+                Add("Общее время анализа", Ms(timing.TotalMs));
+                body.Add(MixerStyle.Label("Этапы могут частично перекрываться; не суммируйте их как CPU-время.", 12, MixerColor.Muted));
+            }
+        }
+        else body.Add(MixerStyle.Label("Измерения отсутствуют. Они появятся при следующем анализе.", 13, MixerColor.Muted));
+        await ShowTrackDetailAsync(new ScrollView { Content = body }, "Информация о треке", token);
+
+        void Add(string name, string value)
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
+            row.Add(MixerStyle.Label(name, 13, MixerColor.Muted)); row.Add(MixerStyle.Label(value, 13, bold: true), 1);
+            body.Add(row);
+        }
+    }
+
+    internal static string Bytes(long? count)
+    {
+        if (count is not { } value) return "Неизвестно";
+        return value >= 1048576 ? $"{value / 1048576d:0.##} МиБ" :
+            value >= 1024 ? $"{value / 1024d:0.##} КиБ" : $"{value} Б";
+    }
+    private static string Ms(double? value) => value is { } ms && double.IsFinite(ms) && ms >= 0
+        ? $"{ms:0.##} мс" : "Неизвестно";
+
+    public async Task ShowArtistProfileAsync(ArtistProfile profile, Func<TrackFile, Task>? edit,
+        Func<TrackFile, Task>? add, Func<TrackFile, Task>? play, CancellationToken token)
+    {
+        var avatar = new Border { WidthRequest = 72, HeightRequest = 72,
+            StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 36 },
+            Background = TrackCover.CreateGradient(Theme.Artwork, profile.Name) };
+        var initials = string.Concat(profile.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(s => s[0])).ToUpperInvariant();
+        avatar.Content = new Label { Text = initials, FontSize = 25, FontAttributes = FontAttributes.Bold,
+            TextColor = Colors.White, HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center };
+        var header = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
+        header.Add(avatar);
+        header.Add(new VerticalStackLayout { Spacing = 4, Children = {
+            MixerStyle.Label(profile.Name, 22, bold: true),
+            MixerStyle.Label($"{profile.Compositions.Length} композиций · {profile.Recordings.Length} записей", 13, MixerColor.Muted),
+            MixerStyle.Label(profile.Id.HasValue ? "Локальный исполнитель" : "Нет подтверждённой записи в справочнике", 12, MixerColor.Muted)
+        } }, 1);
+        var roles = new Picker { Title = "Роль исполнителя" };
+        foreach (var role in new[] { "Все композиции", "Основной исполнитель", "Совместные", "Ремиксы и версии", "Продюсер", "Авторы" })
+            roles.Items.Add(role);
+        MixerStyle.UseColor(roles, Picker.TextColorProperty, MixerColor.Text);
+        roles.SelectedIndex = 0;
+        var browser = new CatalogBrowserView(_ => Task.FromResult(Filtered()), Wrap(edit), Wrap(add), Wrap(play), token,
+            profileMode: true, readOnly: edit is null && add is null && play is null);
+        var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
+        layout.Add(header); layout.Add(roles, row: 1); layout.Add(browser, row: 2);
+        roles.SelectedIndexChanged += async (_, _) => { try { await browser.ReloadAsync(); } catch (OperationCanceledException) { } };
+        await browser.ReloadAsync();
+        await ShowTrackDetailAsync(layout, "Исполнитель", token);
+        Func<TrackFile, Task> Wrap(Func<TrackFile, Task>? action) => async file =>
+        {
+            if (action is null) return;
+            CloseTrackDetail();
+            await action(file);
+        };
+        CatalogTreeNode[] Filtered()
+        {
+            if (roles.SelectedIndex <= 0) return profile.Compositions;
+            bool Match(string role) => roles.SelectedIndex switch
+            {
+                1 => role == "Primary",
+                2 => role == "Featured",
+                3 => role == "Remixer" || role.StartsWith("Version: ", StringComparison.Ordinal),
+                4 => role == "Producer",
+                5 => role is "Composer" or "Lyricist",
+                _ => true
+            };
+            return profile.Recordings.Where(r => r.Roles.Any(Match))
+                .Select(r => new CatalogTreeNode(r.Id, r.Title, r.Artist, r.File, [])).ToArray();
+        }
+    }
+}

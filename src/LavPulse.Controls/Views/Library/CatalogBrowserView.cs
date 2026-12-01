@@ -8,6 +8,7 @@ internal sealed class CatalogBrowserView : Grid
     private readonly Func<CancellationToken, Task<CatalogTreeNode[]>> _load;
     private readonly Func<TrackFile, Task> _edit, _add, _play;
     private readonly CancellationToken _token;
+    private readonly bool _readOnly;
     private readonly TrackListView<VisibleRow, CatalogRow> _list;
     private readonly HashSet<Guid> _expanded = [];
     private readonly Picker _mode = new();
@@ -18,9 +19,11 @@ internal sealed class CatalogBrowserView : Grid
     private sealed record VisibleRow(CatalogTreeNode Node, int Depth, bool Expanded);
 
     public CatalogBrowserView(Func<CancellationToken, Task<CatalogTreeNode[]>> load,
-        Func<TrackFile, Task> edit, Func<TrackFile, Task> add, Func<TrackFile, Task> play, CancellationToken token)
+        Func<TrackFile, Task> edit, Func<TrackFile, Task> add, Func<TrackFile, Task> play, CancellationToken token,
+        bool profileMode = false, bool readOnly = false)
     {
         _load = load; _edit = edit; _add = add; _play = play; _token = token;
+        _readOnly = readOnly; _mode.IsVisible = !profileMode;
         RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)];
         RowSpacing = 6;
         foreach (var text in new[] { "Композиции", "Все треки", "Исполнители" }) _mode.Items.Add(text);
@@ -148,7 +151,7 @@ internal sealed class CatalogBrowserView : Grid
                 (node.Children.Length > 0 ? $" · {node.Children.Length} версий" : "");
             _expand.Text = node.Children.Length == 0 ? "·" : row.Expanded ? "⌄" : "›";
             _expand.IsEnabled = node.Children.Length > 0;
-            _play.IsVisible = _add.IsVisible = _edit.IsVisible = node.File is not null;
+            _play.IsVisible = _add.IsVisible = _edit.IsVisible = !_owner._readOnly && node.File is not null;
             MixerStyle.UseColor(this, BackgroundColorProperty, MixerColor.Card);
         }
     }
