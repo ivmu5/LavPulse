@@ -4,8 +4,8 @@ namespace Laveyana.LavPulse.Controls;
 
 public sealed partial class DeckView
 {
-    private readonly Button _like = MixerStyle.Button("👍");
-    private readonly Button _dislike = MixerStyle.Button("👎");
+    private readonly Button _like = MixerStyle.Button("", icon: "player_like.png");
+    private readonly Button _dislike = MixerStyle.Button("", icon: "player_dislike.png");
     private bool _feedbackOpen;
     public event Action<CachedTrack, TrackBeatGrid?, TrackAnalysisFeedback>? AnalysisFeedbackRequested;
 
@@ -19,6 +19,7 @@ public sealed partial class DeckView
         void Configure(Button button, bool positive)
         {
             button.WidthRequest = 34; button.HeightRequest = 34; button.MinimumHeightRequest = 34;
+            button.CornerRadius = 7;
             button.Padding = 0; button.FontSize = 16;
             SemanticProperties.SetDescription(button, positive
                 ? "Хороший анализ. Удерживайте для выбора причины."
@@ -41,7 +42,7 @@ public sealed partial class DeckView
             button.Released += (_, _) => ++press;
             button.Clicked += (_, _) =>
             {
-                if (held || _feedbackOpen) { held = false; return; }
+                if (held || _feedbackOpen) { held = false; captured = null; return; }
                 var item = captured ?? Capture();
                 captured = null;
                 if (item is { } value && ReferenceEquals(value.Track, _track))
@@ -50,7 +51,7 @@ public sealed partial class DeckView
             var secondary = new TapGestureRecognizer { Buttons = ButtonsMask.Secondary };
             secondary.Tapped += async (_, _) =>
             {
-                ++press; held = true;
+                ++press; held = true; captured = null;
                 if (Capture() is { } value) await OpenAsync(button, positive, value);
             };
             button.GestureRecognizers.Add(secondary);
@@ -74,8 +75,11 @@ public sealed partial class DeckView
         try
         {
             var menu = new AnalysisFeedbackMenu(positive);
+            bool chosen = false;
             menu.Chosen += (reason, detail) =>
             {
+                if (chosen) return;
+                chosen = true;
                 player.DismissTrackDetail();
                 Publish(captured, positive, reason, detail);
             };

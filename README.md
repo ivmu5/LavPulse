@@ -328,3 +328,7 @@ The track editor uses movable suggestions and freely editable text gaps. Titles,
 ### Artist profiles and track details
 
 Click an artist's name in the player or track editor to open their local profile, including version/remix contributions and the composition hierarchy. Track menus also open artist profiles and storage details. The storage report measures actual file lengths (audio, PCM, analysis, metadata sidecars), with a non-duplicating analysis section breakdown and shared catalog/report sizes shown separately. New successful analyses persist wall-time measurements, decoder, build, platform and processing mode; rebuilding PCM from a saved analysis preserves the original measurements. Older tracks have unknown timing until rescanned. The editor keeps its draft while a nested artist profile or storage report is open.
+
+### Analysis feedback
+
+Thumb buttons at the left of each deck rate analysis quality, not music preference. A tap saves an overall rating; hold or secondary click opens radial categories, with subreasons on hover or tap. Both positive and negative observations are saved locally with the gesture-time position, adaptive/original grid flag, app version and a deduplicated historical analysis snapshot. Existing diagnostic ZIP exports include feedback, even in annotations-only mode. These subjective observations are not reference beat annotations and do not change playback or automatically train the analyzer.

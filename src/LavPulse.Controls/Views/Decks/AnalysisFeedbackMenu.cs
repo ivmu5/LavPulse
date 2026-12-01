@@ -22,11 +22,13 @@ internal sealed class AnalysisFeedbackMenu : Grid
         Children.Add(_ring);
         _overall = MixerStyle.Button(positive ? "Лайк" : "Дизлайк");
         _overall.Clicked += (_, _) => Chosen?.Invoke("overall", null);
+        _overall.MinimumHeightRequest = 32; _overall.CornerRadius = 18; _overall.FontSize = 12;
         _ring.Children.Add(_overall);
         _reasons = AnalysisFeedbackReasons.All.Select((reason, i) =>
         {
             var button = MixerStyle.Button(reason.Label);
-            button.FontSize = 12; button.Padding = new Thickness(3);
+            button.FontSize = 12; button.Padding = new Thickness(3); button.MinimumHeightRequest = 32;
+            button.CornerRadius = 18;
             var pointer = new PointerGestureRecognizer();
             pointer.PointerEntered += (_, _) => Select(i);
             button.GestureRecognizers.Add(pointer);
@@ -70,10 +72,20 @@ internal sealed class AnalysisFeedbackMenu : Grid
         double w = Width, h = Height;
         if (w <= 0 || h <= 0) return;
         bool wide = w >= 540 && h >= 250;
+        // In extremely short windows use a compact two-level menu without clipping reasons.
+        if (h < 220 || w < 220)
+        {
+            double cell = w / 3, row = Math.Min(38, h / 4);
+            for (int i = 0; i < _reasons.Length; i++)
+                AbsoluteLayout.SetLayoutBounds(_reasons[i], new Rect((i % 3) * cell, row * (1 + i / 3), cell, row));
+            AbsoluteLayout.SetLayoutBounds(_overall, new Rect(cell, 0, cell, row));
+            AbsoluteLayout.SetLayoutBounds(_detailScroll, new Rect(0, 3 * row, w, Math.Max(0, h - 3 * row)));
+            return;
+        }
         double bw = Math.Min(96, Math.Max(56, w / 4.2)), bh = 38;
-        double r = wide ? 104 : Math.Clamp(Math.Min((w - bw) / 2, (h - 285) / 2), 55, 96);
-        double cx = w / 2, cy = wide ? h / 2 : Math.Min(117, h / 3);
-        if (!wide && h < 380) { cy = Math.Max(50, Math.Min(h / 4, 90)); r = Math.Min(r, Math.Max(37, cy - 20)); }
+        double r = wide ? 104 : Math.Clamp(Math.Min((w - bw) / 2, (h - 200) / 2), 55, 96);
+        double cx = w / 2, cy = wide ? h / 2 : r * .87 + bh / 2 + 3;
+        if (!wide) bw = Math.Min(bw, Math.Max(48, r - 4));
         // Keep the entire radial group inside the viewport.
         cx = Math.Clamp(cx, bw / 2 + r, Math.Max(bw / 2 + r, w - bw / 2 - r));
         void Place(View view, double x, double y, double width, double height) =>
@@ -81,17 +93,18 @@ internal sealed class AnalysisFeedbackMenu : Grid
         Place(_overall, cx - bw / 2, cy - bh / 2, bw, bh);
         for (int i = 0; i < _reasons.Length; i++)
         {
-            double angle = -Math.PI / 2 + i * Math.PI * 2 / _reasons.Length;
+            double angle = i * Math.PI * 2 / _reasons.Length;
             Place(_reasons[i], cx + Math.Cos(angle) * r - bw / 2,
                 cy + Math.Sin(angle) * r - bh / 2, bw, bh);
         }
         if (_selected < 0) return;
         // The submenu remains open while the pointer travels from the reason into it.
-        double side = Math.Cos(-Math.PI / 2 + _selected * Math.PI * 2 / _reasons.Length);
+        double selectedAngle = _selected * Math.PI * 2 / _reasons.Length;
+        double side = Math.Cos(selectedAngle);
         double detailWidth = wide ? Math.Min(164, (w - 2 * r - bw) / 2 - 5) : Math.Max(0, w - 8);
         double detailHeight = Math.Min(h, 24 + (_details.Children.Count - 1) * 38);
         double left = wide ? (side < -.1 ? cx - r - bw / 2 - detailWidth - 4 : cx + r + bw / 2 + 4) : 4;
-        double top = wide ? Math.Clamp(cy - detailHeight / 2, 0, Math.Max(0, h - detailHeight)) : cy + r + bh / 2 + 8;
+        double top = wide ? Math.Clamp(cy + Math.Sin(selectedAngle) * r - detailHeight / 2, 0, Math.Max(0, h - detailHeight)) : cy + r + bh / 2 + 8;
         Place(_detailScroll, Math.Clamp(left, 0, Math.Max(0, w - detailWidth)), top, detailWidth, Math.Max(0, Math.Min(detailHeight, h - top)));
     }
 }

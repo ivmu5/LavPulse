@@ -25,6 +25,38 @@ internal static partial class Program
                 registered[0].Analysis.EndsWith("v6"),
             "A manually enrolled track disappeared after restarting before a section was saved.");
 
+        // Ratings are independent of manual beat taps and preserve their historical grid.
+        var feedback = new TrackAnalysisFeedback(false, "tempo", "half", 24000, DateTimeOffset.UtcNow, false, "test", "historical-grid");
+        var snapshot = new AnalysisFeedbackSnapshot("historical-grid", "historical analysis", [0L, 24000L], [0L, 24000L], 120, .8f, 96000, false);
+        await reports.AddFeedbackAsync(id, "Original.mp3", "Tempo Mix", "DJ", feedback, snapshot, default);
+        await reports.AddFeedbackAsync(id, "Original.mp3", "Tempo Mix", "DJ",
+            feedback with { Positive = true, Reason = "grid", Detail = "aligned" }, snapshot, default);
+        var withFeedback = await new TrackReportStore(storage).ReadAllAsync(default);
+        Require(withFeedback[0].Feedback.Length == 2 && withFeedback[0].Feedback[0] == feedback &&
+            withFeedback[0].FeedbackSnapshots.Length == 1 &&
+            withFeedback[0].FeedbackSnapshots[0].BeatFrames.SequenceEqual(snapshot.BeatFrames) &&
+            withFeedback[0].Marks.Count == 0, "Analysis ratings were lost, duplicated their snapshots, or altered manual comments.");
+        try
+        {
+            await reports.AddFeedbackAsync(id, "Original.mp3", "Tempo Mix", "DJ",
+                feedback with { Detail = "aligned" }, snapshot, default);
+            throw new InvalidOperationException("Invalid rating taxonomy accepted.");
+        }
+        catch (ArgumentException) { }
+        string ratingsZip = Path.Combine(root, "ratings-only.zip");
+        await TrackReportArchive.CreateAsync(withFeedback, ratingsZip, key => Path.Combine(root, key + ".mp3"),
+            default, includeAudio: false, annotationsOnly: true);
+        using (var ratingArchive = ZipFile.OpenRead(ratingsZip))
+        {
+            var entry = ratingArchive.Entries.Single(e => e.FullName.EndsWith("/annotations.json"));
+            using var input = entry.Open();
+            var restoredFeedback = await JsonSerializer.DeserializeAsync(input, TrackReportJson.Default.ListTrackIssueReport);
+            Require(restoredFeedback?[0].Feedback.Length == 2 &&
+                restoredFeedback[0].FeedbackSnapshots.Length == 1 &&
+                ratingArchive.Entries.Any(e => e.FullName.EndsWith("/analysis-feedback.txt")),
+                "Annotations-only export omitted analysis ratings.");
+        }
+
         string zipBeforeMarks = Path.Combine(root, "empty-marks.zip");
         await TrackReportArchive.CreateAsync(registered, zipBeforeMarks, key => Path.Combine(root, key + ".mp3"),
             default, includeAudio: true);
