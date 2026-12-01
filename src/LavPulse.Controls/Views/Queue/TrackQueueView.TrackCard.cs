@@ -11,6 +11,9 @@ internal sealed partial class TrackQueueView
         private readonly Label _title = MixerStyle.Label("", MixerStyle.PhoneFont(22, 18), bold: true);
         private readonly Label _artist = MixerStyle.Label("", MixerStyle.PhoneFont(13, 11), MixerColor.Muted);
         private readonly Label? _audioInfo;
+        private readonly VerticalStackLayout? _infoHost;
+        internal event Action? StorageChanged;
+        internal string? StorageSummary => _storage.IsVisible ? _storage.Text : null;
         private readonly Label _state = MixerStyle.Label("", MixerStyle.PhoneFont(11, 10));
         private readonly Border _cover;
         private readonly Grid _coverRow;
@@ -64,7 +67,8 @@ internal sealed partial class TrackQueueView
                 _audioInfo.HorizontalTextAlignment = TextAlignment.Start;
                 _audioInfo.VerticalOptions = LayoutOptions.Center;
                 _audioInfo.IsVisible = false;
-                _coverRow.Add(_audioInfo, column: 1);
+                _infoHost = new VerticalStackLayout { Spacing = 5, VerticalOptions = LayoutOptions.Center, Children = { _audioInfo, _storage } };
+                _coverRow.Add(_infoHost, column: 1);
             }
             _details = new VerticalStackLayout
             {
@@ -75,7 +79,7 @@ internal sealed partial class TrackQueueView
             Children.Add(_details);
             _storage.IsVisible = false;
             _storage.LineBreakMode = LineBreakMode.WordWrap;
-            _details.Children.Add(_storage);
+            if (!showAudioInfo) _details.Children.Add(_storage);
             var info = new TapGestureRecognizer();
             info.Tapped += async (_, _) => { if (_displayed is { } track && OpenInfo is { } open) await open(track); };
             _storage.GestureRecognizers.Add(info);
@@ -103,6 +107,8 @@ internal sealed partial class TrackQueueView
             if (!ReferenceEquals(_displayed, track))
             {
                 _displayed = track;
+                _storage.IsVisible = false;
+                StorageChanged?.Invoke();
                 _ = RefreshStorageAsync();
                 UpdateCoverBackground();
                 _art.Source = TrackCover.FromArtwork(track?.Artwork ?? default);
@@ -136,13 +142,14 @@ internal sealed partial class TrackQueueView
         {
             int generation = ++_storageGeneration;
             var track = _displayed;
-            if (track is null || ReadStorage is not { } read) { _storage.IsVisible = false; return; }
+            if (track is null || ReadStorage is not { } read) { _storage.IsVisible = false; StorageChanged?.Invoke(); return; }
             try
             {
                 var size = await read(track);
                 if (generation != _storageGeneration || !ReferenceEquals(track, _displayed)) return;
-                _storage.Text = $"Аудио: {PlayerView.Bytes(size.Audio)} · Данные: {PlayerView.Bytes(size.Data)}";
+                _storage.Text = $"Аудио: {PlayerView.Bytes(size.Audio)}\nДанные: {PlayerView.Bytes(size.Data)}";
                 _storage.IsVisible = true;
+                StorageChanged?.Invoke();
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -183,6 +190,7 @@ internal sealed partial class TrackQueueView
                 // In the narrow artwork rail, the cover takes precedence.
                 // The central column displays the technical audio metadata.
                 _audioInfo.IsVisible = !compact && _displayed?.AudioInfo is not null;
+                if (_infoHost is not null) _infoHost.IsVisible = !compact;
                 _coverRow.ColumnDefinitions[1].Width = compact ? new GridLength(0) : GridLength.Star;
              }
         }

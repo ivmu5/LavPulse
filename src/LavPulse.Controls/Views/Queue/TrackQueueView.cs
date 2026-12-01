@@ -20,7 +20,6 @@ internal sealed partial class TrackQueueView : Grid
         IsClippedToBounds = true
     };
     private readonly Label _centerAudioInfo = MixerStyle.Label("", MixerStyle.PhoneFont(12, 11), MixerColor.Muted);
-    private CachedTrack? _centerInfoTrack;
     private readonly VerticalStackLayout _queue;
     private readonly View _feedSelector;
     private readonly Grid _right;
@@ -182,7 +181,12 @@ internal sealed partial class TrackQueueView : Grid
         _coverHost.SizeChanged += (_, _) => ResizePlaybackCovers();
         _centerAudioInfo.IsVisible = false;
         _centerAudioInfo.LineBreakMode = LineBreakMode.WordWrap;
-        _centerAudioInfo.MaxLines = 3;
+        _centerAudioInfo.MaxLines = 5;
+        _current.StorageChanged += UpdateCenterAudioInfo;
+        _incoming.StorageChanged += UpdateCenterAudioInfo;
+        var centerInfoTap = new TapGestureRecognizer();
+        centerInfoTap.Tapped += async (_, _) => { if (_current.Displayed is { } track && _current.OpenInfo is { } open) await open(track); };
+        _centerAudioInfo.GestureRecognizers.Add(centerInfoTap);
         // Keep file details beside the artwork, not centered over the deck.
         // The metadata does not participate in horizontal waveform sizing.
         _centerAudioInfo.HorizontalTextAlignment = TextAlignment.Start;
@@ -219,14 +223,12 @@ internal sealed partial class TrackQueueView : Grid
     private void UpdateCenterAudioInfo()
     {
         var track = _current.Displayed;
-        if (!ReferenceEquals(_centerInfoTrack, track))
-        {
-            _centerInfoTrack = track;
-            _centerAudioInfo.Text = track is null ? "" : track.AudioInfo is { } audio
-                ? TrackCard.FormatAudioInfo(audio, compact: true)
-                : "Параметры аудиофайла недоступны";
-            _centerAudioInfo.IsVisible = track is not null;
-        }
+        string text = track is null ? "" : track.AudioInfo is { } audio
+            ? TrackCard.FormatAudioInfo(audio, compact: true)
+            : "Параметры аудиофайла недоступны";
+        if (track is not null && _current.StorageSummary is { } storage) text += "\n" + storage.Replace("\n", " · ");
+        if (_centerAudioInfo.Text != text) _centerAudioInfo.Text = text;
+        _centerAudioInfo.IsVisible = track is not null;
         UpdateCenterDeckViewport();
     }
 

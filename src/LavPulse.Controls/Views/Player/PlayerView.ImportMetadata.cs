@@ -45,7 +45,7 @@ public sealed partial class PlayerView
         var fields = new VerticalStackLayout { Spacing = 12 };
         var file = MixerStyle.Label("", 12, MixerColor.Muted);
         var source = MixerStyle.Label("", 12, MixerColor.Muted);
-        var body = new VerticalStackLayout { Spacing = 9, Children = { trackHeader, storage, fields, file, source } };
+        var body = new VerticalStackLayout { Spacing = 9, Children = { trackHeader, fields, file, source } };
         var scroll = new ScrollView { Content = body };
         var previous = MixerStyle.Button("Назад");
         var next = MixerStyle.Button("Далее");
@@ -122,6 +122,7 @@ public sealed partial class PlayerView
             mainFields.Add(artistRow);
             var artistSection = new VerticalStackLayout { Spacing = 7, IsVisible = artistsEditing[index] };
             mainFields.Add(artistSection);
+            mainFields.Add(storage);
             void UpdateArtistSummary() => ArtistCreditLinks.Set(artistSummary, values[index].Artists, Theme[MixerColor.Accent], ArtistRequested);
             UpdateArtistSummary();
             artistSummary.IsVisible = !artistsEditing[index];
