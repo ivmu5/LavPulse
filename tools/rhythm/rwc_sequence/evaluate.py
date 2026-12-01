@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from rwc_study.models import HOP, RATE, evidence
+from rwc_study.cache import read_cache, track_arrays
 from rwc_study.study import aggregate, f1, f1_counts, local_tempos, measure, paired
 from .decoder import (
     acoustic_observations, decode_tempo, downbeat_path, generate, grid_guide, guarded_alignment,
@@ -87,7 +88,7 @@ def metrics(record, reference, downbeats, grid, estimated_downbeats):
 def summary(report, split, data, models):
     rows_by_method, errors_by_method, durations = defaultdict(list), defaultdict(list), defaultdict(list)
     for i, rec in enumerate(report):
-        with np.load(data/(rec["details"][:-5]+".npz")) as z:
+        with track_arrays(data, rec) as z:
             x = evidence(z["audit"],z["energy"])
             reference, downbeats = z["reference"], z["downbeats"]
             saved = {key[6:]:z[key] for key in z.files if key.startswith("grid__")}
@@ -170,9 +171,10 @@ def main():
         models[kind]=builder()
         models[kind].load_state_dict(torch.load(state_path,weights_only=True,map_location="cpu"))
     split=json.loads(args.split.read_text())
-    report=rows(args.data,split,args.part)
+    index, arrays = read_cache(args.data)
+    report=rows(index,split,args.part)
     args.output.mkdir(parents=True,exist_ok=True)
-    result, detail = summary(report,split,args.data,models)
+    result, detail = summary(report,split,arrays,models)
     result.update(partition=args.part,frames_per_second=100,known_regression=(args.part=="test"))
     if frozen:
         result["frozen_candidate"] = frozen["chosen"]

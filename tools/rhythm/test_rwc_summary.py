@@ -35,6 +35,10 @@ class RwcSummaryTests(unittest.TestCase):
         self.assertEqual(report["candidate_only"], 1)
         self.assertEqual(report["quality_deltas"]["at70ms"]["macro_delta_f1"], .25)
         self.assertEqual(report["median_time_ratio"], 1)
+        resumed = rwc.compare(a, {**b, "resumedRecordings": 1}, before, after)
+        self.assertEqual(resumed["paired_tracks"], 1)
+        self.assertEqual(resumed["timing_pairs"], 0)
+        self.assertIsNone(resumed["median_time_ratio"])
         with self.assertRaisesRegex(ValueError, "commits differ"):
             rwc.compare(a, {**b, "annotationCommit": "different"}, before, after)
 

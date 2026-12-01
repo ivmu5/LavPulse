@@ -23,8 +23,13 @@ The cascade selects an existing grid and then adjusts its phase. A smaller candi
 ## Resumable feature cache / Возобновляемый кэш признаков
 
     python -m rwc_study.prepare --resume --compressed --output /work/resumable /data/rwc_1.zip /data/rwc_2.zip
+    python -m rwc_study.replay /work/resumable
     python -m unittest test_rwc_cache
 
 Use the same arguments after interruption. A cache contract binds the workspace to the input archive digests and the numeric schema. It verifies each completed track's checkpoint and the checksum of its NPZ. Only damaged or incomplete tracks are repacked. The cache publishes its index after processing all declared tracks. Compression preserves the original floating-point bits and integer frame positions. Use a fresh cache directory for different inputs or a different encoding.
 
+The index points to one immutable generation directory. A reader resolves the index and its arrays together through `read_cache`. Previously published generations stay available to readers. Legacy flat NPZ directories remain readable. Delete older generations only when no reader still has their index open. Standard reports supply arrays for metric replay. Full reports are required to use the spectral and envelope features. Summary supplies an inventory and archived scores without per-track arrays.
+
 Кэш привязан к содержимому частей экспорта и версии числовой схемы. После прерывания повторите команду. Проверенные записи будут переиспользованы, а повреждённые и незавершённые таблицы — записаны заново. NPZ остаётся локальным исследовательским форматом.
+
+Индекс выбирает одно неизменяемое поколение файлов. Уже запущенные эксперименты продолжают читать своё поколение после публикации нового индекса. Старый плоский кэш читается без преобразования. Для пересчёта совпадений подходит Standard, для акустических экспериментов требуется Full. Summary сохраняет инвентарь и готовые оценки.

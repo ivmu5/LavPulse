@@ -12,6 +12,7 @@ import numpy as np
 from .models import (RATE, HOP, candidate_features, choose_candidate, event_evidence,
                     evidence, fit_events, fit_ranker, label_samples, onset_signals, phase_refine)
 from .partition import PARTS, partition
+from .cache import read_cache, track_arrays
 from rhythm_metrics import timing_errors
 
 TOLS = (30, 50, 70, 100, 180)
@@ -58,7 +59,7 @@ def grid_for(track, name):
 def load_tracks(rows, data):
     for row in rows:
         summary = row["summary"]
-        with np.load(data / (summary["details"][:-5] + ".npz")) as source:
+        with track_arrays(data, summary) as source:
             track = {
                 "row": summary, "total": round(summary["duration"] * RATE),
                 "reference": source["reference"], "signals": evidence(source["audit"], source["energy"]),
@@ -287,7 +288,8 @@ def main():
     parser.add_argument("--metadata", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    rows = json.loads((args.data/"index.json").read_text())["tracks"]
+    index, arrays = read_cache(args.data)
+    rows = index["tracks"]
     splits = partition([r["summary"] for r in rows], args.metadata)
     args.output.mkdir(exist_ok=True, parents=True)
     (args.output/"split.json").write_text(json.dumps(splits, sort_keys=True, indent=2)+"\n")
@@ -295,10 +297,10 @@ def main():
     sets = {k: [r for r in use if splits[r["summary"]["id"]][0]==k] for k in PARTS}
     for k, part in sets.items():
         print(k, len(part), dict(Counter(r["summary"]["id"][4] for r in part)), flush=True)
-    conf, event, ranker = select_configs(sets["train"], sets["dev"], args.data)
+    conf, event, ranker = select_configs(sets["train"], sets["dev"], arrays)
     (args.output/"frozen.json").write_text(json.dumps(conf, indent=2, allow_nan=False)+"\n")
     print("Frozen:", {k:v for k,v in conf.items() if not k.endswith("_dev")}, flush=True)
-    summary, results = evaluate(sets["test"], splits, args.data, conf, event, ranker)
+    summary, results = evaluate(sets["test"], splits, arrays, conf, event, ranker)
     (args.output/"test.json").write_text(json.dumps(summary, indent=2, allow_nan=False)+"\n")
     (args.output/"test_tracks.json").write_text(json.dumps(results, indent=2, allow_nan=False)+"\n")
     for method in CONTROLS+("rank","phase_fixed","phase_supervised","rank_phase","oracle"):

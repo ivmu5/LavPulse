@@ -1,52 +1,18 @@
 """Summarize and pair LavPulse RWC manifests without reading audio or feature traces."""
 
 import argparse
-from contextlib import ExitStack
 import json
 from pathlib import Path
 from statistics import mean, median
 import sys
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile
+
+from rwc_report import open_report
 
 TOLERANCES = ("at50ms", "at70ms", "at100ms")
-MAX_MANIFEST = 32 * 1024 * 1024
-
-
 def load_manifest(paths):
-    if isinstance(paths, Path):
-        paths = [paths]
-    if not paths:
-        raise ValueError("Expected an RWC run path.")
-    if all(path.suffix.lower() == ".zip" and not path.is_dir() for path in paths):
-        with ExitStack() as stack:
-            manifests = []
-            for path in paths:
-                archive = stack.enter_context(ZipFile(path))
-                manifests.extend(
-                    (archive, entry) for entry in archive.infolist()
-                    if entry.filename.rsplit("/", 1)[-1] == "manifest.json"
-                )
-            if len(manifests) != 1:
-                raise ValueError("Expected one manifest.json across the ZIP parts of one RWC run.")
-            archive, entry = manifests[0]
-            if entry.file_size > MAX_MANIFEST:
-                raise ValueError("RWC manifest exceeds 32 MiB.")
-            with archive.open(entry) as source:
-                raw = source.read(MAX_MANIFEST + 1)
-    else:
-        if len(paths) != 1:
-            raise ValueError("Only ZIP parts can be combined for one RWC run.")
-        path = paths[0]
-        if path.is_dir():
-            path = path / "manifest.json"
-        with path.open("rb") as source:
-            raw = source.read(MAX_MANIFEST + 1)
-    if len(raw) > MAX_MANIFEST:
-        raise ValueError("RWC manifest exceeds 32 MiB.")
-    manifest = json.loads(raw)
-    if not isinstance(manifest, dict) or not isinstance(manifest.get("tracks"), list):
-        raise ValueError("Expected an RWC benchmark manifest with tracks.")
-    return manifest
+    with open_report(paths) as report:
+        return report.manifest
 
 
 def observations(manifest, path, *, include_missing=False):
@@ -55,9 +21,10 @@ def observations(manifest, path, *, include_missing=False):
     seen = set()
     for row in manifest["tracks"]:
         key = row["archive"], row["id"]
-        if key in seen:
+        canonical = row["id"].casefold()
+        if canonical in seen:
             raise ValueError(f"Duplicate track identifier: {key!r}.")
-        seen.add(key)
+        seen.add(canonical)
         counts["tracks"] += 1
         if row["annotationStatus"] != "ok":
             counts["no_reference"] += 1
@@ -121,6 +88,8 @@ def describe(manifest, cards, counts):
         "annotation_domain": manifest.get("annotationDomain", "strict"),
         "detailed": manifest.get("detailed"),
         "cancelled": manifest.get("cancelled"),
+        "resumed_recordings": manifest.get("resumedRecordings"),
+        "analyzed_recordings": manifest.get("analyzedRecordings"),
         "reported_failures": len(manifest.get("failures") or []),
         **counts,
         "overall": aggregate(list(cards.values())),
@@ -151,7 +120,8 @@ def compare(baseline, candidate, before, after):
              if _positive_time(before[key][1]) and _positive_time(after[key][1])]
     same_mode = (analysis_mode(baseline) is not None and analysis_mode(baseline) == analysis_mode(candidate)
                  and baseline.get("runtime") == candidate.get("runtime")
-                 and baseline.get("os") == candidate.get("os"))
+                 and baseline.get("os") == candidate.get("os")
+                 and not baseline.get("resumedRecordings") and not candidate.get("resumedRecordings"))
     return {"paired_tracks": len(paired), "candidate_only": len(after.keys() - before.keys()),
             "baseline_only": len(before.keys() - after.keys()), "mismatched_input": len(keys) - len(paired),
             "same_annotation_commit": verified, "quality_deltas": measures,
