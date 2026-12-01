@@ -90,10 +90,15 @@ internal sealed partial class LocalTrackStore
     }
 
     /// <summary>Measures the saved MP3, analysis manifest and any associated PCM on disk.</summary>
-    public async ValueTask<long?> ReadTrackStorageSizeAsync(TrackFile file, CancellationToken token)
+    public async ValueTask<long?> ReadTrackStorageSizeAsync(TrackFile file, CancellationToken token) =>
+        (await ReadTrackStorageSummaryAsync(file, token).ConfigureAwait(false)).Total;
+
+    internal async ValueTask<(long? Audio, long? Total)> ReadTrackStorageSummaryAsync(TrackFile file, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (file.LocalPath is not { } media || FileSize(media) is not { } total) return null;
+        if (file.LocalPath is not { } media) return (file.SizeBytes, null);
+        if (FileSize(media) is not { } audio) return (null, null);
+        long total = audio;
         string analysisPath = AnalysisPath(file);
         try
         {
@@ -106,9 +111,9 @@ internal sealed partial class LocalTrackStore
             if (PcmPath(reference?.PcmFile) is { } pcm) total += FileSize(pcm) ?? 0;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException) { }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (audio, null); }
         if (DisplayMetadataPath(file) is { } metadata) total += FileSize(metadata) ?? 0;
-        return total;
+        return (audio, total);
     }
 
     private static long? FileSize(string path)

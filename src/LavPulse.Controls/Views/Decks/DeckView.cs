@@ -33,6 +33,7 @@ public sealed partial class DeckView : Border
     private readonly GraphicsView _detailCursor;
     private readonly GraphicsView _overviewCursor;
     private readonly Grid _overviewLayer;
+    private readonly Microsoft.Maui.Controls.Shapes.RectangleGeometry _overviewClip = new();
     private double _overviewProgress = 1;
     private double _overviewFrom = 1;
     private double _overviewTarget = 1;
@@ -67,7 +68,11 @@ public sealed partial class DeckView : Border
         _overview = new GraphicsView { Drawable = _overviewDrawable, HeightRequest = OverviewHeight };
         _detailCursor = new PlaybackGraphicsView { Drawable = _detailDrawable.CreateCursor(), InputTransparent = true };
         _overviewCursor = new PlaybackGraphicsView { Drawable = _overviewDrawable.CreateCursor(), InputTransparent = true };
-        _overviewLayer = new Grid { IsClippedToBounds = true, Children = { _overview, _overviewCursor } };
+        _overviewLayer = new Grid
+        {
+            HeightRequest = OverviewHeight, IsClippedToBounds = true, Children = { _overview, _overviewCursor }
+        };
+        _overviewLayer.SizeChanged += (_, _) => UpdateOverviewClip();
         SemanticProperties.SetDescription(_detail, "Детальная волна. Горизонтальный жест — перемотка, жест вверх — отмена.");
         SemanticProperties.SetDescription(_overview, "Полоса прогресса. Касание или перетаскивание — выбор позиции, жест вверх — отмена.");
         _previewLabel.HorizontalOptions = LayoutOptions.Center;
@@ -145,6 +150,7 @@ public sealed partial class DeckView : Border
     public event Action<CachedTrack, long, TrackMarkMode>? ReportMarkRequested;
     public event Action<CachedTrack, long, Guid>? BassBeatTapped;
     public event Action<CachedTrack, bool>? AdaptiveGridRequested;
+    public event Action<CachedTrack>? DisplayedTrackChanged;
 
     public void SetAdaptiveGrid(CachedTrack track, TrackBeatGrid? grid, int tapCount, IReadOnlyList<long> activeMarkers)
     {
@@ -275,6 +281,7 @@ public sealed partial class DeckView : Border
     /// <summary>Updates the playhead and suppresses the overview and gestures during a mix.</summary>
     public void Show(PlayingTrack? playing, bool canSeek, bool showOverview, bool animateOverview = false)
     {
+        if (playing is null && _track is null && !IsVisible) return;
         _canSeek = canSeek;
         _detail.InputTransparent = _overview.InputTransparent = !canSeek;
         bool revealOverview = _overviewProgress < 1 && showOverview;
@@ -323,6 +330,10 @@ public sealed partial class DeckView : Border
         _position = deck.Position;
         double localBpm = (_adaptiveGrid ?? deck.Track.Waveform.Rhythm) is { HasBeatGrid: true } rhythm
             ? rhythm.DisplayBpmAt(_position) : 0;
+        // The label displays whole BPM. A period interpolation within that
+        // number does not need another string or native label update.
+        localBpm = double.IsFinite(localBpm) && localBpm > 0
+            ? Math.Round(localBpm, MidpointRounding.AwayFromZero) : 0;
         var localKey = deck.Track.Waveform.MusicalKey;
         bool localUnknown = false;
         if (deck.Track.Waveform.MusicProfile is { } profile && profile.TryGetLocalKey(_position, out var estimated))
@@ -353,9 +364,10 @@ public sealed partial class DeckView : Border
             _displayPosition = display;
             Redraw();
         }
+        if (trackChanged) DisplayedTrackChanged?.Invoke(deck.Track);
     }
 
-    /// <summary>Advances a height-and-opacity reveal on the shared, FPS-limited display clock.</summary>
+    /// <summary>Reveals the fixed-height waveform using the shared display clock.</summary>
     internal void AdvanceOverview(double time)
     {
         if (!_overviewAnimating) return;
@@ -388,8 +400,9 @@ public sealed partial class DeckView : Border
         _overviewAnimating = _overviewFrom != target;
         if (target > 0)
         {
-            // A newly revealed overview needs its waveform geometry even at zero initial height.
+            // Reserve the slot once, then reveal only its drawing.
             _overviewLayer.IsVisible = true;
+            UpdateOverviewClip();
             _overview.Invalidate();
         }
     }
@@ -398,9 +411,20 @@ public sealed partial class DeckView : Border
     {
         if (Math.Abs(_overviewProgress - progress) < .00001) return;
         _overviewProgress = progress;
-        _overviewLayer.HeightRequest = OverviewHeight * progress;
         _overviewLayer.Opacity = progress;
         _overviewLayer.IsVisible = progress > 0;
+        UpdateOverviewClip();
+    }
+
+    private void UpdateOverviewClip()
+    {
+        if (_overviewProgress >= 1 || !_overviewLayer.IsVisible)
+        {
+            if (_overviewLayer.Clip is not null) _overviewLayer.Clip = null;
+            return;
+        }
+        _overviewClip.Rect = new Rect(0, 0, Math.Max(0, _overviewLayer.Width), OverviewHeight * _overviewProgress);
+        if (!ReferenceEquals(_overviewLayer.Clip, _overviewClip)) _overviewLayer.Clip = _overviewClip;
     }
 
     /// <summary>Restyles both timelines while retaining position and seek gestures.</summary>

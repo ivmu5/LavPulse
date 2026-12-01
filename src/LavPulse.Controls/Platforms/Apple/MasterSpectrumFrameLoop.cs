@@ -26,7 +26,7 @@ public sealed partial class MasterSpectrumView
         link?.Dispose();
     }
 
-    partial void ApplyNativeFrameRateHint(bool force)
+    partial void ApplyNativeFrameRateHint()
     {
         if (_displayLink is not { } link) return;
 

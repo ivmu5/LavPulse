@@ -33,7 +33,7 @@ public sealed partial class PlayerView : Grid
     private readonly TrackQueueView _queue = new();
     private readonly Grid _body = new() { IsClippedToBounds = true };
     private readonly ContentView _panelHost = new() { IsClippedToBounds = true, IsVisible = false };
-    private readonly VerticalStackLayout _decks = new() { Spacing = 8 };
+    private readonly Grid _decks = new() { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)] };
     private bool? _playIconPlaying;
     private bool? _autoMixAppearance;
     private bool? _repeatAppearance;
@@ -56,8 +56,8 @@ public sealed partial class PlayerView : Grid
         IsClippedToBounds = true;
         this.Add(Spectrum);
         _automix.FontSize = _settings.FontSize = MixerStyle.PhoneFont(12, 10.5);
-        _decks.Children.Add(CurrentDeck);
-        _decks.Children.Add(IncomingDeck);
+        _decks.Add(CurrentDeck);
+        _decks.Add(IncomingDeck, row: 1);
         var player = CreatePlayerLayout();
         _body.Add(player);
         this.Add(_body);

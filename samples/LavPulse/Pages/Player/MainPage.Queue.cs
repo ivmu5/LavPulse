@@ -181,6 +181,7 @@ public sealed partial class MainPage
         }
 
         _armed = file;
+        if (IsPlayerVisible) _view.PrepareNextCover(track);
         // Cover motion no longer hides the feed; reflect the newly armed
         // track immediately even while the artwork crossfade is running.
         UpdateQueue();

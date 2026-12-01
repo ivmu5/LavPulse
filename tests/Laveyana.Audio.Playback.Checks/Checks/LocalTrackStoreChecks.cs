@@ -19,6 +19,8 @@ internal static class LocalTrackStoreChecks
         long mediaBytes = new FileInfo(first.LocalPath!).Length;
         Require(await store.ReadTrackStorageSizeAsync(first, default) == mediaBytes,
             "A track without cached data did not report its MP3 size.");
+        Require(await store.ReadTrackStorageSummaryAsync(first, default) == (mediaBytes, mediaBytes),
+            "The storage card must use the same media length as the total without analysis.");
         await store.SaveQueueAsync(store.Snapshot([second, first], first));
 
         var preparation = new TrackPreparation(store.PcmDirectory);
