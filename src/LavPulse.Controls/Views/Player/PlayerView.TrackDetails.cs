@@ -29,7 +29,7 @@ public sealed partial class PlayerView
     internal void DismissTrackDetail() => CloseTrackDetail();
     internal void DismissFeedbackMenu() => RequestCloseTrackDetail();
     internal Task ShowFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu, string heading) =>
-        ShowTrackDetailAsync(menu, heading, CancellationToken.None, 440, 440, GetDropdownAnchor(trigger), preferAbove: true);
+        ShowTrackDetailAsync(menu, heading, CancellationToken.None, feedbackTrigger: trigger);
 
     internal void UpdateHeldFeedback(View trigger, AnalysisFeedbackMenu menu, PointF local, bool commit)
     {
@@ -46,9 +46,11 @@ public sealed partial class PlayerView
         }
         double x = source.X + local.X * source.Width / trigger.Width;
         double y = source.Y + local.Y * source.Height / trigger.Height;
+        menu.SetAnchor(new Point((source.X + source.Width / 2 - destination.X) * menu.Surface.Width / destination.Width,
+            (source.Y + source.Height / 2 - destination.Y) * menu.Surface.Height / destination.Height));
         var point = new Point((x - destination.X) * menu.Surface.Width / destination.Width,
             (y - destination.Y) * menu.Surface.Height / destination.Height);
-        if (commit) menu.Activate(point); else menu.Hover(point);
+        if (commit) menu.Activate(point, held: true); else menu.Hover(point);
     }
 
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
@@ -71,7 +73,7 @@ public sealed partial class PlayerView
     // An independent overlay preserves the editor's draft and native text controls.
     // Back closes the detail first; never wait on the editor's own completion.
     internal async Task ShowTrackDetailAsync(View content, string heading, CancellationToken token,
-        double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false)
+        double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false, View? feedbackTrigger = null)
     {
         if (_closeTrackDetail is not null || token.IsCancellationRequested) return;
         bool radial = content is AnalysisFeedbackMenu;
@@ -87,6 +89,7 @@ public sealed partial class PlayerView
         {
             // No rectangular panel or title bar: only the wheel itself is visible.
             card.Padding = 0; card.StrokeThickness = 0; card.BackgroundColor = Colors.Transparent;
+            card.HorizontalOptions = card.VerticalOptions = LayoutOptions.Fill;
             card.Content = content;
         }
         else
@@ -94,7 +97,7 @@ public sealed partial class PlayerView
             MixerStyle.StyleCard(card, layout);
             MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
         }
-        var overlay = new Grid { Padding = 10 };
+        var overlay = new Grid { Padding = radial ? new Thickness(0) : new Thickness(10) };
         if (radial)
         {
             var outside = new BoxView { Color = Colors.Transparent };
@@ -106,36 +109,55 @@ public sealed partial class PlayerView
         else MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
         overlay.Add(card);
         bool positioned = false;
+        void SyncFeedbackAnchor(object? sender, EventArgs args)
+        {
+            if (content is not AnalysisFeedbackMenu wheel || feedbackTrigger is null ||
+                GetDropdownAnchor(feedbackTrigger) is not { } triggerBounds ||
+                GetDropdownAnchor(wheel.Surface) is not { } surfaceBounds ||
+                surfaceBounds.Width <= 0 || surfaceBounds.Height <= 0)
+                return;
+            wheel.SetAnchor(new Point(
+                (triggerBounds.X + triggerBounds.Width / 2 - surfaceBounds.X) * wheel.Surface.Width / surfaceBounds.Width,
+                (triggerBounds.Y + triggerBounds.Height / 2 - surfaceBounds.Y) * wheel.Surface.Height / surfaceBounds.Height));
+        }
+        if (content is AnalysisFeedbackMenu anchoredWheel)
+        {
+            anchoredWheel.Surface.Loaded += SyncFeedbackAnchor;
+            anchoredWheel.Surface.SizeChanged += SyncFeedbackAnchor;
+            if (feedbackTrigger is not null) feedbackTrigger.SizeChanged += SyncFeedbackAnchor;
+        }
         overlay.SizeChanged += (_, _) =>
         {
-            double availableWidth = Math.Max(1, overlay.Width - 20), availableHeight = Math.Max(1, overlay.Height - 20);
-            double anchoredHeight = radial && anchor is { } triggerBounds
-                ? Math.Min(Math.Min(width, availableWidth), triggerBounds.Top - 18)
-                : Math.Min(340, availableHeight);
-            bool above = preferAbove && anchor is { } target && availableWidth >= 340 && anchoredHeight >= 300 &&
-                target.Top >= anchoredHeight + 18;
-            if (radial)
+            bool above = false;
+            if (content is AnalysisFeedbackMenu wheel)
             {
-                double side = above ? anchoredHeight : Math.Min(width, Math.Min(availableWidth, availableHeight));
-                card.WidthRequest = card.HeightRequest = side;
+                card.HorizontalOptions = LayoutOptions.Fill;
+                card.VerticalOptions = LayoutOptions.Fill;
+                card.WidthRequest = card.HeightRequest = -1;
+                card.TranslationX = card.TranslationY = 0;
+                SyncFeedbackAnchor(overlay, EventArgs.Empty);
             }
             else
             {
+                double availableWidth = Math.Max(1, overlay.Width - 20), availableHeight = Math.Max(1, overlay.Height - 20);
+                double anchoredHeight = Math.Min(340, availableHeight);
+                above = preferAbove && anchor is { } target && availableWidth >= 340 && anchoredHeight >= 300 &&
+                    target.Top >= anchoredHeight + 18;
                 card.WidthRequest = Math.Min(width, availableWidth);
                 card.HeightRequest = above ? anchoredHeight : Math.Min(height, availableHeight);
+                bool anchored = anchor.HasValue && (!preferAbove || above);
+                card.HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
+                card.VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
+                if (anchored && anchor is { } point)
+                {
+                    double x = Math.Clamp(point.X + (preferAbove ? point.Width / 2 - card.WidthRequest / 2 : 0) - 10,
+                        0, Math.Max(0, availableWidth - card.WidthRequest));
+                    double y = Math.Clamp((above ? point.Top - card.HeightRequest - 8 : point.Bottom) - 10,
+                        0, Math.Max(0, availableHeight - card.HeightRequest));
+                    card.TranslationX = x; card.TranslationY = y;
+                }
+                else card.TranslationX = card.TranslationY = 0;
             }
-            bool anchored = anchor.HasValue && (!preferAbove || above);
-            card.HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
-            card.VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
-            if (anchored && anchor is { } point)
-            {
-                double x = Math.Clamp(point.X + (preferAbove ? point.Width / 2 - card.WidthRequest / 2 : 0) - 10,
-                    0, Math.Max(0, availableWidth - card.WidthRequest));
-                double y = Math.Clamp((above ? point.Top - card.HeightRequest - 8 : point.Bottom) - 10,
-                    0, Math.Max(0, availableHeight - card.HeightRequest));
-                card.TranslationX = x; card.TranslationY = y;
-            }
-            else card.TranslationX = card.TranslationY = 0;
             if (!positioned)
             {
                 positioned = true;
@@ -157,7 +179,13 @@ public sealed partial class PlayerView
             _closeTrackDetail = null;
             _animateCloseTrackDetail = null;
             _detailMotion = null;
-            if (_feedbackMenu is { } menu) { menu.AnimationChanged -= SyncUiFrames; menu.FinishMotion(); _feedbackMenu = null; }
+            if (_feedbackMenu is { } menu)
+            {
+                menu.Surface.Loaded -= SyncFeedbackAnchor;
+                menu.Surface.SizeChanged -= SyncFeedbackAnchor;
+                if (feedbackTrigger is not null) feedbackTrigger.SizeChanged -= SyncFeedbackAnchor;
+                menu.AnimationChanged -= SyncUiFrames; menu.FinishMotion(); _feedbackMenu = null;
+            }
             _trackDetailHost.IsVisible = false; _trackDetailHost.Content = null;
             _body.IsEnabled = body; _panelHost.IsEnabled = panel; _actionOverlayHost.IsEnabled = editor;
             SyncUiFrames();
@@ -179,6 +207,7 @@ public sealed partial class PlayerView
         // The full-size overlay consumes new pointer gestures instead.
         if (!radial) _body.IsEnabled = _panelHost.IsEnabled = _actionOverlayHost.IsEnabled = false;
         _trackDetailHost.Content = overlay; _trackDetailHost.IsVisible = true;
+        if (radial) SyncFeedbackAnchor(overlay, EventArgs.Empty);
         try { await done.Task.WaitAsync(token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally { Finish(); }
