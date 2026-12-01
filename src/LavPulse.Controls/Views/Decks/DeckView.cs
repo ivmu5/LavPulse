@@ -129,10 +129,11 @@ public sealed partial class DeckView : Border
         var waves = new VerticalStackLayout { Spacing = 5, Children = { detailLayer, _overviewLayer } };
         var waveformRow = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 5
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 5
         };
-        waveformRow.Add(waves);
-        waveformRow.Add(_markRhythm, 1);
+        waveformRow.Add(CreateFeedbackRail());
+        waveformRow.Add(waves, 1);
+        waveformRow.Add(_markRhythm, 2);
         MixerStyle.StyleCard(this, new VerticalStackLayout { Spacing = 5, Children = { header, waveformRow } });
         Padding = new Thickness(10, 7);
 

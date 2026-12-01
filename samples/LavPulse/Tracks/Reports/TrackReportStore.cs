@@ -1,3 +1,4 @@
+using Laveyana.Audio.Playback;
 using System.Text.Json;
 
 namespace Laveyana.LavPulse.Tracks;
@@ -20,7 +21,9 @@ internal sealed class TrackReportStore(string filePath)
             return _items!.Select(x => x with
             {
                 Marks = [.. x.Marks],
-                BeatTaps = [.. (x.BeatTaps ?? [])]
+                BeatTaps = [.. (x.BeatTaps ?? [])],
+                Feedback = [.. (x.Feedback ?? [])],
+                FeedbackSnapshots = [.. (x.FeedbackSnapshots ?? [])]
             }).ToArray();
         }
         finally { _gate.Release(); }
@@ -123,6 +126,34 @@ internal sealed class TrackReportStore(string filePath)
             try { await PersistAsync(token).ConfigureAwait(false); }
             catch { _items = before; throw; }
             return taps.Count;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task AddFeedbackAsync(string id, string fileName, string title, string? artist,
+        TrackAnalysisFeedback feedback, AnalysisFeedbackSnapshot snapshot, CancellationToken token)
+    {
+        ValidateId(id);
+        if (!AnalysisFeedbackReasons.IsValid(feedback.Positive, feedback.Reason, feedback.Detail) ||
+            feedback.Frame < 0 || feedback.Frame > snapshot.TotalFrames ||
+            feedback.AdaptiveGrid != snapshot.Adaptive || feedback.SnapshotId != snapshot.Id)
+            throw new ArgumentException("Некорректная оценка анализа.");
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await EnsureLoadedAsync(token).ConfigureAwait(false);
+            int index = _items!.FindIndex(r => r.Id == id);
+            var previous = new List<TrackIssueReport>(_items);
+            var item = index < 0 ? new TrackIssueReport(id, fileName, title, artist, snapshot.Analysis, []) : _items[index];
+            var history = item.Feedback ?? [];
+            var snapshots = item.FeedbackSnapshots ?? [];
+            if (history.Length >= 20000) throw new InvalidOperationException("Достигнут лимит оценок для трека.");
+            if (!snapshots.Any(x => x.Id == snapshot.Id)) snapshots = [.. snapshots, snapshot];
+            item = item with { FileName = fileName, Title = title, Artist = artist,
+                Feedback = [.. history, feedback], FeedbackSnapshots = snapshots };
+            if (index < 0) _items.Add(item); else _items[index] = item;
+            try { await PersistAsync(token).ConfigureAwait(false); }
+            catch { _items = previous; throw; }
         }
         finally { _gate.Release(); }
     }

@@ -26,7 +26,11 @@ internal sealed record TrackIssueReport(
     public ManualBeatTap[]? EffectiveBeatTaps { get; init; }
     public AdaptiveGridResult? AdaptiveGrid { get; init; }
     public bool UseAdaptiveGrid { get; init; } = true;
+    public TrackAnalysisFeedback[] Feedback { get; init; } = [];
+    public AnalysisFeedbackSnapshot[] FeedbackSnapshots { get; init; } = [];
 }
+
+internal sealed record AnalysisFeedbackSnapshot(string Id, string Analysis, long[] BeatFrames, long[] TransientFrames, double? Bpm, float? Confidence, long TotalFrames, bool Adaptive);
 
 /// <summary>
 /// A single physical press while hearing a bass/kick beat. Position already follows

@@ -111,6 +111,8 @@ public sealed partial class MainPage : ContentPage
         _view.IncomingDeck.ReportMarkRequested += OpenReportMarker;
         _view.CurrentDeck.BassBeatTapped += RecordBassTap;
         _view.IncomingDeck.BassBeatTapped += RecordBassTap;
+        _view.CurrentDeck.AnalysisFeedbackRequested += RecordAnalysisFeedback;
+        _view.IncomingDeck.AnalysisFeedbackRequested += RecordAnalysisFeedback;
         _view.CurrentDeck.AdaptiveGridRequested += SelectAdaptiveGrid;
         _view.IncomingDeck.AdaptiveGridRequested += SelectAdaptiveGrid;
 

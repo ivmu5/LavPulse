@@ -69,6 +69,47 @@ public sealed partial class MainPage
         }
     }
 
+    private void RecordAnalysisFeedback(CachedTrack track, TrackBeatGrid? displayedGrid, TrackAnalysisFeedback feedback)
+    {
+        if (_closed) return;
+        _pendingBeatWrites = SaveAnalysisFeedbackAsync(_pendingBeatWrites, track, displayedGrid,
+            feedback with { AppVersion = DiagnosticAppVersion });
+    }
+
+    private async Task SaveAnalysisFeedbackAsync(Task previous, CachedTrack track, TrackBeatGrid? grid,
+        TrackAnalysisFeedback feedback)
+    {
+        try
+        {
+            if (_library.Find(track) is not { LocalPath: { } path })
+                throw new FileNotFoundException("Оригинальный аудиофайл недоступен.");
+            string id = Path.GetFileNameWithoutExtension(path);
+            await previous;
+            await Task.Run(async () =>
+            {
+                // Capture the actual grid selected at the gesture, not a fresh export-time rescan.
+                var waveform = track.Waveform with { Rhythm = grid };
+                string analysis = TrackAnalysisReport.Create(track.Name, waveform, track.AudioInfo, track.Title, track.Artist, track.Album);
+                long[] beats = grid?.BeatFrames.ToArray() ?? [];
+                long[] transients = grid?.TransientFrames.ToArray() ?? [];
+                using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                hash.AppendData(System.Text.Encoding.UTF8.GetBytes(analysis));
+                hash.AppendData(new[] { feedback.AdaptiveGrid ? (byte)1 : (byte)0 });
+                hash.AppendData(BitConverter.GetBytes(beats.Length));
+                hash.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(beats.AsSpan()));
+                hash.AppendData(BitConverter.GetBytes(transients.Length));
+                hash.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(transients.AsSpan()));
+                string snapshotId = Convert.ToHexString(hash.GetHashAndReset());
+                var snapshot = new AnalysisFeedbackSnapshot(snapshotId, analysis, beats, transients, grid?.Bpm,
+                    grid?.Confidence, waveform.TotalFrames, feedback.AdaptiveGrid);
+                await _reports.AddFeedbackAsync(id, track.Name, track.Title, track.Artist,
+                    feedback with { SnapshotId = snapshotId }, snapshot, CancellationToken.None);
+            });
+            if (!_closed) NotifyStatus("Диагностика", feedback.Positive ? "Положительная оценка сохранена." : "Ошибка анализа добавлена в отчёт.");
+        }
+        catch (Exception ex) { if (!_closed) NotifyStatus("Ошибка отчёта", "Не удалось сохранить оценку: " + ex.Message); }
+    }
+
     private async Task RestoreBassTapsAsync(CachedTrack track, DeckView deck)
     {
         try
@@ -158,7 +199,7 @@ public sealed partial class MainPage
         await _pendingBeatWrites;
         var reports = await _reports.ReadAllAsync(_lifetime.Token);
         return $"Треков: {reports.Length}; комментариев и участков: {reports.Sum(r => r.Marks.Count)}; " +
-            $"ручных ударов: {reports.Sum(r => r.BeatTaps?.Count ?? 0)}";
+            $"ручных ударов: {reports.Sum(r => r.BeatTaps?.Count ?? 0)}; оценок: {reports.Sum(r => r.Feedback?.Length ?? 0)}";
     }
 
     private Task<string?> ExportReportZipAsync(bool includeAudio) => ExportReportZipAsync(includeAudio, compact: false);
