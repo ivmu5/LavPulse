@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Numerics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 /// <summary>FP32 inference for the offline RWC sequence experiment.</summary>
 internal sealed class RhythmTemporalObservations
@@ -35,7 +36,8 @@ internal sealed class RhythmTemporalObservations
     {
         using var stream = File.OpenRead(path);
         if (stream.Length > 1024 * 1024) throw new InvalidDataException("Unexpected weight file size.");
-        var weights = JsonSerializer.Deserialize<Weights>(stream) ?? throw new InvalidDataException("No weights supplied.");
+        var weights = JsonSerializer.Deserialize(stream, RhythmWeightJson.Default.Weights) ??
+            throw new InvalidDataException("No weights supplied.");
         return new(weights);
     }
 
@@ -143,3 +145,6 @@ internal sealed class RhythmTemporalObservations
         return sum;
     }
 }
+
+[JsonSerializable(typeof(RhythmTemporalObservations.Weights))]
+internal sealed partial class RhythmWeightJson : JsonSerializerContext;
