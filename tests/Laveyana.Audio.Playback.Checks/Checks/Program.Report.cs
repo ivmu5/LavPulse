@@ -53,6 +53,7 @@ internal static partial class Program
             var restoredFeedback = await JsonSerializer.DeserializeAsync(input, TrackReportJson.Default.ListTrackIssueReport);
             Require(restoredFeedback?[0].Feedback.Length == 2 &&
                 restoredFeedback[0].FeedbackSnapshots.Length == 1 &&
+                ratingArchive.Entries.Count == 6 &&
                 ratingArchive.Entries.Any(e => e.FullName.EndsWith("/analysis-feedback.txt")),
                 "Annotations-only export omitted analysis ratings.");
         }
@@ -353,6 +354,7 @@ internal static partial class Program
             var saved = (await JsonSerializer.DeserializeAsync(entry, TrackReportJson.Default.ListTrackIssueReport))!.Single();
             using var manifest = new StreamReader(light.GetEntry("README.txt")!.Open());
             Require(lightErrors == 0 && light.Entries.Count == 5 && saved.AdaptiveGrid is null &&
+                !light.Entries.Any(e => e.Name == "analysis-feedback.txt") &&
                 saved.BeatTaps.SequenceEqual(annotated.BeatTaps) && saved.EffectiveBeatTaps!.SequenceEqual([captured]) &&
                 saved.Marks.SequenceEqual(annotated.Marks) && manifest.ReadToEnd().Contains("annotations-only"),
                 "Light export changed raw evidence or included derived data.");

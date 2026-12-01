@@ -138,7 +138,8 @@ internal static class TrackReportArchive
                             : string.Join(Environment.NewLine, report.Marks.Select(RenderMark)), token);
                     await WriteText(zip, baseName + "manual-beat-taps.txt",
                         RenderBeatTaps(report.BeatTaps ?? []), token);
-                    await WriteText(zip, baseName + "analysis-feedback.txt", RenderFeedback(report.Feedback ?? []), token);
+                    if (report.Feedback is { Length: > 0 } feedback)
+                        await WriteText(zip, baseName + "analysis-feedback.txt", RenderFeedback(feedback), token);
                     // Preserve exact original annotations including older reports
                     // whose diagnostic snapshot fields are unavailable.
                     await using (var output = zip.CreateEntry(baseName + "annotations.json", CompressionLevel.Fastest).Open())
