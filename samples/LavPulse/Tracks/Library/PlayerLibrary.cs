@@ -212,7 +212,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             var analysis = await preparation.AnalyzeAsync(file.LocalPath!, token, parallelKey: helper).ConfigureAwait(false);
             var run = TrackAnalysisRun.Capture(analysis.Waveform, replaceAnalysis ? "Rescan" : "Scan", helper,
-                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
             await store.SaveAnalysisAsync(file, analysis.Waveform, analysis.Info, null, token, replaceAnalysis, run)
                 .ConfigureAwait(false);
             return true;
@@ -287,7 +287,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 bool reused = savedWaveform is not null && ReferenceEquals(track.Waveform, savedWaveform);
                 await store.SaveAnalysisAsync(file, track.Waveform, track.AudioInfo, track.Path, token,
                     run: reused ? null : TrackAnalysisRun.Capture(track.Waveform, "Playback preparation", helper,
-                        System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds), reuseAnalysis: reused).ConfigureAwait(false);
+                        System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString()), reuseAnalysis: reused).ConfigureAwait(false);
             }
             catch
             {

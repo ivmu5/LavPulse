@@ -7,6 +7,12 @@ public sealed record TrackStorageReport(long? AudioBytes, long AnalysisBytes, lo
     TrackStoragePart[] AnalysisParts, long SharedCatalogBytes, long SharedReportsBytes = 0, bool Partial = false)
 {
     public TrackAnalysisRun? LastAnalysis { get; init; }
+    public double? DurationSeconds { get; init; }
+    public double? Bpm { get; init; }
+    public double? RhythmConfidence { get; init; }
+    public int? BeatCount { get; init; }
+    public int? TempoSections { get; init; }
+    public int? WaveformPoints { get; init; }
     public long DataBytes => AnalysisBytes + PcmBytes + MetadataBytes;
     public long? TotalBytes => AudioBytes is { } audio ? audio + DataBytes : null;
 }

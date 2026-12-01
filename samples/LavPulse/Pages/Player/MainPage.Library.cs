@@ -34,7 +34,10 @@ public sealed partial class MainPage
     {
         if (_closed) return;
         if (_view.Panel is TrackLibraryPanel library) library.RefreshTrackStorageSize(path);
-        _view.RefreshTrackCardStorage();
+        if (new[] { _shownCurrent, _shownIncoming }.Any(track => track is not null &&
+            _library.Find(track)?.LocalPath is { } media && string.Equals(media, path,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
+            _view.RefreshTrackCardStorage();
     });
 
     private async Task<TrackFolderSource> OpenSavedLibraryAsync()

@@ -18,6 +18,8 @@ public sealed record TrackWaveform(IReadOnlyList<WaveformPoint> Points, long Tot
     public TrackMusicProfile? MusicProfile { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public TrackAnalysisTiming? Timing { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? DecoderBackend { get; init; }
 
     /// <summary>Reads normalized interleaved stereo PCM at 48 kHz and reduces it to a bounded set of display points.
     /// Nonfinite samples become zero and samples outside [-1,1] are clamped.</summary>

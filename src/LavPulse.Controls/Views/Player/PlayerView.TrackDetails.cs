@@ -64,15 +64,17 @@ public sealed partial class PlayerView
             }
         };
         bool body = _body.IsEnabled, panel = _panelHost.IsEnabled, editor = _actionOverlayHost.IsEnabled;
+        Action? closeAction = null;
         void Finish()
         {
-            if (_closeTrackDetail is null) return;
+            if (!ReferenceEquals(_closeTrackDetail, closeAction)) return;
             _closeTrackDetail = null;
             _trackDetailHost.IsVisible = false; _trackDetailHost.Content = null;
             _body.IsEnabled = body; _panelHost.IsEnabled = panel; _actionOverlayHost.IsEnabled = editor;
             done.TrySetResult(true);
         }
-        _closeTrackDetail = Finish;
+        closeAction = Finish;
+        _closeTrackDetail = closeAction;
         close.Clicked += (_, _) => Finish();
         _body.IsEnabled = _panelHost.IsEnabled = _actionOverlayHost.IsEnabled = false;
         _trackDetailHost.Content = overlay; _trackDetailHost.IsVisible = true;
@@ -101,11 +103,20 @@ public sealed partial class PlayerView
         Add("Общий диагностический отчёт", Bytes(report.SharedReportsBytes));
         body.Add(MixerStyle.Label("Размеры — длина файлов на диске, не размер в оперативной памяти. Общие файлы не распределяются между треками.", 12, MixerColor.Muted));
         if (report.Partial) body.Add(MixerStyle.Label("Некоторые данные недоступны; отчёт неполный.", 12, MixerColor.Muted));
+        body.Add(MixerStyle.Label("Результаты анализа", 16, bold: true));
+        if (report.DurationSeconds is { } duration)
+            Add("Длительность аудио", TimeSpan.FromSeconds(Math.Clamp(duration, 0, TimeSpan.MaxValue.TotalSeconds / 2)).ToString(@"hh\:mm\:ss"));
+        if (report.Bpm is { } bpm && bpm > 0) Add("Оценка BPM", $"{bpm:0.##}");
+        if (report.RhythmConfidence is { } confidence) Add("Уверенность ритма (оценка)", $"{confidence:P0}");
+        if (report.BeatCount is { } beats) Add("Долей в сетке", beats.ToString());
+        if (report.TempoSections is { } sections) Add("Темповых участков", sections.ToString());
+        if (report.WaveformPoints is { } points) Add("Точек волновой формы", points.ToString());
         body.Add(MixerStyle.Label("Последний успешный анализ", 16, bold: true));
         if (report.LastAnalysis is { } run)
         {
             Add("Завершён", run.CompletedUtc.ToLocalTime().ToString("g"));
-            Add("Версия анализатора", run.AnalyzerVersion);
+            Add("Версия анализатора / сборки", run.AnalyzerVersion);
+            if (!string.IsNullOrEmpty(run.DecoderBackend)) Add("Декодер", run.DecoderBackend);
             Add("Режим", run.Mode);
             Add("Платформа", run.Platform + " · " + run.Architecture);
             Add("Параллельная тональность", run.ParallelKey ? "Да" : "Нет");
@@ -116,6 +127,8 @@ public sealed partial class PlayerView
                 Add("Ритм", Ms(timing.RhythmMs));
                 Add("Завершение", Ms(timing.FinalizeMs));
                 Add("Общее время анализа", Ms(timing.TotalMs));
+                if (report.DurationSeconds is { } seconds && timing.TotalMs > 0)
+                    Add("Скорость относительно воспроизведения", $"{seconds * 1000 / timing.TotalMs:0.##}×");
                 body.Add(MixerStyle.Label("Этапы могут частично перекрываться; не суммируйте их как CPU-время.", 12, MixerColor.Muted));
             }
         }

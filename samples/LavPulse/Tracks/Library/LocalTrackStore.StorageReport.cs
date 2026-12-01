@@ -17,6 +17,8 @@ internal sealed partial class LocalTrackStore
         bool partial = audio is null;
         var parts = new List<TrackStoragePart>();
         TrackAnalysisRun? last = null;
+        double? duration = null, bpm = null, confidence = null;
+        int? beats = null, sections = null, points = null;
         try
         {
             await using var stream = new FileStream(AnalysisPath(file), FileMode.Open, FileAccess.Read,
@@ -41,6 +43,16 @@ internal sealed partial class LocalTrackStore
                     _ => property.Name
                 };
                 parts.Add(new(name, bytes));
+                if (property.Name == "TotalFrames" && property.Value.ValueKind == JsonValueKind.Number &&
+                    property.Value.TryGetInt64(out long frames) && frames > 0) duration = frames / (double)PlaybackFormat.SampleRate;
+                if (property.Name == "Points" && property.Value.ValueKind == JsonValueKind.Array) points = property.Value.GetArrayLength();
+                if (property.Name == "Rhythm" && property.Value.ValueKind == JsonValueKind.Object)
+                {
+                    bpm = Number(property.Value, "Bpm");
+                    confidence = Number(property.Value, "Confidence");
+                    beats = Count(property.Value, "BeatFrames");
+                    sections = Count(property.Value, "Sections");
+                }
                 if (property.Name == "LastAnalysis" && property.Value.ValueKind == JsonValueKind.Object)
                     last = property.Value.Deserialize(TrackStoreJson.Default.TrackAnalysisRun);
                 if (property.Name == "PcmFile" && property.Value.ValueKind == JsonValueKind.String &&
@@ -53,6 +65,12 @@ internal sealed partial class LocalTrackStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { partial = true; parts.Clear(); }
         token.ThrowIfCancellationRequested();
-        return new(audio, analysis, pcm, FileSize(metadata) ?? 0, parts.ToArray(), FileSize(CatalogPath) ?? 0, Partial: partial) { LastAnalysis = last };
+        return new(audio, analysis, pcm, FileSize(metadata) ?? 0, parts.ToArray(), FileSize(CatalogPath) ?? 0, Partial: partial) { LastAnalysis = last, DurationSeconds = duration, Bpm = bpm, RhythmConfidence = confidence,
+            BeatCount = beats, TempoSections = sections, WaveformPoints = points };
+
+        static double? Number(JsonElement element, string name) => element.TryGetProperty(name, out var value) &&
+            value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double result) && double.IsFinite(result) ? result : null;
+        static int? Count(JsonElement element, string name) => element.TryGetProperty(name, out var value) &&
+            value.ValueKind == JsonValueKind.Array ? value.GetArrayLength() : null;
     }
 }

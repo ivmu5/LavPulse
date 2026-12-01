@@ -18,7 +18,7 @@ internal sealed record StoredAnalysis(long TotalFrames, int FramesPerPoint, Wave
 
     [JsonIgnore]
     public TrackWaveform Waveform => new(Array.AsReadOnly(Points), TotalFrames, FramesPerPoint)
-    { Rhythm = Rhythm, MusicalKey = MusicalKey, MusicProfile = MusicProfile, Timing = LastAnalysis?.Timing };
+    { Rhythm = Rhythm, MusicalKey = MusicalKey, MusicProfile = MusicProfile, Timing = LastAnalysis?.Timing, DecoderBackend = LastAnalysis?.DecoderBackend };
 }
 
 [JsonSerializable(typeof(TrackCatalogSnapshot))]

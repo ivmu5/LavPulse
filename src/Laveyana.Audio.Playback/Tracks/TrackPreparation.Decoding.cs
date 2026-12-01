@@ -53,6 +53,7 @@ public sealed partial class TrackPreparation
             int bits = native is WaveSampleDecoder wave ? wave.BitsPerSample : 0;
             var result = AnalyzeOrRecord(decoder, pcmPath, waveform, token, trace, parallelKey);
             if (trace is not null) trace.Decoder = backend;
+            if (!ReferenceEquals(result, waveform)) result = result with { DecoderBackend = backend };
             if (mp3) return (result, null);
             int bitrate = bits > 0 ? (int)((long)rate * channels * bits / 1000)
                 : (int)Math.Clamp(Math.Round(encodedBytes * 8d * PlaybackFormat.SampleRate /
@@ -87,6 +88,7 @@ public sealed partial class TrackPreparation
             using var managedDecoder = new Mp3PcmSource(source);
             var result = AnalyzeOrRecord(managedDecoder, pcmPath, waveform, token, trace, parallelKey);
             if (trace is not null) trace.Decoder = "NLayer";
+            if (!ReferenceEquals(result, waveform)) result = result with { DecoderBackend = "NLayer" };
             return (result, null);
         }
         if (vorbis)
