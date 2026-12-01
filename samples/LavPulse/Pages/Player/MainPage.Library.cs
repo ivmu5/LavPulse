@@ -22,7 +22,8 @@ public sealed partial class MainPage
 #endif
         library.ConfigureListActions(_settings,ShowLibraryActionsAsync,ExecuteLibrarySwipeAsync);
         library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
-        library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync);
+        library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,
+            ShowCatalogTrackActionsAsync, OpenArtistAsync);
         library.ImportFolderOpened += RecordOpeningScreen;
         library.ImportFolderClosed += root =>
             _forwardNavigation.Push(() => _view.Panel is TrackLibraryPanel panel && panel.TryReopenImportFolder(root));

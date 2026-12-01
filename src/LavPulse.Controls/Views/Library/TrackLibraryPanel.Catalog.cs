@@ -6,9 +6,10 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class TrackLibraryPanel
 {
     public void ConfigureCatalog(Func<CancellationToken, Task<CatalogTreeNode[]>> load,
-        Func<TrackFile, Task> edit, Func<TrackFile, Task> add, Func<TrackFile, Task> play)
+        Func<TrackFile, Task> edit, Func<TrackFile, Task> add, Func<TrackFile, Task> play,
+        Func<TrackFile, Task>? menu = null, Func<ArtistCreditDraft, Task>? openArtist = null)
     {
-        _catalogBrowser = new CatalogBrowserView(load, edit, add, play, _token);
+        _catalogBrowser = new CatalogBrowserView(load, edit, add, play, _token, menu: menu, openArtist: openArtist);
         _catalogHost.Content = _catalogBrowser;
         UpdateActions();
     }

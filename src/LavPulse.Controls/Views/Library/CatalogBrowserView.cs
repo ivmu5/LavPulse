@@ -9,6 +9,8 @@ internal sealed class CatalogBrowserView : Grid
     private readonly Func<TrackFile, Task> _edit, _add, _play;
     private readonly CancellationToken _token;
     private readonly bool _readOnly;
+    private readonly Func<TrackFile, Task>? _menu;
+    private readonly Func<ArtistCreditDraft, Task>? _openArtist;
     private readonly TrackListView<VisibleRow, CatalogRow> _list;
     private readonly HashSet<Guid> _expanded = [];
     private readonly Picker _mode = new();
@@ -20,10 +22,11 @@ internal sealed class CatalogBrowserView : Grid
 
     public CatalogBrowserView(Func<CancellationToken, Task<CatalogTreeNode[]>> load,
         Func<TrackFile, Task> edit, Func<TrackFile, Task> add, Func<TrackFile, Task> play, CancellationToken token,
-        bool profileMode = false, bool readOnly = false)
+        bool profileMode = false, bool readOnly = false, Func<TrackFile, Task>? menu = null,
+        Func<ArtistCreditDraft, Task>? openArtist = null)
     {
         _load = load; _edit = edit; _add = add; _play = play; _token = token;
-        _readOnly = readOnly; _mode.IsVisible = !profileMode;
+        _readOnly = readOnly; _mode.IsVisible = !profileMode; _menu = menu; _openArtist = openArtist;
         RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)];
         RowSpacing = 6;
         foreach (var text in new[] { "Композиции", "Все треки", "Исполнители" }) _mode.Items.Add(text);
@@ -119,6 +122,7 @@ internal sealed class CatalogBrowserView : Grid
         private readonly ImageButton _play = MixerStyle.IconButton("player_play.png", 34);
         private readonly ImageButton _add = MixerStyle.IconButton("player_queue_add.png", 34);
         private readonly ImageButton _edit = MixerStyle.IconButton("player_edit.png", 34);
+        private readonly Button _menuButton = MixerStyle.Button("⋯");
         private VisibleRow? _row;
 
         public CatalogRow(CatalogBrowserView owner)
@@ -130,14 +134,28 @@ internal sealed class CatalogBrowserView : Grid
             _title.LineBreakMode = _detail.LineBreakMode = LineBreakMode.TailTruncation;
             SetDetails(new VerticalStackLayout { VerticalOptions = LayoutOptions.Center, Spacing = 2, Children = { _title, _detail } });
             SetActionWidth(GridLength.Auto);
-            SetActions(new HorizontalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { _play, _add, _edit } });
+            SetActions(new HorizontalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { _play, _add, _edit, _menuButton } });
             SemanticProperties.SetDescription(_play, "Воспроизвести");
             SemanticProperties.SetDescription(_add, "В очередь");
             SemanticProperties.SetDescription(_edit, "Редактировать трек");
+            _menuButton.WidthRequest = 34; _menuButton.Padding = 0;
+            SemanticProperties.SetDescription(_menuButton, "Действия трека или карточка исполнителя");
+            _menuButton.Clicked += async (_, _) => await OpenMenuAsync();
+            TokenContextGesture.Attach(TouchBody, OpenMenuAsync);
             _expand.Clicked += (_, _) => { if (_row is { } row) _owner.Toggle(row); };
             _play.Clicked += async (_, _) => { if (_row is { } row) await _owner.ExecuteAsync(row, _owner._play, false); };
             _add.Clicked += async (_, _) => { if (_row is { } row) await _owner.ExecuteAsync(row, _owner._add, false); };
             _edit.Clicked += async (_, _) => { if (_row is { } row) await _owner.ExecuteAsync(row, _owner._edit, true); };
+        }
+
+        private async Task OpenMenuAsync()
+        {
+            if (_owner.IsBusy || _row is not { } row) return;
+            if (row.Node.File is not null && _owner._menu is { } menu)
+                await _owner.ExecuteAsync(row, menu, true);
+            else if (_owner._mode.SelectedIndex == 2 && row.Depth == 0 && row.Node.Id != Guid.Empty &&
+                _owner._openArtist is { } open)
+                await open(new(row.Node.Title, ArtistId: row.Node.Id));
         }
 
         public void Bind(VisibleRow? row)
@@ -152,6 +170,8 @@ internal sealed class CatalogBrowserView : Grid
             _expand.Text = node.Children.Length == 0 ? "·" : row.Expanded ? "⌄" : "›";
             _expand.IsEnabled = node.Children.Length > 0;
             _play.IsVisible = _add.IsVisible = _edit.IsVisible = !_owner._readOnly && node.File is not null;
+            _menuButton.IsVisible = !_owner._readOnly && (node.File is not null && _owner._menu is not null ||
+                _owner._mode.SelectedIndex == 2 && row.Depth == 0 && node.Id != Guid.Empty && _owner._openArtist is not null);
             MixerStyle.UseColor(this, BackgroundColorProperty, MixerColor.Card);
         }
     }

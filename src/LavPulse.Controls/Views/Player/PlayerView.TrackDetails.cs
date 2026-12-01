@@ -153,7 +153,7 @@ public sealed partial class PlayerView
         ? $"{ms:0.##} мс" : "Неизвестно";
 
     public async Task ShowArtistProfileAsync(ArtistProfile profile, Func<TrackFile, Task>? edit,
-        Func<TrackFile, Task>? add, Func<TrackFile, Task>? play, CancellationToken token)
+        Func<TrackFile, Task>? add, Func<TrackFile, Task>? play, CancellationToken token, Func<TrackFile, Task>? menu = null)
     {
         var avatar = new Border { WidthRequest = 72, HeightRequest = 72,
             StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 36 },
@@ -174,7 +174,8 @@ public sealed partial class PlayerView
         MixerStyle.UseColor(roles, Picker.TextColorProperty, MixerColor.Text);
         roles.SelectedIndex = 0;
         var browser = new CatalogBrowserView(_ => Task.FromResult(Filtered()), Wrap(edit), Wrap(add), Wrap(play), token,
-            profileMode: true, readOnly: edit is null && add is null && play is null);
+            profileMode: true, readOnly: edit is null && add is null && play is null,
+            menu: menu is null ? null : Wrap(menu));
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
         layout.Add(header); layout.Add(roles, row: 1); layout.Add(browser, row: 2);
         roles.SelectedIndexChanged += async (_, _) => { try { await browser.ReloadAsync(); } catch (OperationCanceledException) { } };

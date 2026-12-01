@@ -26,7 +26,8 @@ public sealed partial class MainPage
         // An import/editor may own the import gate. Its nested profile is read-only.
         bool readOnly = _view.HasTrackEditor;
         await _view.ShowArtistProfileAsync(profile, readOnly ? null : EditCatalogTrackAsync,
-            readOnly ? null : AddCatalogTrackAsync, readOnly ? null : PlayCatalogTrackAsync, token);
+            readOnly ? null : AddCatalogTrackAsync, readOnly ? null : PlayCatalogTrackAsync, token,
+            readOnly ? null : ShowCatalogTrackActionsAsync);
     });
 
     private async Task ShowTrackArtistsAsync(TrackFile file)
@@ -65,6 +66,24 @@ public sealed partial class MainPage
 
     private Task CurrentTrackInfoAsync(CachedTrack track) => _library.Find(track) is { } file
         ? RunListActionAsync(() => ShowTrackInfoAsync(file)) : Task.CompletedTask;
+
+    private async Task ShowCatalogTrackActionsAsync(TrackFile file)
+    {
+        var options = new[] { EditTrack, TrackArtists, TrackInfo, PlayNow, AddQueue };
+        var choice = await _view.ChooseActionAsync(file.Name, ContextOptions(options));
+        if (_closed) return;
+        await RunListActionAsync(async () =>
+        {
+            switch (choice)
+            {
+                case EditTrack: await EditCatalogTrackAsync(file); break;
+                case TrackArtists: await ShowTrackArtistsAsync(file); break;
+                case TrackInfo: await ShowTrackInfoAsync(file); break;
+                case PlayNow: await PlayCatalogTrackAsync(file); break;
+                case AddQueue: await AddCatalogTrackAsync(file); break;
+            }
+        });
+    }
 
     private Task CurrentTrackMenuAsync(CachedTrack track) => _library.Find(track) is { } file
         ? ShowQueueActionsAsync([QueueFile(file) ?? file], null) : Task.CompletedTask;
