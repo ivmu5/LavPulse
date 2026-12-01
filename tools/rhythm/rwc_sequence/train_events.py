@@ -9,6 +9,7 @@ from sklearn.metrics import average_precision_score
 import torch
 
 from rwc_study.models import evidence
+from rwc_study.cache import read_cache, track_arrays
 from .events import LinearObservations, TemporalObservations, infer, masked_loss, supervision
 
 SEED = 14071
@@ -19,14 +20,16 @@ FIELD = 768
 CONTEXT = 128
 
 
-def rows(data, split_map, part):
-    report = json.loads((data/"index.json").read_text())["tracks"]
+def rows(index, split_map, part):
+    if isinstance(index, Path):
+        index, _ = read_cache(index)
+    report = index["tracks"]
     return sorted((r["summary"] for r in report if r["summary"]["annotationStatus"]=="ok"
                    and split_map[r["summary"]["id"]][0]==part), key=lambda r:r["id"])
 
 
 def load(data, row):
-    with np.load(data/(row["details"][:-5]+".npz")) as z:
+    with track_arrays(data, row) as z:
         x = evidence(z["audit"], z["energy"])
         time = z["reference"]
         y, m = supervision(len(x), time, z["downbeats"])
@@ -103,8 +106,9 @@ def main():
     torch.set_num_threads(a.threads)
     a.output.mkdir(parents=True, exist_ok=True)
     split_map = json.loads(a.split.read_text())
-    train_data = [load(a.data, row) for row in rows(a.data, split_map, "train")]
-    dev = [load(a.data, row) for row in rows(a.data, split_map, "dev")]
+    index, arrays = read_cache(a.data)
+    train_data = [load(arrays, row) for row in rows(index, split_map, "train")]
+    dev = [load(arrays, row) for row in rows(index, split_map, "dev")]
     print(len(train_data), "train recordings,", len(dev), "development recordings", flush=True)
     for kind in (a.model,) if a.model else MODELS:
         history = train(kind, train_data, dev, a.output, a.steps)

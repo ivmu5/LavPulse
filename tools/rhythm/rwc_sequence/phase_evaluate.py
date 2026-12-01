@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from rwc_study.models import RATE, evidence
+from rwc_study.cache import read_cache, track_arrays
 from rwc_study.study import aggregate, f1, paired
 from .continuity import continuity_spans
 from .decoder import acoustic_observations, decode_tempo, generate, grid_guide, regularize_phase, tempo_likelihood
@@ -87,7 +88,7 @@ def evaluate(corpus, records, groups, data, model, configs):
     if phase is not None:
         refine_phase(np.array([0, 480, 960]), 1440, np.zeros(3), np.zeros(3), phase)
     for rec in records:
-        with np.load(data / (rec["details"][:-5] + ".npz")) as trace:
+        with track_arrays(data, rec) as trace:
             features = evidence(trace["audit"], trace["energy"])
             reference = trace["reference"]
             original = trace["grid__joint"]
@@ -145,9 +146,11 @@ def main():
         records = index["records"]
         groups = {r["id"]: (r["group"], r["collection"]) for r in records}
         corpus = index["corpus"]
+        arrays = args.data
     else:
         split = json.loads(args.split.read_text())
-        records = list(rows(args.data, split, args.cohort))
+        index, arrays = read_cache(args.data)
+        records = list(rows(index, split, args.cohort))
         groups = {r["id"]: (split[r["id"]][1], r["id"][4]) for r in records}
         corpus = "RWC-" + args.cohort
     configs = CANDIDATES if args.family == "phase" else SEGMENTS
@@ -159,7 +162,7 @@ def main():
         configs = {frozen["candidate"]: type(configs[frozen["candidate"]])(**frozen["settings"])}
     if not records or len(groups) != len(records):
         parser.error("No unique recordings in the selected cohort.")
-    outcome = evaluate(corpus, records, groups, args.data, model, configs)
+    outcome = evaluate(corpus, records, groups, arrays, model, configs)
     if args.cohort == "dev":
         selected, passed = choose(outcome["algorithms"], configs)
         frozen = {"cohort": "dev", "family": args.family, "candidate": selected, "passed": passed,
