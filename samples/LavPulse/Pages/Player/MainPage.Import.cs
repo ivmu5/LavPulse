@@ -58,7 +58,7 @@ public sealed partial class MainPage
                                 var draft = TrackCatalogText.Parse(proposal.Suggested);
                                 if (proposal.HasConflict || TrackCatalogText.AmbiguousCredits(proposal.Suggested.Artist) ||
                                     TrackCatalogText.AmbiguousCredits(proposal.Parsed.Artist))
-                                    conflicts.Add((canonical, new(proposal, draft)));
+                                    conflicts.Add((canonical, new TrackEditorRequest(proposal, draft) { File = canonical }));
                                 else automatic.Add((canonical, draft));
                             }
                         }

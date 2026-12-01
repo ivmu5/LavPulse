@@ -139,8 +139,9 @@ internal sealed partial class PlayerLibrary
         var parsed = TrackImportMetadata.Parse(file.Name) ?? new TrackDisplayMetadata(tags.Title, tags.Artist);
         var proposal = new TrackImportMetadataProposal(file.Name, tags.TitleFromFileName ? null : tags.Title, tags.Artist, parsed);
         var saved = await store.ReadDisplayMetadataAsync(file, token).ConfigureAwait(false);
-        return await store.ReadCatalogEditorAsync(file, proposal, token).ConfigureAwait(false) ??
+        var request = await store.ReadCatalogEditorAsync(file, proposal, token).ConfigureAwait(false) ??
             new(proposal, TrackCatalogText.Parse(saved ?? proposal.Suggested));
+        return request with { File = file };
     }
 
     internal async Task SaveCatalogEditsAsync(IReadOnlyList<(TrackFile File, TrackCatalogDraft Draft)> edits, CancellationToken token)

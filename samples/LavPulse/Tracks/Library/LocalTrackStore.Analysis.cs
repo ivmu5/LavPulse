@@ -107,6 +107,7 @@ internal sealed partial class LocalTrackStore
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        if (DisplayMetadataPath(file) is { } metadata) total += FileSize(metadata) ?? 0;
         return total;
     }
 
