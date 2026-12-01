@@ -11,7 +11,7 @@ internal static partial class MixerStyle
     private static readonly MixerColor[] ColorRoles = Enum.GetValues<MixerColor>();
     private static readonly string[] Icons =
     [
-        "automix", "cancel", "confirm", "delete", "edit", "equalizer", "file", "folder", "import", "next", "pause",
+        "automix", "cancel", "confirm", "delete", "dislike", "edit", "like", "equalizer", "file", "folder", "import", "next", "pause",
         "play", "previous", "queue", "queue_add", "recommendations", "reorder", "repeat_one", "reset", "settings"
     ];
     private const double ButtonFontSize = UiDesignTokens.ButtonFontSize;

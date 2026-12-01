@@ -85,7 +85,7 @@ public sealed partial class PlayerView
 
     public bool TryDismissActionOverlay()
     {
-        if (CloseTrackDetail()) return true;
+        if (RequestCloseTrackDetail()) return true;
         if (_actionOverlayResult is not { } result) return false;
         CompleteOverlay(result, null);
         return true;

@@ -80,11 +80,10 @@ public sealed partial class DeckView
             {
                 if (chosen) return;
                 chosen = true;
-                player.DismissTrackDetail();
+                player.DismissFeedbackMenu();
                 Publish(captured, positive, reason, detail);
             };
-            await player.ShowTrackDetailAsync(menu, positive ? "Что определено хорошо?" : "Что определено неверно?",
-                System.Threading.CancellationToken.None, 760, 550);
+            await player.ShowFeedbackMenuAsync(trigger, menu, positive ? "Что определено хорошо?" : "Что определено неверно?");
         }
         finally { _feedbackOpen = false; }
     }

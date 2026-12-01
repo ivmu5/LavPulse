@@ -81,7 +81,7 @@ public sealed partial class PlayerView : Grid
 #if WINDOWS
         InitializeNotifications();
 #endif
-        Unloaded += (_, _) => TryDismissActionOverlay();
+        Unloaded += (_, _) => { CloseTrackDetail(); TryDismissActionOverlay(); };
 
         _queue.ShowCurrent(null);
         CurrentDeck.Show(null, false);

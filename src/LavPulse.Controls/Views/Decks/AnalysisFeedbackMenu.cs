@@ -15,6 +15,10 @@ internal sealed class AnalysisFeedbackMenu : Grid
     private readonly Button _overall;
     private readonly bool _positive;
     private int _selected = -1;
+    private double? _start;
+    private bool _moving;
+    internal bool NeedsFrames => _moving;
+    internal event Action? AnimationChanged;
     public event Action<string, string?>? Chosen;
 
     internal AnalysisFeedbackMenu(bool positive)
@@ -67,7 +71,27 @@ internal sealed class AnalysisFeedbackMenu : Grid
         for (int i = 0; i < _reasons.Length; i++)
             MixerStyle.UseColor(_reasons[i], BackgroundColorProperty, i == index ? MixerColor.Selected : MixerColor.Button);
         _detailScroll.IsVisible = true;
+        _detailScroll.Opacity = 0;
+        _detailScroll.Scale = .96;
+        _start = null; _moving = true;
         ArrangeMenu();
+        AnimationChanged?.Invoke();
+    }
+
+    internal void Advance(double time)
+    {
+        if (!_moving) return;
+        _start ??= time;
+        double t = Math.Clamp((time - _start.Value) / .14, 0, 1);
+        double progress = PlayerMotion.Ease(t);
+        _detailScroll.Opacity = progress;
+        _detailScroll.Scale = .96 + .04 * progress;
+        if (t >= 1) { FinishMotion(); AnimationChanged?.Invoke(); }
+    }
+
+    internal void FinishMotion()
+    {
+        _moving = false; _detailScroll.Opacity = _detailScroll.Scale = 1;
     }
 
     private void ArrangeMenu()
