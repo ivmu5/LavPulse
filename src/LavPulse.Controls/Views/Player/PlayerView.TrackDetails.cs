@@ -7,6 +7,9 @@ public sealed partial class PlayerView
 {
     private readonly ContentView _trackDetailHost = new() { IsVisible = false, ZIndex = 110 };
     private Action? _closeTrackDetail;
+    private DetailMotion? _detailMotion;
+    private StorageChartView? _storageChart;
+    private AnalysisFeedbackMenu? _feedbackMenu;
     public Func<TrackFile, CancellationToken, Task<TrackEditorDetails>>? TrackDetailsRequested { get; set; }
     public Func<ArtistCreditDraft, Task>? ArtistRequested { get; set; }
     public bool HasTrackEditor => _actionOverlayResult is not null;
@@ -23,6 +26,9 @@ public sealed partial class PlayerView
     }
 
     internal void DismissTrackDetail() => CloseTrackDetail();
+    internal Task ShowFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu, string heading) =>
+        ShowTrackDetailAsync(menu, heading, CancellationToken.None, 620, 340, GetDropdownAnchor(trigger), preferAbove: true);
+
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
         ShowTrackDetailAsync(content, heading, CancellationToken.None, 260, 310, GetDropdownAnchor(trigger));
 
@@ -35,7 +41,7 @@ public sealed partial class PlayerView
     // An independent overlay preserves the editor's draft and native text controls.
     // Back closes the detail first; never wait on the editor's own completion.
     internal async Task ShowTrackDetailAsync(View content, string heading, CancellationToken token,
-        double width = 720, double height = 780, Rect? anchor = null)
+        double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false)
     {
         if (_closeTrackDetail is not null || token.IsCancellationRequested) return;
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -51,26 +57,49 @@ public sealed partial class PlayerView
         var overlay = new Grid { Padding = 10 };
         MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
         overlay.Add(card);
-        if (anchor is not null) { card.HorizontalOptions = LayoutOptions.Start; card.VerticalOptions = LayoutOptions.Start; }
+        bool positioned = false;
         overlay.SizeChanged += (_, _) =>
         {
-            if (overlay.Width > 20) card.WidthRequest = Math.Min(width, overlay.Width - 20);
-            if (overlay.Height > 20) card.HeightRequest = Math.Min(height, overlay.Height - 20);
-            if (anchor is { } a)
+            double availableWidth = Math.Max(1, overlay.Width - 20), availableHeight = Math.Max(1, overlay.Height - 20);
+            card.WidthRequest = Math.Min(width, availableWidth);
+            card.HeightRequest = Math.Min(height, availableHeight);
+            bool above = preferAbove && anchor is { } target && availableWidth >= 540 && target.Top >= card.HeightRequest + 18;
+            bool anchored = anchor.HasValue && (!preferAbove || above);
+            card.HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
+            card.VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
+            if (anchored && anchor is { } point)
             {
-                double x = Math.Clamp(a.Left - 10, 0, Math.Max(0, overlay.Width - 20 - card.WidthRequest));
-                double y = Math.Clamp(a.Bottom - 10, 0, Math.Max(0, overlay.Height - 20 - card.HeightRequest));
+                double x = Math.Clamp(point.X + (preferAbove ? point.Width / 2 - card.WidthRequest / 2 : 0) - 10,
+                    0, Math.Max(0, availableWidth - card.WidthRequest));
+                double y = Math.Clamp((above ? point.Top - card.HeightRequest - 8 : point.Bottom) - 10,
+                    0, Math.Max(0, availableHeight - card.HeightRequest));
                 card.TranslationX = x; card.TranslationY = y;
             }
+            else card.TranslationX = card.TranslationY = 0;
+            if (!positioned)
+            {
+                positioned = true;
+                if (!_uiFramesSuspended) { _detailMotion = new DetailMotion(card, above); SyncUiFrames(); }
+                else card.Opacity = 1;
+            }
         };
+        card.Opacity = 0;
+        if (content is AnalysisFeedbackMenu feedback)
+        {
+            _feedbackMenu = feedback;
+            feedback.AnimationChanged += SyncUiFrames;
+        }
         bool body = _body.IsEnabled, panel = _panelHost.IsEnabled, editor = _actionOverlayHost.IsEnabled;
         Action? closeAction = null;
         void Finish()
         {
             if (!ReferenceEquals(_closeTrackDetail, closeAction)) return;
             _closeTrackDetail = null;
+            _detailMotion = null;
+            if (_feedbackMenu is { } menu) { menu.AnimationChanged -= SyncUiFrames; menu.FinishMotion(); _feedbackMenu = null; }
             _trackDetailHost.IsVisible = false; _trackDetailHost.Content = null;
             _body.IsEnabled = body; _panelHost.IsEnabled = panel; _actionOverlayHost.IsEnabled = editor;
+            SyncUiFrames();
             done.TrySetResult(true);
         }
         closeAction = Finish;
@@ -85,19 +114,10 @@ public sealed partial class PlayerView
 
     public async Task ShowStorageReportAsync(TrackStorageReport report, CancellationToken token)
     {
+        if (_closeTrackDetail is not null) return;
         var body = new VerticalStackLayout { Spacing = 7 };
-        body.Add(MixerStyle.Label("Файлы трека", 16, bold: true));
-        Add("Аудиофайл (включая встроенные теги и обложку)", Bytes(report.AudioBytes));
-        Add("PCM-кэш", Bytes(report.PcmBytes));
-        Add("Анализ (JSON)", Bytes(report.AnalysisBytes));
-        Add("Локальные метаданные", Bytes(report.MetadataBytes));
-        Add("Всего данных трека", Bytes(report.DataBytes));
-        Add("Итого", Bytes(report.TotalBytes));
-        if (report.AnalysisParts.Length > 0)
-        {
-            body.Add(MixerStyle.Label("Состав файла анализа", 15, bold: true));
-            foreach (var part in report.AnalysisParts) Add(part.Name, Bytes(part.Bytes));
-        }
+        var chart = new StorageChartView(report, Theme);
+        body.Add(chart);
         body.Add(MixerStyle.Label("Общие файлы медиатеки (не входят в итог трека)", 14, bold: true));
         Add("Каталог исполнителей и композиций", Bytes(report.SharedCatalogBytes));
         Add("Общий диагностический отчёт", Bytes(report.SharedReportsBytes));
@@ -133,7 +153,16 @@ public sealed partial class PlayerView
             }
         }
         else body.Add(MixerStyle.Label("Измерения отсутствуют. Они появятся при следующем анализе.", 13, MixerColor.Muted));
-        await ShowTrackDetailAsync(new ScrollView { Content = body }, "Информация о треке", token);
+        _storageChart = chart;
+        chart.AnimationChanged += SyncUiFrames;
+        try { await ShowTrackDetailAsync(new ScrollView { Content = body }, "Информация о треке", token); }
+        finally
+        {
+            chart.AnimationChanged -= SyncUiFrames;
+            chart.FinishMotion();
+            if (ReferenceEquals(_storageChart, chart)) _storageChart = null;
+            SyncUiFrames();
+        }
 
         void Add(string name, string value)
         {
@@ -141,6 +170,42 @@ public sealed partial class PlayerView
             row.Add(MixerStyle.Label(name, 13, MixerColor.Muted)); row.Add(MixerStyle.Label(value, 13, bold: true), 1);
             body.Add(row);
         }
+    }
+
+    private void AdvanceDetailFrames(double time)
+    {
+        if (_detailMotion is { } motion && motion.Advance(time)) _detailMotion = null;
+        _storageChart?.Advance(time);
+        _feedbackMenu?.Advance(time);
+    }
+
+    private void FinishDetailFrames()
+    {
+        _detailMotion?.Finish(); _detailMotion = null;
+        _storageChart?.FinishMotion(); _feedbackMenu?.FinishMotion();
+    }
+
+    private sealed class DetailMotion
+    {
+        private readonly Border _card;
+        private readonly bool _above;
+        private double? _start;
+        public DetailMotion(Border card, bool above)
+        {
+            _card = card; _above = above;
+            card.AnchorY = above ? 1 : .5;
+            card.Scale = .92; card.Opacity = 0;
+        }
+        public bool Advance(double time)
+        {
+            _start ??= time;
+            double t = Math.Clamp((time - _start.Value) / .16, 0, 1);
+            double eased = PlayerMotion.Ease(t);
+            _card.Scale = .92 + .08 * eased; _card.Opacity = eased;
+            if (t < 1) return false;
+            Finish(); return true;
+        }
+        public void Finish() { _card.Scale = 1; _card.Opacity = 1; _card.AnchorY = .5; }
     }
 
     internal static string Bytes(long? count)

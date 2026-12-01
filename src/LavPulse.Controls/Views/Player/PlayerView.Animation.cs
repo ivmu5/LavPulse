@@ -53,7 +53,8 @@ public sealed partial class PlayerView
 
     private void SyncUiFrames()
     {
-        bool needed = !_uiFramesSuspended && (_overlayReveal is not null || (Panel switch
+        bool needed = !_uiFramesSuspended && (_overlayReveal is not null || _detailMotion is not null || _storageChart?.NeedsFrames == true ||
+            _feedbackMenu?.NeedsFrames == true || (Panel switch
         {
             TrackLibraryPanel library => library.NeedsScanFrames,
             null => _queueAnimating || _deckEntrance is not null || _deckExit is not null ||
@@ -70,12 +71,14 @@ public sealed partial class PlayerView
     private void DrawUiFrame(double time)
     {
         AdvanceOverlayReveal(time);
+        AdvanceDetailFrames(time);
         if (Panel is TrackLibraryPanel library)
         {
             library.DrawScanFrame(time);
+            SyncUiFrames();
             return;
         }
-        if (Panel is not null) return;
+        if (Panel is not null) { SyncUiFrames(); return; }
         if (_queueAnimating) _queue.DrawFrame(time);
         if (_deckEntrance is { } entrance && entrance.Advance(time)) _deckEntrance = null;
         if (_deckExit is { } exit && exit.Advance(time))
@@ -239,6 +242,7 @@ public sealed partial class PlayerView
         CancelPreviousHold();
         _uiFramesSuspended = true;
         FinishOverlayReveal();
+        FinishDetailFrames();
         Spectrum.Stop();
         SuspendPlayerAnimations();
     }
