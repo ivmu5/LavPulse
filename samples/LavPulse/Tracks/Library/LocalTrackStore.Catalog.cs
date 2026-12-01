@@ -115,7 +115,7 @@ internal sealed partial class LocalTrackStore
         {
             var display = TrackCatalog.Draft(r, index.Artists).Display;
             return new TrackParentOption(r.Id, (display.Artist is null ? "" : display.Artist + " — ") + display.Title +
-                (r.MediaKey is null ? " (без аудио)" : ""));
+                (r.MediaKey is null ? " (без аудио)" : ""), r.ParentId);
         }).OrderBy(r => r.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 }

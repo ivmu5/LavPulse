@@ -145,7 +145,7 @@ internal sealed partial class PlayerLibrary
 
     internal async Task SaveCatalogEditsAsync(IReadOnlyList<(TrackFile File, TrackCatalogDraft Draft)> edits, CancellationToken token)
     {
-        await store.SaveCatalogBatchAsync(edits, token).ConfigureAwait(false);
+        await Task.Run(() => store.SaveCatalogBatchAsync(edits, token), token).ConfigureAwait(false);
         lock (_cacheGate)
         {
             foreach (var entry in _decodedFiles)

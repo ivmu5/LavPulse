@@ -141,14 +141,24 @@ public sealed partial class PlayerView
             BuildVersions();
 
             fields.Add(MixerStyle.Label("Родительская запись", 16, bold: true));
-            var available = parents.Where(p => p.Id != request.RecordingId).ToArray();
+            var blocked = new HashSet<Guid>();
+            if (request.RecordingId is { } ownId)
+            {
+                var descendants = parents.Where(p => p.ParentId.HasValue).ToLookup(p => p.ParentId!.Value);
+                var pending = new Stack<Guid>();
+                pending.Push(ownId);
+                while (pending.TryPop(out var id))
+                    if (blocked.Add(id))
+                        foreach (var child in descendants[id]) pending.Push(child.Id);
+            }
+            var available = parents.Where(p => !blocked.Contains(p.Id)).ToArray();
             var picker = new Picker { Title = "Связь композиции" };
             MixerStyle.UseColor(picker, Picker.TextColorProperty, MixerColor.Text);
             picker.Items.Add("Автоматически по композиции");
             picker.Items.Add("Самостоятельный трек");
             foreach (var parent in available) picker.Items.Add(parent.Label);
-            int selected = values[index].AutoGroup ? 0 : values[index].ParentId is { } id
-                ? Array.FindIndex(available, a => a.Id == id) + 2 : 1;
+            int parentIndex = values[index].ParentId is { } parentId ? Array.FindIndex(available, a => a.Id == parentId) : -1;
+            int selected = values[index].AutoGroup ? 0 : parentIndex >= 0 ? parentIndex + 2 : 1;
             picker.SelectedIndex = Math.Clamp(selected, 0, picker.Items.Count - 1);
             picker.SelectedIndexChanged += (_, _) =>
             {

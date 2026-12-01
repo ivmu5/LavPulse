@@ -63,6 +63,9 @@ internal static class TrackCatalog
             media[key] = id;
         }
 
+        // Reject an explicitly requested cycle before automatic regrouping can hide it.
+        Validate(new TrackCatalogSnapshot(artists.Values.ToArray(), records.Values.ToArray()));
+
         // Recompute automatic links only. Explicit parent choices and manual roots are preserved.
         var roots = records.Values.Where(r => r.ParentId is null || r.AutomaticParent && IsOriginal(r.Versions))
             .Where(r => IsOriginal(r.Versions) && r.Artists.Length > 0)
