@@ -94,6 +94,10 @@ public sealed partial class TrackLibraryPanel : ContentView
     private readonly Label _heading = MixerStyle.Label("Медиатека", MixerStyle.PhoneFont(23, 20), bold: true);
     private readonly Button _pick = MixerStyle.Button("Открыть папку", icon: "player_folder.png");
     private readonly Button _edit = MixerStyle.Button("Редактирование", icon: "player_edit.png");
+    private readonly Button _catalogModeButton = MixerStyle.Button("Композиции");
+    private readonly ContentView _catalogHost = new() { IsVisible = false };
+    private CatalogBrowserView? _catalogBrowser;
+    private bool _catalogMode;
     private readonly Button _back = MixerStyle.Button("Назад", primary: true);
     private readonly TapGestureRecognizer _outsideSwipe = new();
     private LibraryTreeItem? _revealed;
@@ -134,6 +138,7 @@ public sealed partial class TrackLibraryPanel : ContentView
         };
         _pick.Clicked += async (_, _) => await RunAsync(PickAsync, "Не удалось открыть папку");
         _edit.Clicked += (_, _) => SetEditing(!_editing);
+        _catalogModeButton.Clicked += async (_, _) => await RunAsync(ToggleCatalogAsync, "Не удалось открыть композиции");
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
         _heading.VerticalOptions = LayoutOptions.Center;
         SemanticProperties.SetHeadingLevel(_heading, SemanticHeadingLevel.Level1);
@@ -162,7 +167,7 @@ public sealed partial class TrackLibraryPanel : ContentView
         {
             Spacing = 8,
             VerticalOptions = LayoutOptions.Start,
-            Children = { _pick, _scanActions }
+            Children = { _pick, _catalogModeButton, _scanActions }
         };
 
         _tree = new TrackListView<TreeRow, LibraryTreeItem>(() => new LibraryTreeItem(this),
@@ -200,7 +205,7 @@ public sealed partial class TrackLibraryPanel : ContentView
         // sidebar the same controls get an independent bounded viewport.
         layout.Add(operationScroll, 1, 1);
         layout.Add(actions, 1, 2);
-        layout.Add(new Grid { Children = { _tree, _scanPanel } }, 1, 3);
+        layout.Add(new Grid { Children = { _tree, _scanPanel, _catalogHost } }, 1, 3);
         layout.Add(footer, 1, 4);
         var host = new Grid { Children = { layout } };
         bool wide = false;
@@ -246,6 +251,11 @@ public sealed partial class TrackLibraryPanel : ContentView
 
     public bool TryReturnToSavedLibrary()
     {
+        if (_catalogMode)
+        {
+            if (!_busy && _catalogBrowser?.IsBusy != true) _ = RunAsync(ToggleCatalogAsync, "Не удалось открыть папки");
+            return true;
+        }
         if (_local || _rows.Count == 0) return false;
         if (_busy) return true;
         var root = _rows[0].Folders[0];
@@ -271,6 +281,7 @@ public sealed partial class TrackLibraryPanel : ContentView
         _closed = true;
         _session.Cancel();
         _metadataCache.Clear();
+        _catalogBrowser?.Clear();
         ResetFolderSizes();
         ResetEditing();
         ClearScanRows();
@@ -379,8 +390,11 @@ public sealed partial class TrackLibraryPanel : ContentView
     private void UpdateActions()
     {
         _pick.IsEnabled = _edit.IsEnabled = !_busy;
-        _pick.IsVisible = _scanBatch is null;
-        _edit.IsVisible = _scanBatch is null && _local && _selected is not null && !_editing;
+        _catalogModeButton.IsVisible = _catalogBrowser is not null && _local && _scanBatch is null;
+        _catalogModeButton.IsEnabled = !_busy && !_editing;
+        _catalogModeButton.Text = _catalogMode ? "Папки" : "Композиции";
+        _pick.IsVisible = _scanBatch is null && !_catalogMode;
+        _edit.IsVisible = !_catalogMode && _scanBatch is null && _local && _selected is not null && !_editing;
         _back.Text = _editing ? "Готово" : "Назад";
         _back.IsEnabled = !_busy;
         _back.IsVisible = _scanBatch is null;
@@ -389,7 +403,7 @@ public sealed partial class TrackLibraryPanel : ContentView
             SelectionActionRequested is not null);
         MixerStyle.SetListEditButton(_edit, _editing);
         if (!_editing) _edit.Text = "Редактировать";
-        _scanActions.IsVisible = _local && _scanBatch is null;
+        _scanActions.IsVisible = !_catalogMode && _local && _scanBatch is null;
         _scanActions.IsEnabled = !_busy && _selected is not null;
         UpdateScanModeDescription();
         foreach (var view in _tree.RealizedRows) view.UpdateRow();

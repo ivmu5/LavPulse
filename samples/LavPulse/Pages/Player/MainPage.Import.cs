@@ -26,7 +26,8 @@ public sealed partial class MainPage
         {
             await (_restoreQueue ??= RestoreLocalQueueAsync());
             await _importGate.WaitAsync(token);
-            var conflicts = new List<(TrackFile File, TrackImportMetadataProposal Proposal)>();
+            var conflicts = new List<(TrackFile File, TrackEditorRequest Request)>();
+            var automatic = new List<(TrackFile File, TrackCatalogDraft Draft)>();
             var inspected = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             var changedMetadata = new HashSet<string>(inspected.Comparer);
             int metadataErrors = 0;
@@ -54,12 +55,11 @@ public sealed partial class MainPage
                         {
                             if (await _library.InspectImportMetadataAsync(local, token) is { } proposal)
                             {
-                                if (proposal.HasConflict) conflicts.Add((canonical, proposal));
-                                else
-                                {
-                                    await _library.SetImportedMetadataAsync(canonical, proposal.Suggested, token);
-                                    changedMetadata.Add(path);
-                                }
+                                var draft = TrackCatalogText.Parse(proposal.Suggested);
+                                if (proposal.HasConflict || TrackCatalogText.AmbiguousCredits(proposal.Suggested.Artist) ||
+                                    TrackCatalogText.AmbiguousCredits(proposal.Parsed.Artist))
+                                    conflicts.Add((canonical, new(proposal, draft)));
+                                else automatic.Add((canonical, draft));
                             }
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -85,22 +85,32 @@ public sealed partial class MainPage
                         Stopwatch.GetElapsedTime(lastCheckpoint) < ImportCheckpointInterval)) continue;
                     await FlushAsync();
                 }
+                if (pending > 0) await FlushAsync();
+                if (automatic.Count > 0)
+                {
+                    try
+                    {
+                        await _library.SaveCatalogEditsAsync(automatic, token);
+                        foreach (var edit in automatic) changedMetadata.Add(edit.File.LocalPath!);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    { metadataErrors += automatic.Count; Debug.WriteLine(ex); }
+                }
                 if (conflicts.Count > 0 && !_closed)
                 {
-                    if (pending > 0) await FlushAsync();
-                    var choices = await _view.ReviewImportMetadataAsync(conflicts.Select(x => x.Proposal).ToArray(), token);
+                    var choices = await _view.ReviewTrackCatalogAsync(conflicts.Select(x => x.Request).ToArray(),
+                        await _trackStore.ReadParentOptionsAsync(token),
+                        (await _trackStore.ReadCatalogAsync(token)).Artists, token);
                     if (choices is not null)
                     {
-                        for (int i = 0; i < choices.Length; i++)
+                        try
                         {
-                            try
-                            {
-                                await _library.SetImportedMetadataAsync(conflicts[i].File, choices[i], token);
-                                changedMetadata.Add(conflicts[i].File.LocalPath!);
-                            }
-                            catch (Exception ex) when (ex is not OperationCanceledException)
-                            { metadataErrors++; Debug.WriteLine(ex); }
+                            var edits = choices.Select((choice, i) => (conflicts[i].File, choice)).ToArray();
+                            await _library.SaveCatalogEditsAsync(edits, token);
+                            foreach (var edit in edits) changedMetadata.Add(edit.File.LocalPath!);
                         }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        { metadataErrors += conflicts.Count; Debug.WriteLine(ex); }
                     }
                 }
                 if (!_closed && changedMetadata.Count > 0)

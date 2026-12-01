@@ -163,7 +163,10 @@ internal static class TrackCatalog
                 .OrderBy(n => n.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
             TrackFile? file = r.MediaKey is { } key && files.TryGetValue(key, out var found) ? found : null;
             var display = Draft(r, artists).Display;
-            nodes[r.Id] = file is null && descendants.Length == 0 ? null : new(r.Id, display.Title, display.Artist, file, descendants);
+            nodes[r.Id] = file is null && descendants.Length == 0 ? null : new(r.Id, display.Title, display.Artist, file, descendants)
+            {
+                Credits = r.Artists.Concat(r.Versions.SelectMany(v => v.Artists)).Select(c => artists[c.ArtistId]).DistinctBy(a => a.Id).ToArray()
+            };
         }
         return roots.Select(r => nodes[r.Id]).OfType<CatalogTreeNode>()
             .OrderBy(n => n.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();

@@ -25,7 +25,10 @@ public sealed record TrackCatalogSnapshot(CatalogArtist[] Artists, CatalogRecord
 public sealed record TrackParentOption(Guid Id, string Label);
 public sealed record TrackEditorRequest(TrackImportMetadataProposal Proposal, TrackCatalogDraft Initial,
     Guid? RecordingId = null);
-public sealed record CatalogTreeNode(Guid Id, string Title, string? Artist, TrackFile? File, CatalogTreeNode[] Children);
+public sealed record CatalogTreeNode(Guid Id, string Title, string? Artist, TrackFile? File, CatalogTreeNode[] Children)
+{
+    public CatalogArtist[] Credits { get; init; } = [];
+}
 
 public static class TrackCatalogText
 {

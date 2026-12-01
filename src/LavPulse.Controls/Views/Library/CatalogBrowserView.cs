@@ -1,0 +1,155 @@
+using System.Threading;
+using Laveyana.Audio.Playback;
+
+namespace Laveyana.LavPulse.Controls;
+
+internal sealed class CatalogBrowserView : Grid
+{
+    private readonly Func<CancellationToken, Task<CatalogTreeNode[]>> _load;
+    private readonly Func<TrackFile, Task> _edit, _add, _play;
+    private readonly CancellationToken _token;
+    private readonly TrackListView<VisibleRow, CatalogRow> _list;
+    private readonly HashSet<Guid> _expanded = [];
+    private readonly Picker _mode = new();
+    private readonly Label _status = MixerStyle.Label("", 12, MixerColor.Muted);
+    private CatalogTreeNode[] _roots = [];
+    public bool IsBusy { get; private set; }
+
+    private sealed record VisibleRow(CatalogTreeNode Node, int Depth, bool Expanded);
+
+    public CatalogBrowserView(Func<CancellationToken, Task<CatalogTreeNode[]>> load,
+        Func<TrackFile, Task> edit, Func<TrackFile, Task> add, Func<TrackFile, Task> play, CancellationToken token)
+    {
+        _load = load; _edit = edit; _add = add; _play = play; _token = token;
+        RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)];
+        RowSpacing = 6;
+        foreach (var text in new[] { "Композиции", "Все треки", "Исполнители" }) _mode.Items.Add(text);
+        MixerStyle.UseColor(_mode, Picker.TextColorProperty, MixerColor.Text);
+        _mode.SelectedIndex = 0;
+        _list = new TrackListView<VisibleRow, CatalogRow>(() => new CatalogRow(this), (row, item, _) => row.Bind(item), row => row.Bind(null));
+        this.Add(_mode); this.Add(_list, row: 1); this.Add(_status, row: 2);
+        _mode.SelectedIndexChanged += (_, _) => Publish();
+    }
+
+    public async Task ReloadAsync()
+    {
+        _roots = await _load(_token);
+        _token.ThrowIfCancellationRequested();
+        Publish();
+    }
+
+    public void Clear()
+    {
+        _roots = []; _expanded.Clear(); _list.SetItems([]);
+    }
+
+    private CatalogTreeNode[] FlattenFiles()
+    {
+        var result = new List<CatalogTreeNode>();
+        var pending = new Stack<CatalogTreeNode>(_roots.Reverse());
+        while (pending.TryPop(out var node))
+        {
+            if (node.File is not null) result.Add(node with { Children = [] });
+            foreach (var child in node.Children.Reverse()) pending.Push(child);
+        }
+        return result.OrderBy(n => n.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
+    private void Publish()
+    {
+        if (_token.IsCancellationRequested) return;
+        var roots = _roots;
+        if (_mode.SelectedIndex == 1) roots = FlattenFiles();
+        if (_mode.SelectedIndex == 2)
+        {
+            var all = FlattenFiles();
+            roots = all.SelectMany(n => n.Credits.Select(a => (Artist: a, Node: n)))
+                .GroupBy(p => p.Artist.Id)
+                .Select(g => new CatalogTreeNode(g.Key, g.First().Artist.Name, null, null, g.Select(p => p.Node).ToArray()))
+                .OrderBy(n => n.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            var unknown = all.Where(n => n.Credits.Length == 0).ToArray();
+            if (unknown.Length > 0) roots = [.. roots, new(Guid.Empty, "Неизвестный исполнитель", null, null, unknown)];
+        }
+        var rows = new List<VisibleRow>();
+        var parents = new List<int>();
+        var work = new Stack<(CatalogTreeNode Node, int Depth, int Parent)>();
+        foreach (var root in roots.Reverse()) work.Push((root, 0, -1));
+        while (work.TryPop(out var item))
+        {
+            int index = rows.Count;
+            bool expanded = item.Node.Children.Length > 0 && _expanded.Contains(item.Node.Id);
+            rows.Add(new(item.Node, item.Depth, expanded)); parents.Add(item.Parent);
+            if (expanded)
+                foreach (var child in item.Node.Children.Reverse()) work.Push((child, item.Depth + 1, index));
+        }
+        _list.SetItems(rows, "Нет треков", parents.ToArray());
+        _status.Text = $"{roots.Length} групп · {FlattenFiles().Length} аудиозаписей";
+    }
+
+    private void Toggle(VisibleRow row)
+    {
+        if (IsBusy || row.Node.Children.Length == 0) return;
+        if (!_expanded.Add(row.Node.Id)) _expanded.Remove(row.Node.Id);
+        Publish();
+    }
+
+    private async Task ExecuteAsync(VisibleRow row, Func<TrackFile, Task> action, bool reload)
+    {
+        if (IsBusy || _token.IsCancellationRequested || row.Node.File is not { } file) return;
+        IsBusy = true; _mode.IsEnabled = false;
+        try
+        {
+            await action(file);
+            if (reload && !_token.IsCancellationRequested) await ReloadAsync();
+        }
+        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        catch (Exception ex) { _status.Text = ex.Message; }
+        finally { IsBusy = false; _mode.IsEnabled = true; }
+    }
+
+    private sealed class CatalogRow : TrackListRow
+    {
+        private readonly CatalogBrowserView _owner;
+        private readonly Button _expand = MixerStyle.Button("");
+        private readonly Label _title = MixerStyle.Label("", 13, bold: true);
+        private readonly Label _detail = MixerStyle.Label("", 10, MixerColor.Muted);
+        private readonly ImageButton _play = MixerStyle.IconButton("player_play.png", 34);
+        private readonly ImageButton _add = MixerStyle.IconButton("player_queue_add.png", 34);
+        private readonly ImageButton _edit = MixerStyle.IconButton("player_edit.png", 34);
+        private VisibleRow? _row;
+
+        public CatalogRow(CatalogBrowserView owner)
+        {
+            _owner = owner;
+            _expand.WidthRequest = 34; _expand.MinimumHeightRequest = 32; _expand.Padding = 0;
+            AddLeading(_expand);
+            _title.MaxLines = _detail.MaxLines = 1;
+            _title.LineBreakMode = _detail.LineBreakMode = LineBreakMode.TailTruncation;
+            SetDetails(new VerticalStackLayout { VerticalOptions = LayoutOptions.Center, Spacing = 2, Children = { _title, _detail } });
+            SetActionWidth(GridLength.Auto);
+            SetActions(new HorizontalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { _play, _add, _edit } });
+            SemanticProperties.SetDescription(_play, "Воспроизвести");
+            SemanticProperties.SetDescription(_add, "В очередь");
+            SemanticProperties.SetDescription(_edit, "Редактировать трек");
+            _expand.Clicked += (_, _) => { if (_row is { } row) _owner.Toggle(row); };
+            _play.Clicked += async (_, _) => { if (_row is { } row) await _owner.ExecuteAsync(row, _owner._play, false); };
+            _add.Clicked += async (_, _) => { if (_row is { } row) await _owner.ExecuteAsync(row, _owner._add, false); };
+            _edit.Clicked += async (_, _) => { if (_row is { } row) await _owner.ExecuteAsync(row, _owner._edit, true); };
+        }
+
+        public void Bind(VisibleRow? row)
+        {
+            _row = row;
+            if (row is null) return;
+            var node = row.Node;
+            Margin = new Thickness(Math.Min(row.Depth, MixerStyle.IsPhone ? 4 : 8) * 12, 0, 0, 0);
+            _title.Text = node.Title;
+            _detail.Text = (node.Artist ?? "") + (node.File is null && _owner._mode.SelectedIndex == 0 ? " · Без оригинального аудио" : "") +
+                (node.Children.Length > 0 ? $" · {node.Children.Length} версий" : "");
+            _expand.Text = node.Children.Length == 0 ? "·" : row.Expanded ? "⌄" : "›";
+            _expand.IsEnabled = node.Children.Length > 0;
+            _play.IsVisible = _add.IsVisible = _edit.IsVisible = node.File is not null;
+            MixerStyle.UseColor(this, BackgroundColorProperty, MixerColor.Card);
+        }
+    }
+}

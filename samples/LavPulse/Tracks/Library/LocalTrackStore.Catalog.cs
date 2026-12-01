@@ -100,7 +100,10 @@ internal sealed partial class LocalTrackStore
     {
         var snapshot = await ReadCatalogAsync(token).ConfigureAwait(false);
         var files = CatalogFiles().Where(f => CatalogKey(f) is not null).ToDictionary(f => CatalogKey(f)!, StringComparer.Ordinal);
-        return TrackCatalog.Tree(snapshot, files);
+        var indexed = snapshot.Recordings.Where(r => r.MediaKey is not null).Select(r => r.MediaKey!).ToHashSet(StringComparer.Ordinal);
+        var unindexed = files.Where(p => !indexed.Contains(p.Key)).Select(p => new CatalogTreeNode(
+            new Guid(Convert.FromHexString(p.Key[..32])), Path.GetFileNameWithoutExtension(p.Value.Name), null, p.Value, []));
+        return TrackCatalog.Tree(snapshot, files).Concat(unindexed).OrderBy(n => n.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
     internal async Task<TrackParentOption[]> ReadParentOptionsAsync(CancellationToken token)
