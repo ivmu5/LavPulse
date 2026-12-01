@@ -164,6 +164,7 @@ internal sealed class StorageChartView : VerticalStackLayout
         private readonly Color _border;
         private TrackStorageSlice? _selected;
         private PathF[] _mainPaths = [];
+        private PathF[] _detailPaths = [];
         private float _width, _height;
         public TrackStorageArc[] Main { get; }
         public TrackStorageArc[] Details { get; private set; } = [];
@@ -172,7 +173,7 @@ internal sealed class StorageChartView : VerticalStackLayout
         internal RingDrawable(TrackStorageSlice[] slices, Color[] colors, Color border)
         { _slices = slices; _colors = colors; _border = border; Main = TrackStorageChart.Arcs(slices); }
         internal void SetSelected(TrackStorageSlice? slice)
-        { _selected = slice; Details = TrackStorageChart.Arcs(slice?.Children ?? []); }
+        { _selected = slice; Details = TrackStorageChart.Arcs(slice?.Children ?? []); _detailPaths = []; }
         public void Draw(ICanvas canvas, RectF rect)
         {
             float radius = Math.Min(rect.Width, rect.Height) / 2 - 5;
@@ -182,7 +183,7 @@ internal sealed class StorageChartView : VerticalStackLayout
             var g = Geometry;
             if (_width != rect.Width || _height != rect.Height || _mainPaths.Length != Main.Length)
             {
-                _width = rect.Width; _height = rect.Height;
+                _width = rect.Width; _height = rect.Height; _detailPaths = [];
                 _mainPaths = Main.Select(arc => MakePath(x, y, g.Inner, g.MainOuter, arc)).ToArray();
             }
             canvas.StrokeSize = 1; canvas.StrokeColor = _border;
@@ -197,11 +198,13 @@ internal sealed class StorageChartView : VerticalStackLayout
             if (_selected is null || Progress <= 0) return;
             Color parent = _colors[Array.IndexOf(_slices, _selected)];
             float outer = g.DetailInner + (g.DetailOuter - g.DetailInner) * (float)Progress;
+            if (Progress >= 1 && _detailPaths.Length != Details.Length)
+                _detailPaths = Details.Select(arc => MakePath(x, y, g.DetailInner, g.DetailOuter, arc)).ToArray();
             for (int i = 0; i < Details.Length; i++)
             {
                 Color color = MixerTheme.Blend(parent, _colors[(i + 1) % _colors.Length], .30f + .12f * (i % 3));
                 canvas.FillColor = color.WithAlpha((float)Progress);
-                canvas.FillPath(MakePath(x, y, g.DetailInner, outer, Details[i]));
+                canvas.FillPath(Progress >= 1 ? _detailPaths[i] : MakePath(x, y, g.DetailInner, outer, Details[i]));
             }
         }
 

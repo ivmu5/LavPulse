@@ -27,8 +27,9 @@ public sealed partial class PlayerView
     }
 
     internal void DismissTrackDetail() => CloseTrackDetail();
+    internal void DismissFeedbackMenu() => RequestCloseTrackDetail();
     internal Task ShowFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu, string heading) =>
-        ShowTrackDetailAsync(menu, heading, CancellationToken.None, 620, 340, GetDropdownAnchor(trigger), preferAbove: true);
+        ShowTrackDetailAsync(menu, heading, CancellationToken.None, 620, 550, GetDropdownAnchor(trigger), preferAbove: true);
 
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
         ShowTrackDetailAsync(content, heading, CancellationToken.None, 260, 310, GetDropdownAnchor(trigger));
@@ -71,8 +72,10 @@ public sealed partial class PlayerView
         {
             double availableWidth = Math.Max(1, overlay.Width - 20), availableHeight = Math.Max(1, overlay.Height - 20);
             card.WidthRequest = Math.Min(width, availableWidth);
-            card.HeightRequest = Math.Min(height, availableHeight);
-            bool above = preferAbove && anchor is { } target && availableWidth >= 540 && target.Top >= card.HeightRequest + 18;
+            double anchoredHeight = Math.Min(340, availableHeight);
+            bool above = preferAbove && anchor is { } target && availableWidth >= 570 && anchoredHeight >= 280 &&
+                target.Top >= anchoredHeight + 18;
+            card.HeightRequest = above ? anchoredHeight : Math.Min(height, availableHeight);
             bool anchored = anchor.HasValue && (!preferAbove || above);
             card.HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
             card.VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;

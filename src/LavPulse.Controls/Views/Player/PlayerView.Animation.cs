@@ -53,6 +53,8 @@ public sealed partial class PlayerView
 
     private void SyncUiFrames()
     {
+        if (_uiFramesSuspended && (_detailMotion is not null || _storageChart?.NeedsFrames == true || _feedbackMenu?.NeedsFrames == true))
+            FinishDetailFrames();
         bool needed = !_uiFramesSuspended && (_overlayReveal is not null || _detailMotion is not null || _storageChart?.NeedsFrames == true ||
             _feedbackMenu?.NeedsFrames == true || (Panel switch
         {
