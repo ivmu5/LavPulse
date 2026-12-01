@@ -7,6 +7,7 @@ namespace Laveyana.LavPulse.Controls;
 internal sealed class AnalysisFeedbackMenu : Grid
 {
     private readonly AbsoluteLayout _ring = new();
+    private readonly Microsoft.Maui.Controls.Shapes.Ellipse _circle = new() { StrokeThickness = 1, InputTransparent = true };
     private readonly VerticalStackLayout _details = new() { Spacing = 4 };
     private readonly ScrollView _detailScroll;
     private readonly Label _label = MixerStyle.Label("", 13, bold: true);
@@ -20,6 +21,8 @@ internal sealed class AnalysisFeedbackMenu : Grid
     {
         _positive = positive;
         Children.Add(_ring);
+        _circle.Stroke = new SolidColorBrush(MixerTheme.Default[MixerColor.Border]);
+        _ring.Children.Add(_circle);
         _overall = MixerStyle.Button(positive ? "Лайк" : "Дизлайк");
         _overall.Clicked += (_, _) => Chosen?.Invoke("overall", null);
         _overall.MinimumHeightRequest = 32; _overall.CornerRadius = 18; _overall.FontSize = 12;
@@ -73,7 +76,8 @@ internal sealed class AnalysisFeedbackMenu : Grid
         if (w <= 0 || h <= 0) return;
         bool wide = w >= 540 && h >= 250;
         // In extremely short windows use a compact two-level menu without clipping reasons.
-        if (h < 220 || w < 220)
+        _circle.IsVisible = h >= 220 && w >= 220;
+        if (!_circle.IsVisible)
         {
             double cell = w / 3, row = Math.Min(38, h / 4);
             for (int i = 0; i < _reasons.Length; i++)
@@ -90,6 +94,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
         cx = Math.Clamp(cx, bw / 2 + r, Math.Max(bw / 2 + r, w - bw / 2 - r));
         void Place(View view, double x, double y, double width, double height) =>
             AbsoluteLayout.SetLayoutBounds(view, new Rect(x, y, width, height));
+        Place(_circle, cx - r, cy - r, 2 * r, 2 * r);
         Place(_overall, cx - bw / 2, cy - bh / 2, bw, bh);
         for (int i = 0; i < _reasons.Length; i++)
         {

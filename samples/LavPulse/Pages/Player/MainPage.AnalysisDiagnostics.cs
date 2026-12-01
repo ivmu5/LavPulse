@@ -267,14 +267,14 @@ public sealed partial class MainPage
     private async Task<string> ClearReportsAsync()
     {
         if (!await _view.ConfirmActionAsync("Очистить отчёты?",
-            "Будут удалены все комментарии и ручные отметки. Аудиофайлы сохранятся.",
+            "Будут удалены все комментарии, ручные отметки и оценки анализа. Аудиофайлы сохранятся.",
             "Очистить", "Отмена"))
             return "Очистка отменена.";
         await _pendingBeatWrites;
         await _reports.ClearAsync(_lifetime.Token);
         _view.CurrentDeck.ClearBassTaps();
         _view.IncomingDeck.ClearBassTaps();
-        const string message = "Сохранённые замечания и ручные басовые удары удалены.";
+        const string message = "Сохранённые замечания, ручные басовые удары и оценки анализа удалены.";
         NotifyStatus("Отчёты очищены", message);
         return message;
     }

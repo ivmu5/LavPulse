@@ -60,7 +60,7 @@ public sealed partial class DeckView
 
     private (CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At)? Capture()
     {
-        if (_track is not { } track) return null;
+        if (!IsVisible || Handler is null || _track is not { } track) return null;
         long frame = _animatePlayhead ? _playhead.Advance(DeckPlayhead.Now, track.Waveform.TotalFrames) : _displayPosition;
         return (track, _adaptiveGrid ?? track.Waveform.Rhythm, Math.Clamp(frame, 0, track.Waveform.TotalFrames),
             _adaptiveGrid is not null, DateTimeOffset.UtcNow);
