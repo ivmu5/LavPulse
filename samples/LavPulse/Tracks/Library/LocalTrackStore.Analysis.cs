@@ -107,6 +107,7 @@ internal sealed partial class LocalTrackStore
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        if (DisplayMetadataPath(file) is { } metadata) total += FileSize(metadata) ?? 0;
         return total;
     }
 
@@ -145,7 +146,7 @@ internal sealed partial class LocalTrackStore
     }
 
     public async Task SaveAnalysisAsync(TrackFile file, TrackWaveform waveform, TrackAudioInfo? info,
-        string? pcm, CancellationToken token, bool replaceAnalysis = false)
+        string? pcm, CancellationToken token, bool replaceAnalysis = false, TrackAnalysisRun? run = null, bool reuseAnalysis = false)
     {
         token.ThrowIfCancellationRequested();
         if (pcm is not null) pcm = RequireOwnedPcm(pcm);
@@ -169,7 +170,10 @@ internal sealed partial class LocalTrackStore
             {
                 Rhythm = rhythm,
                 MusicalKey = waveform.MusicalKey,
-                MusicProfile = profile
+                MusicProfile = profile,
+                LastAnalysis = reuseAnalysis
+                    ? (await ReadAsync(AnalysisPath(file), TrackStoreJson.Default.StoredAnalysis, token).ConfigureAwait(false))?.LastAnalysis
+                    : run ?? (waveform.Timing is null ? null : TrackAnalysisRun.Capture(waveform, "Analysis", false, null))
             };
             await WriteAsync(AnalysisPath(file), analysis, TrackStoreJson.Default.StoredAnalysis, token).ConfigureAwait(false);
             _analyzed[file.LocalPath!] = 0;

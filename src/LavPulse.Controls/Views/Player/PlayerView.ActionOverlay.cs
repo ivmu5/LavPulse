@@ -81,10 +81,11 @@ public sealed partial class PlayerView
     public async Task NotifyActionAsync(string title, string message, string accept = "OK") =>
         await ShowActionOverlayAsync(title, message, [], accept, null);
 
-    public bool HasActionOverlay => _actionOverlayResult is not null;
+    public bool HasActionOverlay => _actionOverlayResult is not null || _closeTrackDetail is not null;
 
     public bool TryDismissActionOverlay()
     {
+        if (CloseTrackDetail()) return true;
         if (_actionOverlayResult is not { } result) return false;
         CompleteOverlay(result, null);
         return true;
@@ -307,6 +308,7 @@ public sealed partial class PlayerView
     private void CompleteOverlay(TaskCompletionSource<string?> result, string? choice)
     {
         if (!ReferenceEquals(_actionOverlayResult, result)) return;
+        CloseTrackDetail();
         _actionOverlayResult = null;
         FinishOverlayReveal();
         _actionOverlayHost.IsVisible = false;

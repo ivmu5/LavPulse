@@ -16,12 +16,36 @@ public sealed partial class PlayerView
         int index = 0;
         var heading = MixerStyle.Label("Редактор трека", 20, bold: true);
         var count = MixerStyle.Label("", 12, MixerColor.Muted);
-        var preview = MixerStyle.Label("", 17, bold: true);
-        preview.LineBreakMode = LineBreakMode.WordWrap;
+        var cover = new Border { WidthRequest = 88, HeightRequest = 88,
+            StrokeThickness = 0, VerticalOptions = LayoutOptions.Start,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 9 } };
+        var artwork = new Image { Aspect = Aspect.AspectFill };
+        cover.Content = artwork;
+        var mainFields = new VerticalStackLayout { Spacing = 9 };
+        var trackHeader = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
+        trackHeader.Add(cover); trackHeader.Add(mainFields, 1);
+        var storage = MixerStyle.Button("Информация о треке");
+        storage.HorizontalOptions = LayoutOptions.Start; storage.FontSize = 12;
+        int detailGeneration = 0;
+        storage.Clicked += async (_, _) =>
+        {
+            if (requests[index].File is not { } trackFile || TrackDetailsRequested is not { } load) return;
+            try
+            {
+                var details = await load(trackFile, token);
+                if (!ReferenceEquals(requests[index].File, trackFile) || !ReferenceEquals(_actionOverlayResult, completion)) return;
+                await ShowStorageReportAsync(details.Storage, token);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { storage.Text = ex.Message; }
+        };
+        var titleEditing = requests.Select(r => r.RecordingId is null && r.Proposal.TitleConflict).ToArray();
+        var artistsEditing = requests.Select(r => r.RecordingId is null && (r.Proposal.ArtistConflict ||
+            TrackCatalogText.AmbiguousCredits(r.Initial.Display.Artist))).ToArray();
         var fields = new VerticalStackLayout { Spacing = 12 };
         var file = MixerStyle.Label("", 12, MixerColor.Muted);
         var source = MixerStyle.Label("", 12, MixerColor.Muted);
-        var body = new VerticalStackLayout { Spacing = 9, Children = { preview, file, source, fields } };
+        var body = new VerticalStackLayout { Spacing = 9, Children = { trackHeader, storage, fields, file, source } };
         var scroll = new ScrollView { Content = body };
         var previous = MixerStyle.Button("Назад");
         var next = MixerStyle.Button("Далее");
@@ -50,9 +74,6 @@ public sealed partial class PlayerView
 
         void Preview()
         {
-            var draft = values[index];
-            var display = draft.Display;
-            preview.Text = display.Title + (display.Artist is null ? "" : "\n" + display.Artist);
             save.IsEnabled = values.All(v => !string.IsNullOrWhiteSpace(v.Title) &&
                 v.Versions.All(x => !string.IsNullOrWhiteSpace(x.Kind)));
         }
@@ -66,24 +87,56 @@ public sealed partial class PlayerView
             source.Text = "Теги: " + (p.TaggedArtist ?? "") + " — " + (p.TaggedTitle ?? "не указано");
             previous.IsEnabled = index > 0; next.IsEnabled = index + 1 < requests.Count;
             fields.Children.Clear();
+            mainFields.Children.Clear();
+            cover.Background = TrackCover.CreateGradient(Theme.Artwork, p.FileName);
+            artwork.Source = null;
+            storage.Text = "Информация о треке";
+            storage.IsVisible = request.File is not null;
+            _ = LoadDetailsAsync(++detailGeneration, request);
             var tagged = TrackCatalogText.Parse(p.Suggested);
             var parsed = TrackCatalogText.Parse(p.Parsed);
+            var titleSummary = MixerStyle.Label(values[index].Title, 20, bold: true);
+            titleSummary.LineBreakMode = LineBreakMode.WordWrap;
+            var titleEdit = MixerStyle.IconButton("player_edit.png", 34);
+            var titleRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 4 };
+            titleRow.Add(titleSummary); titleRow.Add(titleEdit, 1);
+            mainFields.Add(titleRow);
             var title = new InlineTokenEditor("Название композиции", values[index].Title,
-                TrackCatalogText.Suggestions(values[index].Title, tagged.Title, parsed.Title, p.TaggedTitle, p.Parsed.Title));
-            title.Changed += value => { values[index] = values[index] with { Title = value }; Preview(); };
-            fields.Add(title);
-
-            fields.Add(MixerStyle.Label("Исполнители", 16, bold: true));
-            var artistSection = new VerticalStackLayout { Spacing = 8 };
-            fields.Add(artistSection);
-            BuildCredits(artistSection, () => values[index].Artists, credits =>
-                { values[index] = values[index] with { Artists = credits }; Preview(); },
-                tagged.Artists.Concat(parsed.Artists).Select(c => c.Name).Append(p.TaggedArtist ?? "").Append(p.Parsed.Artist ?? "").ToArray());
-            if (TrackCatalogText.AmbiguousCredits(p.Suggested.Artist) || TrackCatalogText.AmbiguousCredits(p.Parsed.Artist))
+                TrackCatalogText.Suggestions(values[index].Title, tagged.Title, parsed.Title, p.TaggedTitle, p.Parsed.Title),
+                request.Initial.Title);
+            title.IsVisible = titleEditing[index];
+            titleSummary.IsVisible = !titleEditing[index];
+            titleEdit.Clicked += (_, _) =>
             {
-                var hint = MixerStyle.Label("Разделите совместных исполнителей вручную; символы & и / могут входить в имя группы.", 12, MixerColor.Muted);
-                fields.Add(hint);
-            }
+                titleEditing[index] = !titleEditing[index]; title.IsVisible = titleEditing[index];
+                titleSummary.IsVisible = !titleEditing[index]; titleSummary.Text = values[index].Title;
+            };
+            title.Changed += value => { values[index] = values[index] with { Title = value }; titleSummary.Text = value; Preview(); };
+            mainFields.Add(title);
+
+            var artistSummary = MixerStyle.Label("", 14, MixerColor.Muted);
+            artistSummary.LineBreakMode = LineBreakMode.WordWrap;
+            var artistEdit = MixerStyle.IconButton("player_edit.png", 34);
+            var artistRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 4 };
+            artistRow.Add(artistSummary); artistRow.Add(artistEdit, 1);
+            mainFields.Add(artistRow);
+            var artistSection = new VerticalStackLayout { Spacing = 7, IsVisible = artistsEditing[index] };
+            mainFields.Add(artistSection);
+            void UpdateArtistSummary() => ArtistCreditLinks.Set(artistSummary, values[index].Artists, Theme[MixerColor.Accent], ArtistRequested);
+            UpdateArtistSummary();
+            artistSummary.IsVisible = !artistsEditing[index];
+            artistEdit.Clicked += (_, _) =>
+            {
+                artistsEditing[index] = !artistsEditing[index];
+                artistSection.IsVisible = artistsEditing[index]; artistSummary.IsVisible = !artistsEditing[index];
+                UpdateArtistSummary();
+            };
+            BuildCredits(artistSection, () => values[index].Artists, credits =>
+                { values[index] = values[index] with { Artists = credits }; UpdateArtistSummary(); Preview(); },
+                tagged.Artists.Concat(parsed.Artists).Select(c => c.Name).Append(p.TaggedArtist ?? "").Append(p.Parsed.Artist ?? "").ToArray(),
+                request.Initial.Artists);
+            if (TrackCatalogText.AmbiguousCredits(p.Suggested.Artist) || TrackCatalogText.AmbiguousCredits(p.Parsed.Artist))
+                artistSection.Add(MixerStyle.Label("При необходимости разделите совместных исполнителей.", 12, MixerColor.Muted));
 
             fields.Add(MixerStyle.Label("Версии и переработки", 16, bold: true));
             var versionSection = new VerticalStackLayout { Spacing = 8 };
@@ -171,8 +224,23 @@ public sealed partial class PlayerView
             Preview();
         }
 
+        async Task LoadDetailsAsync(int generation, TrackEditorRequest request)
+        {
+            if (TrackDetailsRequested is not { } load || request.File is not { } track) return;
+            try
+            {
+                var details = await load(track, token);
+                if (token.IsCancellationRequested || generation != detailGeneration || completion.Task.IsCompleted) return;
+                artwork.Source = TrackCover.FromArtwork(details.Artwork);
+                if (!details.Artwork.IsEmpty) cover.Background = null;
+                storage.Text = $"Аудио: {Bytes(details.Storage.AudioBytes)} · Данные: {Bytes(details.Storage.DataBytes)}";
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+
         void BuildCredits(VerticalStackLayout host, Func<ArtistCreditDraft[]> read,
-            Action<ArtistCreditDraft[]> write, string[] suggestions)
+            Action<ArtistCreditDraft[]> write, string[] suggestions, ArtistCreditDraft[]? originalCredits = null)
         {
             host.Children.Clear();
             var credits = read();
@@ -190,21 +258,29 @@ public sealed partial class PlayerView
                 var known = knownArtists.Where(a => suggestions.Any(s => !string.IsNullOrWhiteSpace(s) &&
                     s.Contains(a.Name, StringComparison.OrdinalIgnoreCase))).Select(a => a.Name).Take(20);
                 var editor = new InlineTokenEditor("Имя исполнителя", credit.Name,
-                    TrackCatalogText.Suggestions(credit.Name, [.. suggestions, .. known]));
+                    TrackCatalogText.Suggestions(credit.Name, [.. suggestions, .. known]),
+                    originalCredits is { } originals && slot < originals.Length ? originals[slot].Name : credit.Name);
                 editor.Changed += value => Modify(old => old with { Name = value,
                     ArtistId = string.Equals(old.Name, value, StringComparison.Ordinal) ? old.ArtistId : null });
                 row.Add(editor);
+                if (ArtistRequested is not null && !string.IsNullOrWhiteSpace(credit.Name))
+                {
+                    var link = MixerStyle.Label("Открыть исполнителя", 12, MixerColor.Accent);
+                    var tap = new TapGestureRecognizer();
+                    tap.Tapped += async (_, _) => { if (ArtistRequested is { } open && slot < read().Length) await open(read()[slot]); };
+                    link.GestureRecognizers.Add(tap); row.Add(link);
+                }
                 var role = new Picker { Title = "Роль" };
-                foreach (var text in new[] { "Primary", "Featured", "Remixer", "Producer", "Other" }) role.Items.Add(text);
+                foreach (var text in new[] { "Primary", "Featured", "Remixer", "Producer", "Composer", "Lyricist", "Other" }) role.Items.Add(text);
                 role.SelectedIndex = Math.Max(0, role.Items.IndexOf(credit.Role));
                 MixerStyle.UseColor(role, Picker.TextColorProperty, MixerColor.Text);
                 role.SelectedIndexChanged += (_, _) => { if (role.SelectedIndex >= 0) Modify(old => old with { Role = role.Items[role.SelectedIndex] }); };
                 row.Add(role);
                 var actions = new HorizontalStackLayout { Spacing = 5 };
                 var up = MixerStyle.Button("↑"); up.IsEnabled = slot > 0;
-                up.Clicked += (_, _) => { var a = read().ToArray(); (a[slot - 1], a[slot]) = (a[slot], a[slot - 1]); write(a); BuildCredits(host, read, write, suggestions); };
+                up.Clicked += (_, _) => { var a = read().ToArray(); (a[slot - 1], a[slot]) = (a[slot], a[slot - 1]); write(a); BuildCredits(host, read, write, suggestions, originalCredits); };
                 var del = MixerStyle.Button("Удалить");
-                del.Clicked += (_, _) => { write(read().Where((_, j) => j != slot).ToArray()); BuildCredits(host, read, write, suggestions); };
+                del.Clicked += (_, _) => { write(read().Where((_, j) => j != slot).ToArray()); BuildCredits(host, read, write, suggestions, originalCredits); };
                 actions.Add(up); actions.Add(del);
                 if (TrackCatalogText.AmbiguousCredits(credit.Name))
                 {
@@ -216,7 +292,7 @@ public sealed partial class PlayerView
                         if (parts.Length < 2) return;
                         parts[0] = parts[0] with { JoinPhrase = original[slot].JoinPhrase, Role = original[slot].Role };
                         write([.. original.Take(slot), .. parts, .. original.Skip(slot + 1)]);
-                        BuildCredits(host, read, write, suggestions);
+                        BuildCredits(host, read, write, suggestions, originalCredits);
                     };
                     actions.Add(split);
                 }
@@ -226,7 +302,7 @@ public sealed partial class PlayerView
                     write(read().Select((x, j) => j == slot ? change(x) : x).ToArray());
             }
             var add = MixerStyle.Button("Добавить исполнителя");
-            add.Clicked += (_, _) => { write([.. read(), new("", ", ")]); BuildCredits(host, read, write, suggestions); };
+            add.Clicked += (_, _) => { write([.. read(), new("", ", ")]); BuildCredits(host, read, write, suggestions, originalCredits); };
             host.Add(add);
         }
 

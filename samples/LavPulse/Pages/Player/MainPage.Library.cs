@@ -22,7 +22,8 @@ public sealed partial class MainPage
 #endif
         library.ConfigureListActions(_settings,ShowLibraryActionsAsync,ExecuteLibrarySwipeAsync);
         library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
-        library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync);
+        library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,
+            ShowCatalogTrackActionsAsync, OpenArtistAsync);
         library.ImportFolderOpened += RecordOpeningScreen;
         library.ImportFolderClosed += root =>
             _forwardNavigation.Push(() => _view.Panel is TrackLibraryPanel panel && panel.TryReopenImportFolder(root));
@@ -32,7 +33,12 @@ public sealed partial class MainPage
 
     private void OnTrackStorageChanged(string path) => Dispatcher.Dispatch(() =>
     {
-        if (!_closed && _view.Panel is TrackLibraryPanel library) library.RefreshTrackStorageSize(path);
+        if (_closed) return;
+        if (_view.Panel is TrackLibraryPanel library) library.RefreshTrackStorageSize(path);
+        if (new[] { _shownCurrent, _shownIncoming }.Any(track => track is not null &&
+            _library.Find(track)?.LocalPath is { } media && string.Equals(media, path,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
+            _view.RefreshTrackCardStorage();
     });
 
     private async Task<TrackFolderSource> OpenSavedLibraryAsync()

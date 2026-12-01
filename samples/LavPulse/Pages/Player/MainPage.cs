@@ -98,6 +98,9 @@ public sealed partial class MainPage : ContentPage
         _view.QueueMoveRequested += async (from, to, after) => await MoveQueueAsync(from, to, after);
         _view.QueueRemoveRequested += async file => await RemoveQueueTrackAsync(file);
         _view.QueueActionsRequested = ShowQueueActionsAsync;
+        _view.TrackDetailsRequested = ReadTrackDetailsAsync;
+        _view.ArtistRequested = OpenArtistAsync;
+        _view.ConfigureTrackCardDetails(CurrentArtistCredits, CurrentStorageSummaryAsync, CurrentTrackInfoAsync, CurrentTrackMenuAsync);
         _view.QueueSelectionActionRequested = ExecuteQueueSelectionActionAsync;
         _view.QueueSwipeRequested = ExecuteQueueSwipeAsync;
         _view.BindFileDrops(() => !_closed && IsPlayerVisible, AddFilesAsync);

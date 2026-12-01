@@ -26,7 +26,8 @@ internal static class LocalTrackStoreChecks
         await store.SaveAnalysisAsync(second, scanned.Waveform, scanned.Info, null, default);
         Require(!Directory.Exists(store.PcmDirectory), "Compact analysis allocated a PCM directory.");
         var ready = await preparation.ImportAsync(first, default);
-        await store.SaveAnalysisAsync(first, ready.Waveform, ready.AudioInfo, ready.Path, default);
+        var measured = TrackAnalysisRun.Capture(ready.Waveform, "Test", false, 123.45, "test-build");
+        await store.SaveAnalysisAsync(first, ready.Waveform, ready.AudioInfo, ready.Path, default, run: measured);
         await store.SaveAnalysisAsync(first, scanned.Waveform, scanned.Info, null, default);
 
         foreach (string version in new[] { "analysis-v1", "analysis-v2", "analysis-v3", "analysis-v4", "analysis-v5", "analysis-v6", "analysis-v7", "analysis-v8", "analysis-v9", "analysis-v10", "analysis-v11", "analysis-v12" })
@@ -64,6 +65,19 @@ internal static class LocalTrackStoreChecks
                 mediaBytes + AnalysisBytes(tracks[1]) + new FileInfo(ready.Path).Length,
             "Track storage did not include exactly the cache files that exist after reopening.");
 
+        Require(cached!.LastAnalysis == measured && cached.Waveform.Timing == measured.Timing &&
+            cached.LastAnalysis?.DecoderBackend == ready.Waveform.DecoderBackend,
+            "Measured analysis metadata was not preserved after reopening.");
+        var detailed = await reopened.ReadStorageReportAsync(tracks[1], default);
+        Require(detailed.AudioBytes == mediaBytes && detailed.PcmBytes == new FileInfo(ready.Path).Length &&
+            detailed.TotalBytes == await reopened.ReadTrackStorageSizeAsync(tracks[1], default) &&
+            detailed.AnalysisParts.Sum(part => part.Bytes) == detailed.AnalysisBytes &&
+            detailed.LastAnalysis == measured && detailed.BeatCount == cached.Rhythm!.BeatFrames.Length &&
+            detailed.WaveformPoints == cached.Points.Length, "Storage breakdown or analysis statistics differ from saved files.");
+        await reopened.SaveAnalysisAsync(tracks[1], cached.Waveform, cached.AudioInfo, ready.Path, default, reuseAnalysis: true);
+        Require((await reopened.ReadAnalysisAsync(tracks[1], default))?.LastAnalysis == measured,
+            "PCM reuse overwrote the original analysis measurement.");
+
         // Simulate a v13 manifest written before the optional music profile.
         // Reading it must reconstruct only derived features and keep PCM.
         string manifestPath = Path.Combine(root, "analysis-v13",
@@ -71,10 +85,11 @@ internal static class LocalTrackStoreChecks
         string currentJson = await File.ReadAllTextAsync(manifestPath);
         var legacy = System.Text.Json.Nodes.JsonNode.Parse(currentJson)!.AsObject();
         legacy.Remove("MusicProfile");
+        legacy.Remove("LastAnalysis");
         await File.WriteAllTextAsync(manifestPath, legacy.ToJsonString());
         var migrated = await reopened.ReadAnalysisAsync(tracks[1], default);
         Require(migrated?.MusicProfile is { HasCurrentDerived:true, LoudnessVersion:0, LocalKeyVersion:0 } &&
-            migrated.MusicProfile.Loudness is null && reopened.FindPcm(migrated)==ready.Path,
+            migrated.MusicProfile.Loudness is null && migrated.LastAnalysis is null && reopened.FindPcm(migrated)==ready.Path,
             "Legacy analysis was discarded or invented audio-derived features.");
         await File.WriteAllTextAsync(manifestPath,currentJson);
 

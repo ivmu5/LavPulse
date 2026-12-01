@@ -14,15 +14,17 @@ internal sealed record StoredAnalysis(long TotalFrames, int FramesPerPoint, Wave
     public TrackBeatGrid? Rhythm { get; init; }
     public TrackMusicalKey? MusicalKey { get; init; }
     public TrackMusicProfile? MusicProfile { get; init; }
+    public TrackAnalysisRun? LastAnalysis { get; init; }
 
     [JsonIgnore]
     public TrackWaveform Waveform => new(Array.AsReadOnly(Points), TotalFrames, FramesPerPoint)
-    { Rhythm = Rhythm, MusicalKey = MusicalKey, MusicProfile = MusicProfile };
+    { Rhythm = Rhythm, MusicalKey = MusicalKey, MusicProfile = MusicProfile, Timing = LastAnalysis?.Timing, DecoderBackend = LastAnalysis?.DecoderBackend };
 }
 
 [JsonSerializable(typeof(TrackCatalogSnapshot))]
 [JsonSerializable(typeof(TrackDisplayMetadata))]
 [JsonSerializable(typeof(StoredQueue))]
 [JsonSerializable(typeof(StoredAnalysis))]
+[JsonSerializable(typeof(TrackAnalysisRun))]
 [JsonSerializable(typeof(StoredPcmReference))]
 internal sealed partial class TrackStoreJson : JsonSerializerContext;

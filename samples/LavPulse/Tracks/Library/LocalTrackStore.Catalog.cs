@@ -14,6 +14,7 @@ internal sealed partial class LocalTrackStore
         public Dictionary<Guid, CatalogArtist> Artists { get; }
         public Dictionary<string, CatalogRecording> Media { get; }
         public Dictionary<string, TrackDisplayMetadata> Display { get; }
+        public Dictionary<string, ArtistCreditDraft[]> Credits { get; }
 
         public CatalogIndex(TrackCatalogSnapshot snapshot, string mediaDirectory)
         {
@@ -23,6 +24,7 @@ internal sealed partial class LocalTrackStore
             Media = snapshot.Recordings.Where(r => r.MediaKey is not null).ToDictionary(r => r.MediaKey!, StringComparer.Ordinal);
             Display = Media.ToDictionary(p => Path.Combine(mediaDirectory, p.Key), p => TrackCatalog.Draft(p.Value, Artists).Display,
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            Credits = Media.ToDictionary(p => Path.Combine(mediaDirectory, p.Key), p => TrackCatalog.Draft(p.Value, Artists).Artists, Display.Comparer);
         }
     }
 
@@ -52,6 +54,26 @@ internal sealed partial class LocalTrackStore
     internal TrackDisplayMetadata? GetCatalogDisplay(TrackFile file) =>
         Volatile.Read(ref _catalogIndex) is { } index && file.LocalPath is { } path &&
         index.Display.TryGetValue(path, out var value) ? value : null;
+
+    internal ArtistCreditDraft[]? GetCatalogCredits(TrackFile file) =>
+        Volatile.Read(ref _catalogIndex) is { } index && file.LocalPath is { } path &&
+        index.Credits.TryGetValue(path, out var credits) ? credits : null;
+
+    internal async Task<ArtistProfile> ReadArtistProfileAsync(ArtistCreditDraft credit, CancellationToken token)
+    {
+        await ReadCatalogAsync(token).ConfigureAwait(false);
+        var index = Volatile.Read(ref _catalogIndex)!;
+        var artist = credit.ArtistId is { } id && index.Artists.TryGetValue(id, out var found) ? found : null;
+        if (artist is null)
+        {
+            var matches = index.Artists.Values.Where(a => TrackCatalogText.Normalize(a.Name) ==
+                TrackCatalogText.Normalize(credit.Name)).Take(2).ToArray();
+            if (matches.Length == 1) artist = matches[0];
+        }
+        if (artist is null) return new(null, credit.Name, [], []);
+        var files = CatalogFiles().Where(f => CatalogKey(f) is not null).ToDictionary(f => CatalogKey(f)!, StringComparer.Ordinal);
+        return TrackCatalogProfiles.Build(index.Snapshot, artist, files);
+    }
 
     internal async Task<TrackEditorRequest?> ReadCatalogEditorAsync(TrackFile file, TrackImportMetadataProposal proposal,
         CancellationToken token)
