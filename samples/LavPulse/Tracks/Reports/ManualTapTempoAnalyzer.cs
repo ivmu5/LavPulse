@@ -9,51 +9,56 @@ internal readonly record struct ManualTapTempoSection(long StartFrame, long EndF
 internal static class ManualTapTempoAnalyzer
 {
     private const int MaxTapsPerWindow = 16;
+    private const double MinBpm = 40;
+    private const double MaxBpm = 240;
 
     public static ManualTapTempoSection[] Analyze(IReadOnlyList<ManualBeatTap> taps)
     {
         if (taps.Count == 0) return [];
         var sections = new List<ManualTapTempoSection>();
-        foreach (var pass in ManualTapPasses.Split(taps)) FinishRun(pass.ToList());
-        return sections.ToArray();
-
-        void FinishRun(List<ManualBeatTap> run)
+        foreach (var pass in ManualTapPasses.Split(taps))
         {
-            if (run.Count == 0) return;
-            for (int from = 0; from < run.Count;)
+            for (int from = 0; from < pass.Length;)
             {
-                int end = Math.Min(from + MaxTapsPerWindow, run.Count);
-                var chunk = run.GetRange(from, end - from);
+                int end = Math.Min(from + MaxTapsPerWindow, pass.Length);
+                var chunk = pass.AsSpan(from, end - from);
                 var (bpm, missing) = Estimate(chunk);
-                sections.Add(new(chunk[0].Frame, chunk[^1].Frame, bpm, chunk.Count, missing));
-                if (end == run.Count) break;
+                sections.Add(new(chunk[0].Frame, chunk[^1].Frame, bpm, chunk.Length, missing));
+                if (end == pass.Length) break;
                 from = end - 1; // Preserve the connecting interval between adjacent tempo windows.
             }
-            run.Clear();
         }
+        return sections.ToArray();
     }
 
-    private static (double? Bpm, int Missing) Estimate(IReadOnlyList<ManualBeatTap> taps)
+    private static (double? Bpm, int Missing) Estimate(ReadOnlySpan<ManualBeatTap> taps)
     {
-        if (taps.Count < 4) return (null, 0);
+        if (taps.Length < 4) return (null, 0);
+        Span<double> intervals = stackalloc double[taps.Length - 1];
+        for (int i = 0; i < intervals.Length; i++)
+            intervals[i] = (taps[i + 1].Frame - taps[i].Frame) / (double)PlaybackFormat.SampleRate;
+        int minimumAligned = (int)Math.Ceiling(intervals.Length * .65);
         double bestScore = double.PositiveInfinity;
         double? bestBpm = null;
         int bestSkipped = 0;
-        for (double bpm = 70; bpm <= 200; bpm += .5)
+        for (double bpm = MinBpm; bpm <= MaxBpm; bpm += .5)
         {
             double period = 60d / bpm;
             double cost = 0;
             int aligned = 0, missed = 0;
-            for (int i = 1; i < taps.Count; i++)
+            foreach (double interval in intervals)
             {
-                double interval = (taps[i].Frame - taps[i - 1].Frame) / (double)PlaybackFormat.SampleRate;
-                int beats = Math.Clamp((int)Math.Round(interval / period), 1, 4);
-                double error = Math.Abs(interval / period - beats);
+                double cycles = interval / period;
+                int beats = Math.Clamp((int)Math.Round(cycles), 1, 4);
+                double error = Math.Abs(cycles - beats);
                 cost += Math.Min(1, error * error * 5) + (beats - 1) * .025;
-                if (error <= .25) aligned++;
-                missed += beats - 1;
+                if (error <= .25)
+                {
+                    aligned++;
+                    missed += beats - 1;
+                }
             }
-            if (aligned < Math.Max(2, (int)Math.Ceiling((taps.Count - 1) * .65))) continue;
+            if (aligned < minimumAligned) continue;
             if (cost >= bestScore) continue;
             bestScore = cost;
             bestBpm = bpm;
