@@ -4,8 +4,8 @@ namespace Laveyana.LavPulse.Controls;
 
 public sealed partial class DeckView
 {
-    private readonly Button _like = MixerStyle.Button("", icon: "player_like.png");
-    private readonly Button _dislike = MixerStyle.Button("", icon: "player_dislike.png");
+    private readonly Grid _like = new();
+    private readonly Grid _dislike = new();
     private bool _feedbackOpen;
     public event Action<CachedTrack, TrackBeatGrid?, TrackAnalysisFeedback>? AnalysisFeedbackRequested;
 
@@ -16,46 +16,83 @@ public sealed partial class DeckView
         rail.Add(_like); rail.Add(_dislike);
         return rail;
 
-        void Configure(Button button, bool positive)
+        void Configure(Grid button, bool positive)
         {
-            button.WidthRequest = 34; button.HeightRequest = 34; button.MinimumHeightRequest = 34;
-            button.CornerRadius = 7;
-            button.Padding = 0; button.FontSize = 16;
-            SemanticProperties.SetDescription(button, positive
-                ? "Хороший анализ. Удерживайте для выбора причины."
-                : "Ошибка анализа. Удерживайте для выбора причины.");
+            button.WidthRequest = button.HeightRequest = 34;
+            var icon = MixerStyle.IconButton(positive ? "player_like.png" : "player_dislike.png", 34);
+            icon.CornerRadius = 7; icon.InputTransparent = true;
+            button.Children.Add(icon);
+            var input = new GraphicsView { Drawable = new TransparentInputDrawable() };
+            button.Children.Add(input);
+            SemanticProperties.SetDescription(input, positive
+                ? "Хороший анализ. Удерживайте и перемещайте указатель для выбора причины."
+                : "Ошибка анализа. Удерживайте и перемещайте указатель для выбора причины.");
             int press = 0;
-            bool held = false;
+            bool tracking = false, held = false;
+            PointF origin = default;
+            AnalysisFeedbackMenu? gestureMenu = null;
             (CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At)? captured = null;
-            button.Pressed += (_, _) =>
+
+            TimelineInput.Attach(input, point =>
             {
-                held = false;
+                if (_feedbackOpen || Capture() is not { } value) return false;
+                origin = point; captured = value; tracking = true; held = false; gestureMenu = null;
                 int generation = ++press;
-                captured = Capture();
                 Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(500), () =>
                 {
-                    if (generation != press || captured is null || _feedbackOpen) return;
+                    if (!tracking || generation != press || _feedbackOpen ||
+                        captured is not { } item || !ReferenceEquals(item.Track, _track)) return;
                     held = true;
-                    _ = OpenAsync(button, positive, captured.Value);
+                    if (PlayerView.FindPlayerFor(input) is { } player)
+                    {
+                        gestureMenu = new AnalysisFeedbackMenu(positive, player.Theme);
+                        _ = OpenAsync(input, positive, item, gestureMenu);
+                    }
                 });
-            };
-            button.Released += (_, _) => ++press;
-            button.Clicked += (_, _) =>
+                return true;
+            }, point =>
             {
-                if (held || _feedbackOpen) { held = false; captured = null; return; }
-                var item = captured ?? Capture();
-                captured = null;
-                if (item is { } value && ReferenceEquals(value.Track, _track))
-                    Publish(value, positive, "overall", null);
-            };
+                if (!tracking) return;
+                if (held && gestureMenu is { } menu)
+                    PlayerView.FindPlayerFor(input)?.UpdateHeldFeedback(input, menu, point, commit: false);
+                else if (Math.Abs(point.X - origin.X) > 12 || Math.Abs(point.Y - origin.Y) > 12)
+                    ++press; // Moving away before the threshold cancels a quick rating.
+            }, point =>
+            {
+                if (!tracking) return;
+                tracking = false; ++press;
+                if (held)
+                {
+                    if (gestureMenu is { } menu)
+                        PlayerView.FindPlayerFor(input)?.UpdateHeldFeedback(input, menu, point, commit: true);
+                }
+                else if (captured is { } item && ReferenceEquals(item.Track, _track) &&
+                    Math.Abs(point.X - origin.X) <= 12 && Math.Abs(point.Y - origin.Y) <= 12 &&
+                    point.X >= 0 && point.Y >= 0 && point.X <= input.Width && point.Y <= input.Height)
+                    Publish(item, positive, "overall", null);
+                captured = null; gestureMenu = null; held = false;
+            }, () =>
+            {
+                tracking = false; ++press; captured = null;
+                gestureMenu?.Cancel(); gestureMenu = null; held = false;
+            });
+
+#if !ANDROID
             var secondary = new TapGestureRecognizer { Buttons = ButtonsMask.Secondary };
             secondary.Tapped += async (_, _) =>
             {
-                ++press; held = true; captured = null;
-                if (Capture() is { } value) await OpenAsync(button, positive, value);
+                if (_feedbackOpen || tracking || Capture() is not { } value ||
+                    PlayerView.FindPlayerFor(input) is not { } player) return;
+                await OpenAsync(input, positive, value, new AnalysisFeedbackMenu(positive, player.Theme));
             };
-            button.GestureRecognizers.Add(secondary);
+            input.GestureRecognizers.Add(secondary);
+#endif
         }
+    }
+
+    private sealed class TransparentInputDrawable : IDrawable
+    {
+        public void Draw(ICanvas canvas, RectF dirtyRect) { }
     }
 
     private (CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At)? Capture()
@@ -66,16 +103,16 @@ public sealed partial class DeckView
             _adaptiveGrid is not null, DateTimeOffset.UtcNow);
     }
 
-    private async Task OpenAsync(Button trigger, bool positive,
-        (CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At) captured)
+    private async Task OpenAsync(View trigger, bool positive,
+        (CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At) captured, AnalysisFeedbackMenu menu)
     {
         if (_feedbackOpen || PlayerView.FindPlayerFor(trigger) is not { } player ||
             !ReferenceEquals(captured.Track, _track)) return;
         _feedbackOpen = true;
         try
         {
-            var menu = new AnalysisFeedbackMenu(positive);
             bool chosen = false;
+            menu.Canceled += player.DismissFeedbackMenu;
             menu.Chosen += (reason, detail) =>
             {
                 if (chosen) return;
