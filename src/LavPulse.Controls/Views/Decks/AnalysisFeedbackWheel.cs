@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Laveyana.LavPulse.Controls;
 
@@ -105,7 +106,7 @@ internal static class AnalysisFeedbackWheel
     internal static Sector Child(Layout layout, int reason, int count, int index, int details, double progress, double highlight = 0)
     {
         double mid = layout.Start + (reason + .5) * layout.Span / count;
-        double span = Math.Min(layout.Span, Math.Min(.625, details * .43 / Math.Tau));
+        double span = Math.Min(layout.Span, Math.Min(.625, details * .65 / Math.Tau));
         double start = mid - span / 2;
         if (layout.Span < .999)
             start = Math.Clamp(start, layout.Start, layout.Start + layout.Span - span);
@@ -113,5 +114,74 @@ internal static class AnalysisFeedbackWheel
         double inner = layout.Main + RingGap * layout.Scale + Lift * layout.Scale * progress;
         double outer = inner + (layout.Radius - 3 * layout.Scale - inner) * progress + 3 * layout.Scale * highlight * progress;
         return new(layout.X, layout.Y, inner, outer, start + index * step + gap, start + (index + 1) * step - gap);
+    }
+
+    internal const float LabelFontSize = 11;
+    internal const double LabelLineHeight = 12.5;
+
+    // Word boundaries only; no per-label font scaling or splitting a word.
+    // The caller can supply a shorter whole-word alias if the result is null.
+    internal static string[]? WrapWords(string text, int maxLines, double available, Func<string, double> measure)
+    {
+        if (maxLines <= 0 || available <= 0) return null;
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return [];
+        var lines = new List<string>(maxLines);
+        string current = "";
+        foreach (string word in words)
+        {
+            if (measure(word) > available) return null;
+            string next = current.Length == 0 ? word : current + " " + word;
+            if (measure(next) <= available) current = next;
+            else
+            {
+                lines.Add(current);
+                if (lines.Count >= maxLines) return null;
+                current = word;
+            }
+        }
+        lines.Add(current);
+        return lines.ToArray();
+    }
+
+    internal readonly record struct HeaderBounds(double X, double Y, double Width, double Height)
+    {
+        public bool IsVisible => Width > 0 && Height > 0;
+    }
+
+    // Reserve room against the maximum extent of the entire fan, not the
+    // currently animated sector. Hovering never repositions the heading.
+    internal static HeaderBounds PlaceHeader(Layout layout, double width, double height)
+    {
+        if (layout.Radius <= 0 || layout.Span <= 0 || width <= 0 || height <= 0) return default;
+        double left = layout.X, right = layout.X, top = layout.Y, bottom = layout.Y;
+        Include(layout.Start);
+        Include(layout.Start + layout.Span);
+        for (int i = 0; i < 4; i++)
+            if (Normalize(i / 4d - layout.Start) <= layout.Span) Include(i / 4d);
+        const double gap = 9, margin = 4, desiredWidth = 218, minWidth = 112, desiredHeight = 66;
+        double w = Math.Min(desiredWidth, width - margin * 2);
+        double h = desiredHeight;
+        if (w < minWidth || height < h + margin * 2) return default;
+        double alignedX = Math.Clamp(layout.X - w / 2, margin, width - margin - w);
+        double alignedY = Math.Clamp(layout.Y - h / 2, margin, height - margin - h);
+        if (top - gap - h >= margin) return new(alignedX, top - gap - h, w, h);
+        double rightWidth = Math.Min(w, width - margin - right - gap);
+        if (rightWidth >= minWidth) return new(right + gap, alignedY, rightWidth, h);
+        double leftWidth = Math.Min(w, left - gap - margin);
+        if (leftWidth >= minWidth) return new(left - gap - leftWidth, alignedY, leftWidth, h);
+        if (bottom + gap + h <= height - margin) return new(alignedX, bottom + gap, w, h);
+        // No non-overlapping band: keep the actual menu usable rather than
+        // put a non-interactive heading over a selectable sector.
+        return default;
+
+        void Include(double turn)
+        {
+            double a = turn * Math.Tau;
+            double x = layout.X + layout.Radius * Math.Sin(a);
+            double y = layout.Y - layout.Radius * Math.Cos(a);
+            left = Math.Min(left, x); right = Math.Max(right, x);
+            top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+        }
     }
 }
