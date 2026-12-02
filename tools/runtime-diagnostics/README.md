@@ -30,3 +30,15 @@ Use the same queue, screen mode, and build flags on both revisions. Capture sepa
 The app trace now identifies `LavPulse.Ui.DeckBind`, `LavPulse.Ui.ActionMenu`, `LavPulse.Ui.DetailAttach`, and `LavPulse.Ui.AdaptiveLayout`. Report their times separately from frame presentation and avoid combining unrelated UI stages into a sum. The detailed system JSON adds `displayCallbacks.callbackIntervals` and `displayCallbacks.managedUiUpdate`. The counters over each frame budget use exact thresholds. Percentiles use 0.25 ms bins, and the overflow bin uses the recorded maximum. Measurements exclude known pauses when the display source restarts. On a panel refresh rate that does not divide the app cap, uneven app update spacing can be intentional. Deadline misses and dropped frames are measured in the platform trace.
 
 Remote or local builds validate packaging and compiler behavior. Use a phone to compare touch arbitration, accessibility focus, thermal drift, and the end-of-transition position in a short landscape window. Retain the package and commit identifiers and compare both the number of frames in the sample and quantile values.
+
+## Unexpected Android process exit during a deck transition
+
+With the device connected by ADB, reproduce the exit and collect both the crash buffer and the full log immediately (do not clear the buffers before saving them):
+
+```powershell
+adb logcat -b crash -d > LavPulse-crash.txt
+adb logcat -b all -d -v threadtime > LavPulse-logcat.txt
+adb logcat -d -s LavPulse.Deck > LavPulse-deck.txt
+```
+
+The `LavPulse.Deck` tag records incoming deck preparation, binding, animation scheduling/completion and managed callback failures. Native crashes or OS process termination may not appear in the managed debugger; inspect the full log for fatal signals, AndroidRuntime, tombstones, ANR or low-memory process kills. Logs can contain unrelated app/device information; review and redact before sharing. A successful transition in the log is not proof of successful audio output or GPU presentation.
