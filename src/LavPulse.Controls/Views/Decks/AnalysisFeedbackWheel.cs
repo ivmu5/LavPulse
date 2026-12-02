@@ -116,6 +116,43 @@ internal static class AnalysisFeedbackWheel
         return new(layout.X, layout.Y, inner, outer, start + index * step + gap, start + (index + 1) * step - gap);
     }
 
+    internal static Layout FitWithHeader(double width, double height, double x, double y)
+    {
+        var original = Fit(width, height, x, y);
+        if (PlaceHeader(original, width, height).IsVisible) return original;
+        // On a cramped viewport reserve a band for the heading before fitting
+        // the ring again. The trigger must remain inside the remaining area.
+        const double vertical = 81, horizontal = 128;
+        Layout candidate;
+        if (y >= vertical + InnerRadius)
+        {
+            candidate = Fit(width, height - vertical, x, y - vertical);
+            candidate = candidate with { Y = candidate.Y + vertical };
+            if (Usable(candidate)) return candidate;
+        }
+        if (width - x >= horizontal + InnerRadius)
+        {
+            candidate = Fit(width - horizontal, height, x, y);
+            if (Usable(candidate)) return candidate;
+        }
+        if (x >= horizontal + InnerRadius)
+        {
+            candidate = Fit(width - horizontal, height, x - horizontal, y);
+            candidate = candidate with { X = candidate.X + horizontal };
+            if (Usable(candidate)) return candidate;
+        }
+        if (height - y >= vertical + InnerRadius)
+        {
+            candidate = Fit(width, height - vertical, x, y);
+            if (Usable(candidate)) return candidate;
+        }
+        return original;
+
+        bool Usable(Layout value) => value.Radius >= 80 && value.Span >= .25 &&
+            Math.Abs(value.X - x) < .001 && Math.Abs(value.Y - y) < .001 &&
+            PlaceHeader(value, width, height).IsVisible;
+    }
+
     internal const float LabelFontSize = 11;
     internal const double LabelLineHeight = 12.5;
 
