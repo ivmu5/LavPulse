@@ -1,0 +1,44 @@
+name: Windows deck experiment
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - .github/workflows/windows-deck-experiment.yml
+      - tools/runtime-diagnostics/windows-deck/**
+
+permissions:
+  contents: read
+
+jobs:
+  cases:
+    name: ${{ matrix.case }} / ${{ matrix.configuration }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        case: [baseline, A, B, C, D, E]
+        configuration: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.400'
+      - run: dotnet workload install maui-windows
+      - name: Build and attempt native deck replay
+        run: >-
+          python tools/runtime-diagnostics/windows-deck/windows_deck_experiment.py
+          --case ${{ matrix.case }} --configuration ${{ matrix.configuration }}
+          --output "$env:RUNNER_TEMP/lp-deck" --turns 100 --fps 60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deck-${{ matrix.case }}-${{ matrix.configuration }}
+          path: ${{ runner.temp }}/lp-deck/results/
+          if-no-files-found: warn
+          retention-days: 7
