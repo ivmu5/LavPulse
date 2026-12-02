@@ -135,6 +135,14 @@ internal sealed partial class TrackQueueView
         return Task.CompletedTask;
     }
 
+    internal void PrepareNextCover(CachedTrack track)
+    {
+        // A visible outgoing card still owns its image until that transition ends.
+        if (IsLoaded && !IsEditing && _rowAnimationsEnabled && _preparedCover is null && !_incoming.IsVisible &&
+            !ReferenceEquals(_current.Displayed, track))
+            _incoming.Show(track);
+    }
+
     public void ShowIncoming(CachedTrack track)
     {
         if (IsEditing || ReferenceEquals(_preparedCover, track)) return;

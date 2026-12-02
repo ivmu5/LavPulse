@@ -8,7 +8,7 @@ internal sealed partial class TrackQueueView
     private sealed class TrackCard : VerticalStackLayout
     {
         private readonly Image _art = new() { Aspect = Aspect.AspectFill };
-        private readonly Label _title = MixerStyle.Label("", MixerStyle.PhoneFont(22, 18), bold: true);
+        private readonly Label _title = MixerStyle.Label("Трек не выбран", MixerStyle.PhoneFont(22, 18), bold: true);
         private readonly Label _artist = MixerStyle.Label("", MixerStyle.PhoneFont(13, 11), MixerColor.Muted);
         private readonly Label? _audioInfo;
         private readonly VerticalStackLayout? _infoHost;
@@ -50,6 +50,7 @@ internal sealed partial class TrackQueueView
             _title.LineBreakMode = LineBreakMode.TailTruncation;
             _artist.MaxLines = 1;
             _artist.LineBreakMode = LineBreakMode.TailTruncation;
+            _artist.IsVisible = false;
             _state.HorizontalOptions = LayoutOptions.End;
             _state.VerticalOptions = LayoutOptions.End;
             MixerStyle.UseColor(_state, BackgroundColorProperty, MixerColor.Background);
@@ -107,8 +108,7 @@ internal sealed partial class TrackQueueView
             if (!ReferenceEquals(_displayed, track))
             {
                 _displayed = track;
-                _storage.IsVisible = false;
-                StorageChanged?.Invoke();
+                SetStorageText(null);
                 _ = RefreshStorageAsync();
                 UpdateCoverBackground();
                 _art.Source = TrackCover.FromArtwork(track?.Artwork ?? default);
@@ -118,10 +118,9 @@ internal sealed partial class TrackQueueView
                     details.IsVisible = !_compact && track?.AudioInfo is not null;
                     SemanticProperties.SetDescription(_cover, details.Text);
                 }
+                RefreshMetadata();
             }
-            RefreshMetadata();
-            _state.Text = state;
-            _state.IsVisible = state.Length > 0;
+            SetState(state);
         }
 
         public void RefreshMetadata()
@@ -142,24 +141,32 @@ internal sealed partial class TrackQueueView
         {
             int generation = ++_storageGeneration;
             var track = _displayed;
-            if (track is null || ReadStorage is not { } read) { _storage.IsVisible = false; StorageChanged?.Invoke(); return; }
+            if (track is null || ReadStorage is not { } read) { SetStorageText(null); return; }
             try
             {
                 var size = await read(track);
                 if (generation != _storageGeneration || !ReferenceEquals(track, _displayed)) return;
-                _storage.Text = $"Аудио: {PlayerView.Bytes(size.Audio)}\nДанные: {PlayerView.Bytes(size.Data)}";
-                _storage.IsVisible = true;
-                StorageChanged?.Invoke();
+                SetStorageText($"Аудио: {PlayerView.Bytes(size.Audio)}\nДанные: {PlayerView.Bytes(size.Data)}");
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
+        private void SetStorageText(string? text)
+        {
+            bool visible = text is not null;
+            if (_storage.IsVisible == visible && (!visible || _storage.Text == text)) return;
+            if (visible) _storage.Text = text;
+            _storage.IsVisible = visible;
+            StorageChanged?.Invoke();
+        }
+
         /// <summary>Formats the source properties as four compact lines next to the cover.</summary>
         public void SetState(string state)
         {
-            _state.Text=state;
-            _state.IsVisible=state.Length>0;
+            if (_state.Text != state) _state.Text = state;
+            bool visible = state.Length > 0;
+            if (_state.IsVisible != visible) _state.IsVisible = visible;
         }
 
         public static string FormatAudioInfo(TrackAudioInfo audio, bool compact = false)

@@ -17,6 +17,7 @@ public sealed partial class MasterSpectrumView : ContentView
     private Action<double>? _drawUi;
     private VisualElement? _uiFrameTarget;
     private bool _frameLoopRunning;
+    private bool _unloaded;
     private volatile bool _measureFrames;
     private long _ticks, _updates, _invalidations, _drawCount, _drawTicks, _maxDrawTicks;
     internal void StartMeasurement()
@@ -39,13 +40,23 @@ public sealed partial class MasterSpectrumView : ContentView
         _graphics = new PlaybackGraphicsView { Drawable = new MeasuredSpectrum(this), InputTransparent = true };
         Content = _graphics;
         ObserveNativeGraphicsView();
+        Loaded += (_, _) =>
+        {
+            _unloaded = false;
+            SyncFrameLoop();
+        };
+        Unloaded += (_, _) =>
+        {
+            _unloaded = true;
+            SyncFrameLoop();
+        };
     }
 
     internal IDrawable QueueDrawable { get; }
     internal event Action? VisualizationChanged;
 
     internal int FramesPerSecond => _framesPerSecond;
-    private bool NeedsFrames => IsSpectrumActive || _drawUi is not null;
+    private bool NeedsFrames => !_unloaded && (IsSpectrumActive || _drawUi is not null);
 
     internal void SetUiCallback(VisualElement target, Action<double>? drawUi)
     {
@@ -56,13 +67,10 @@ public sealed partial class MasterSpectrumView : ContentView
 
     internal void RestartDisplayClock()
     {
+        // The native source already follows the display after a focus or mode change.
+        // Rebase the cadence without disposing a Choreographer/CADisplayLink callback.
         _frameClock = default;
-        if (_frameLoopRunning)
-        {
-            StopFrameLoop();
-            _frameLoopRunning = false;
-        }
-        SyncFrameLoop(forceFrameRateHint: true);
+        SyncFrameLoop();
     }
 
     internal void SetAppearance(MixerTheme theme, PlayerSettings settings)
@@ -113,7 +121,7 @@ public sealed partial class MasterSpectrumView : ContentView
         VisualizationChanged?.Invoke();
     }
 
-    private void SyncFrameLoop(bool forceFrameRateHint = false)
+    private void SyncFrameLoop()
     {
         bool run = NeedsFrames;
         if (run != _frameLoopRunning)
@@ -123,7 +131,7 @@ public sealed partial class MasterSpectrumView : ContentView
             if (run) StartFrameLoop();
             else StopFrameLoop();
         }
-        ApplyNativeFrameRateHint(forceFrameRateHint);
+        ApplyNativeFrameRateHint();
     }
 
     private void ResetLevels()
@@ -137,6 +145,7 @@ public sealed partial class MasterSpectrumView : ContentView
     /// <summary>Reads the next audible spectrum and applies elapsed-time smoothing.</summary>
     private void DrawFrame(double time)
     {
+        if (!_frameLoopRunning) return;
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DisplayTick");
 #endif
@@ -220,7 +229,7 @@ public sealed partial class MasterSpectrumView : ContentView
     /// <summary>Stops the display clock and releases its callback.</summary>
     partial void StopFrameLoop();
     partial void ObserveNativeGraphicsView();
-    partial void ApplyNativeFrameRateHint(bool force);
+    partial void ApplyNativeFrameRateHint();
 
 #if !ANDROID && !WINDOWS && !IOS && !MACCATALYST
     private IDispatcherTimer? _displayTimer;

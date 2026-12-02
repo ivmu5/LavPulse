@@ -115,6 +115,8 @@ public sealed partial class MainPage : ContentPage
         _view.IncomingDeck.AnalysisFeedbackRequested += RecordAnalysisFeedback;
         _view.CurrentDeck.AdaptiveGridRequested += SelectAdaptiveGrid;
         _view.IncomingDeck.AdaptiveGridRequested += SelectAdaptiveGrid;
+        _view.CurrentDeck.DisplayedTrackChanged += RestoreDeckGrid;
+        _view.IncomingDeck.DisplayedTrackChanged += RestoreDeckGrid;
 
         _positions = Dispatcher.CreateTimer();
         _positions.Interval = VisibleRefreshInterval;

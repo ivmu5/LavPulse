@@ -7,14 +7,19 @@ public sealed partial class MainPage
 {
     private async Task<TrackEditorDetails> ReadTrackDetailsAsync(TrackFile file, CancellationToken token)
     {
-        var report = await Task.Run(() => _trackStore.ReadStorageReportAsync(file, token), token);
-        long shared = 0;
-        try { shared = new FileInfo(Path.Combine(FileSystem.AppDataDirectory, "track-reports-v1.json")).Length; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        string reportPath = Path.Combine(FileSystem.AppDataDirectory, "track-reports-v1.json");
+        var report = await Task.Run(async () =>
+        {
+            var storage = await _trackStore.ReadStorageReportAsync(file, token).ConfigureAwait(false);
+            long shared = 0;
+            try { shared = new FileInfo(reportPath).Length; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return storage with { SharedReportsBytes = shared };
+        }, token);
         ReadOnlyMemory<byte> artwork = default;
         try { artwork = (await _library.ReadMetadataAsync(file).WaitAsync(token)).Artwork; }
         catch (Exception ex) when (ex is not OperationCanceledException) { System.Diagnostics.Debug.WriteLine(ex); }
-        return new(artwork, report with { SharedReportsBytes = shared }, report.LastAnalysis);
+        return new(artwork, report, report.LastAnalysis);
     }
 
     private Task OpenArtistAsync(ArtistCreditDraft credit) => RunListActionAsync(async () =>
@@ -55,13 +60,11 @@ public sealed partial class MainPage
     private async Task<(long? Audio, long? Data)> CurrentStorageSummaryAsync(CachedTrack track)
     {
         if (_library.Find(track) is not { } file) return (null, null);
-        long? total = await _trackStore.ReadTrackStorageSizeAsync(file, _lifetime.Token);
-        long? audio = await Task.Run<long?>(() =>
-        {
-            try { return file.LocalPath is { } path ? new FileInfo(path).Length : file.SizeBytes; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-        }, _lifetime.Token);
-        return (audio, audio.HasValue && total.HasValue ? Math.Max(0, total.Value - audio.Value) : null);
+        var token = _lifetime.Token;
+        // FileInfo.Length and opening the analysis manifest are synchronous even when the JSON read is async.
+        var (audio, total) = await Task.Run(async () => await _trackStore.ReadTrackStorageSummaryAsync(file, token)
+            .ConfigureAwait(false), token);
+        return (audio, audio is long bytes && total is long used ? Math.Max(0, used - bytes) : null);
     }
 
     private Task CurrentTrackInfoAsync(CachedTrack track) => _library.Find(track) is { } file

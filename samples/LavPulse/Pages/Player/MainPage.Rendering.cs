@@ -127,7 +127,6 @@ public sealed partial class MainPage
             bool animate = IsPlayerVisible && ReferenceEquals(_shownIncoming, current.Track);
             _shownIncoming = null;
             _shownCurrent = current.Track;
-            _ = RestoreBassTapsAsync(current.Track, _view.CurrentDeck);
             SetSelection(null, null);
             if (_library.Find(current.Track) is { } file)
             {
@@ -150,7 +149,6 @@ public sealed partial class MainPage
         if (snapshot.Incoming is { } incoming && !ReferenceEquals(_shownIncoming, incoming.Track))
         {
             _shownIncoming = incoming.Track;
-            _ = RestoreBassTapsAsync(incoming.Track, _view.IncomingDeck);
             if (IsPlayerVisible) _ = _view.BeginMixAsync(incoming.Track, _library.Find(incoming.Track));
             UpdateQueue();
         }

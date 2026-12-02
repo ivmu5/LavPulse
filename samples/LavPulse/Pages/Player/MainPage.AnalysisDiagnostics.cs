@@ -110,15 +110,19 @@ public sealed partial class MainPage
         catch (Exception ex) { if (!_closed) NotifyStatus("Ошибка отчёта", "Не удалось сохранить оценку: " + ex.Message); }
     }
 
-    private async Task RestoreBassTapsAsync(CachedTrack track, DeckView deck)
+    private void RestoreDeckGrid(CachedTrack track) => _ = RestoreBassTapsAsync(track);
+
+    private async Task RestoreBassTapsAsync(CachedTrack track)
     {
         try
         {
+            if (_closed) return;
             var file = _library.Find(track);
             if (file?.LocalPath is not { } path) return;
             string id = Path.GetFileNameWithoutExtension(path);
             await _pendingBeatWrites;
-            var saved = await _reports.ReadTrackAsync(id, _lifetime.Token);
+            var token = _lifetime.Token;
+            var saved = await Task.Run(() => _reports.ReadTrackAsync(id, token), token);
             if (_closed || saved is null) return;
             ShowAdaptiveGrid(track, saved);
         }

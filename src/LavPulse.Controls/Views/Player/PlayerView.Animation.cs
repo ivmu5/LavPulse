@@ -125,11 +125,10 @@ public sealed partial class PlayerView
             (CurrentDeck, IncomingDeck) = (IncomingDeck, CurrentDeck);
             IncomingDeck.FreezeForExit();
             _leavingDeck = IncomingDeck;
-            // Shrink the outgoing slot while the surviving deck rises into
-            // its final position. Avoid a full-window horizontal translation.
+            // Hold the layout until the visual collapse is complete. A height
+            // change here would resize the queue and both waveforms on every tick.
             if (ReferenceEquals(_deckEntrance?.Deck, IncomingDeck)) _deckEntrance = null;
-            _deckExit = new(IncomingDeck, -12, 0, .98, PlayerMotion.TrackHandoffSeconds, collapse: true,
-                onProgress: eased => _decks.Spacing = 8 * (1 - eased));
+            _deckExit = new(IncomingDeck, -12, 0, .98, PlayerMotion.TrackHandoffSeconds, collapse: true);
             SyncUiFrames();
         }
 
@@ -162,6 +161,7 @@ public sealed partial class PlayerView
                 IncomingDeck.Show(null, false, showOverview: false);
             }
         }
+        SyncDeckSpacing();
     }
 
     private void ShowEnteringDeck(PlayingTrack track)
@@ -179,6 +179,7 @@ public sealed partial class PlayerView
             entering.Scale = .98;
         }
         entering.Show(track, false, showOverview: false);
+        SyncDeckSpacing();
         if (firstFrame)
         {
             if (_deckEntrance is { } previousEntrance && !ReferenceEquals(previousEntrance.Deck, entering))
@@ -197,15 +198,23 @@ public sealed partial class PlayerView
         _leavingDeck = null;
         deck.Show(null, false, showOverview: false);
         deck.TranslationX = deck.TranslationY = 0;
-        deck.HeightRequest = -1;
         deck.Clip = null;
         deck.Opacity = deck.Scale = 1;
-        _decks.Spacing = 8;
-        _decks.Children.Remove(deck);
-        _decks.Children.Add(deck);
+        Grid.SetRow(CurrentDeck, 0);
+        Grid.SetRow(IncomingDeck, 1);
+        SyncDeckSpacing();
     }
 
-    private sealed class DeckSlide(DeckView deck, double to, double toOpacity, double toScale, double duration, bool collapse = false, Action<double>? onProgress = null)
+    private void SyncDeckSpacing()
+    {
+        double spacing = CurrentDeck.IsVisible && IncomingDeck.IsVisible ? 8 : 0;
+        if (_decks.RowSpacing != spacing) _decks.RowSpacing = spacing;
+    }
+
+    /// <summary>Prepares the hidden artwork card for the already loaded next track.</summary>
+    public void PrepareNextCover(CachedTrack track) => _queue.PrepareNextCover(track);
+
+    private sealed class DeckSlide(DeckView deck, double to, double toOpacity, double toScale, double duration, bool collapse = false)
     {
         private readonly double _from = deck.TranslationY;
         private readonly double _height = Math.Max(0, deck.Height);
@@ -230,9 +239,7 @@ public sealed partial class PlayerView
                     _clip.Rect = new Rect(0, 0, Math.Max(0, Deck.Width), height);
                     if (!ReferenceEquals(Deck.Clip, _clip)) Deck.Clip = _clip;
                 }
-                Deck.HeightRequest = height;
             }
-            onProgress?.Invoke(eased);
             Deck.Opacity = _fromOpacity + (toOpacity - _fromOpacity) * eased;
             Deck.Scale = _fromScale + (toScale - _fromScale) * eased;
             return progress >= 1;
@@ -269,9 +276,8 @@ public sealed partial class PlayerView
         _deckEntrance = null;
         CurrentDeck.TranslationX = IncomingDeck.TranslationX = 0;
         CurrentDeck.TranslationY = IncomingDeck.TranslationY = 0;
-        CurrentDeck.HeightRequest = IncomingDeck.HeightRequest = -1;
         CurrentDeck.Clip = IncomingDeck.Clip = null;
-        _decks.Spacing = 8;
+        SyncDeckSpacing();
         CurrentDeck.Opacity = IncomingDeck.Opacity = 1;
         CurrentDeck.Scale = IncomingDeck.Scale = 1;
     }
@@ -289,6 +295,7 @@ public sealed partial class PlayerView
         _waitingForOverviewCollapse = null;
         CurrentDeck.Show(_latestCurrent, _latestCanSeek, _latestOverview);
         IncomingDeck.Show(_latestIncoming, false, showOverview: false);
+        SyncDeckSpacing();
     }
 
     /// <summary>Restores the visible player straight to the mixer's latest position.</summary>
