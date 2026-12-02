@@ -129,7 +129,7 @@ public sealed partial class MainPage : ContentPage
             }
             catch (Exception ex)
             {
-                global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.Record("Position", ex.ToString());
+                global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.RecordFailure("Position", ex.ToString());
 #if ANDROID
                 global::Android.Util.Log.Error("LavPulse.Deck", "Position update failed: " + ex);
 #endif
