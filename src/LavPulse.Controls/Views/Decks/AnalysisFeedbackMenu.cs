@@ -58,8 +58,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
     {
         var layout = _wheel.Layout;
         if (layout.Radius <= 0) return (-1, -1);
-        double dx = point.X - layout.X, dy = point.Y - layout.Y;
-        if (dx * dx + dy * dy < layout.Inner * layout.Inner) return (0, 0);
+        if (AnalysisFeedbackWheel.IsCenter(layout, point.X, point.Y)) return (0, 0);
         int count = AnalysisFeedbackReasons.All.Count;
         if (_selected >= 0)
         {
@@ -81,9 +80,13 @@ internal sealed class AnalysisFeedbackMenu : Grid
     {
         if (_completed) return;
         var hit = Hit(point);
-        if (hit.Kind == 1 && hit.Index >= 0) Select(hit.Index);
+        bool center = hit.Kind == 0;
+        bool centerChanged = _wheel.CenterHovered != center;
+        _wheel.CenterHovered = center;
+        if (center) Select(-1);
+        else if (hit.Kind == 1 && hit.Index >= 0) Select(hit.Index);
         int highlight = hit.Kind == 2 ? hit.Index : -1;
-        if (_highlight == highlight) return;
+        if (_highlight == highlight && !centerChanged) return;
         _highlight = highlight;
         _wheel.Highlight = highlight;
         _surface.Invalidate();
@@ -94,7 +97,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
     {
         if (_completed) return;
         var hit = Hit(point);
-        if (hit.Kind == 0) { if (held) Cancel(); else Complete("overall", null); }
+        if (hit.Kind == 0) Cancel();
         else if (hit.Kind == 1 && hit.Index >= 0)
             Complete(AnalysisFeedbackReasons.All[hit.Index].Id, null);
         else if (hit.Kind == 2 && hit.Index >= 0 && _selected >= 0)
@@ -167,17 +170,18 @@ internal sealed class AnalysisFeedbackMenu : Grid
         private readonly Dictionary<(string Label, float FontSize), (string[] Glyphs, float[] Widths, float Total)> _measurements = new();
         internal int Selected = -1;
         internal int Highlight = -1;
+        internal bool CenterHovered = true;
         internal AnalysisFeedbackWheel.Layout Layout { get; private set; }
         private AnalysisFeedbackWheel.HeaderBounds _header;
         private readonly Dictionary<int, string[]> _lines = new();
-        private (int Reason, int Detail) _headerKey = (-2, -2);
+        private (int Reason, int Detail, bool Center) _headerKey = (-2, -2, false);
         private string[] _headingLines = [], _descriptionLines = [];
 
         internal void SetLayout(AnalysisFeedbackWheel.Layout layout, double width, double height)
         {
             var header = AnalysisFeedbackWheel.PlaceHeader(layout, width, height);
             if (layout != Layout) _lines.Clear();
-            if (header != _header) _headerKey = (-2, -2);
+            if (header != _header) _headerKey = (-2, -2, false);
             Layout = layout;
             _header = header;
         }
@@ -202,7 +206,15 @@ internal sealed class AnalysisFeedbackMenu : Grid
                     AnalysisFeedbackReasons.All[i].Label, ShortReason(AnalysisFeedbackReasons.All[i]),
                     AnalysisFeedbackWheel.MainSector(Layout, i, count, 0), 1, (float)p, i + 1);
             }
-            // The hole is deliberately not painted: the real thumb button remains visible.
+            // The thin shared-accent connector occupies only the visual gap,
+            // not a selectable region. The original thumb remains visible.
+            if (Selected >= 0 && !CenterHovered) DrawConnection(canvas, count);
+            if (CenterHovered)
+            {
+                canvas.StrokeColor = _accent;
+                canvas.StrokeSize = 1.8f;
+                canvas.DrawCircle((float)Layout.X, (float)Layout.Y, (float)Math.Max(0, Layout.Inner - 1));
+            }
             DrawHeader(canvas);
 
             void DrawChildren(int reason)
@@ -216,10 +228,11 @@ internal sealed class AnalysisFeedbackMenu : Grid
                 {
                     bool highlighted = reason == Selected && i == Highlight;
                     var sector = AnalysisFeedbackWheel.Child(Layout, reason, count, i, labels.Length, p, highlighted ? 1 : 0);
-                    Paint(slot + i, sector, MixerTheme.Blend(_base, _accent, highlighted ? .42f : .14f),
+                    bool linked = reason == Selected;
+                    Paint(slot + i, sector, MixerTheme.Blend(_base, _accent, highlighted ? .56f : linked ? .27f : .14f),
                         AnalysisFeedbackReasons.Label(AnalysisFeedbackReasons.All[reason].Id, details[reason][i]), labels[i],
                         AnalysisFeedbackWheel.Child(Layout, reason, count, i, labels.Length, 1),
-                        (float)p, highlighted ? 1 : 0, i + 1);
+                        (float)p, highlighted ? 1 : linked ? .62f : 0, i + 1);
                 }
             }
 
@@ -335,15 +348,35 @@ internal sealed class AnalysisFeedbackMenu : Grid
             }
         }
 
+        private void DrawConnection(ICanvas canvas, int count)
+        {
+            double progress = Progress[Selected];
+            if (progress < .25) return;
+            var parent = AnalysisFeedbackWheel.MainSector(Layout, Selected, count, progress);
+            var child = AnalysisFeedbackWheel.Child(Layout, Selected, count, 0, details[Selected].Length, progress);
+            double angle = (parent.Start + parent.End) / 2 * Math.Tau;
+            double dx = Math.Sin(angle), dy = -Math.Cos(angle);
+            double fromX = parent.X + parent.Outer * dx, fromY = parent.Y + parent.Outer * dy;
+            double toX = Layout.X + child.Inner * dx, toY = Layout.Y + child.Inner * dy;
+            // Do not connect to a fan that was shifted away by a screen edge.
+            var last = AnalysisFeedbackWheel.Child(Layout, Selected, count, details[Selected].Length - 1,
+                details[Selected].Length, progress);
+            if (AnalysisFeedbackWheel.Normalize(angle / Math.Tau - child.Start) > last.End - child.Start) return;
+            if ((toX - fromX) * dx + (toY - fromY) * dy <= 0) return;
+            canvas.StrokeColor = WithOpacity(_accent, (float)(progress * .85));
+            canvas.StrokeSize = 1.5f;
+            canvas.DrawLine((float)fromX, (float)fromY, (float)toX, (float)toY);
+        }
+
         private void DrawHeader(ICanvas canvas)
         {
             if (!_header.IsVisible) return;
-            var key = (Selected, Highlight);
+            var key = (Selected, Highlight, CenterHovered);
             if (_headerKey != key)
             {
                 _headerKey = key;
-                string title = Selected >= 0 ? AnalysisFeedbackReasons.All[Selected].Label : positive ? "Лайк" : "Дизлайк";
-                string description = Selected < 0 ? "Выберите причину" : Highlight < 0
+                string title = CenterHovered ? "Отмена" : Selected >= 0 ? AnalysisFeedbackReasons.All[Selected].Label : positive ? "Лайк" : "Дизлайк";
+                string description = CenterHovered ? "Нажмите или отпустите в центре" : Selected < 0 ? "Выберите причину" : Highlight < 0
                     ? "Выберите подпричину" : AnalysisFeedbackReasons.Label(AnalysisFeedbackReasons.All[Selected].Id, details[Selected][Highlight]);
                 double available = _header.Width - 16;
                 _headingLines = AnalysisFeedbackWheel.WrapWords(title, 2, available, text => Measure(canvas, text).Total) ?? [title];

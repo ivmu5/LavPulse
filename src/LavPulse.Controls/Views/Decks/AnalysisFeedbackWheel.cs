@@ -83,6 +83,13 @@ internal static class AnalysisFeedbackWheel
         return new(x, y, radius, (bestEnd - best + 1d) / steps, Math.Max(0, best - 1d) / steps);
     }
 
+    internal static bool IsCenter(Layout layout, double x, double y)
+    {
+        if (layout.Radius <= 0) return false;
+        double dx = x - layout.X, dy = y - layout.Y;
+        return dx * dx + dy * dy < layout.Inner * layout.Inner;
+    }
+
     internal readonly record struct Sector(double X, double Y, double Inner, double Outer, double Start, double End)
     {
         public bool Contains(double x, double y)
