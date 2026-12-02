@@ -140,7 +140,15 @@ internal sealed partial class TrackQueueView
         // A visible outgoing card still owns its image until that transition ends.
         if (IsLoaded && !IsEditing && _rowAnimationsEnabled && _preparedCover is null && !_incoming.IsVisible &&
             !ReferenceEquals(_current.Displayed, track))
+        {
+#if WINDOWS
+            PlaybackUiDiagnostics.Record("Cover", "prepare hidden cover begin");
+#endif
             _incoming.Show(track);
+#if WINDOWS
+            PlaybackUiDiagnostics.Record("Cover", "prepare hidden cover end");
+#endif
+        }
     }
 
     public void ShowIncoming(CachedTrack track)
@@ -148,7 +156,13 @@ internal sealed partial class TrackQueueView
         if (IsEditing || ReferenceEquals(_preparedCover, track)) return;
         ResetCoverTransition();
         _preparedCover = track;
+#if WINDOWS
+        PlaybackUiDiagnostics.Record("Cover", "incoming cover bind begin");
+#endif
         _incoming.Show(track);
+#if WINDOWS
+        PlaybackUiDiagnostics.Record("Cover", "incoming cover bind end");
+#endif
         UpdateCoverState();
     }
 

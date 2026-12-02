@@ -42,3 +42,16 @@ adb logcat -d -s LavPulse.Deck > LavPulse-deck.txt
 ```
 
 The `LavPulse.Deck` tag records incoming deck preparation, binding, animation scheduling/completion and managed callback failures. Native crashes or OS process termination may not appear in the managed debugger; inspect the full log for fatal signals, AndroidRuntime, tombstones, ANR or low-memory process kills. Logs can contain unrelated app/device information; review and redact before sharing. A successful transition in the log is not proof of successful audio output or GPU presentation.
+
+## Unexpected Windows process exit during a deck transition
+
+The low-frequency transition log is written to `%LOCALAPPDATA%\LavPulse\Diagnostics\playback-ui.log` (the resolved application-local path may be redirected by Windows packaging). It retains the current and previous 512 KiB log files. It records startup, deck/cover binding, first waveform/cursor drawing, and unhandled WinUI and AppDomain exceptions without suppressing them. A native fail-fast may bypass all managed handlers.
+
+Immediately after reproducing the exit, collect the Windows Application event log and the transition log:
+
+```powershell
+Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000,1001,1026;StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction SilentlyContinue | Format-List TimeCreated,Id,ProviderName,Message
+Get-Content "$env:LOCALAPPDATA\LavPulse\Diagnostics\playback-ui.log" -Tail 100
+```
+
+In Visual Studio, enable native code debugging for the Windows launch profile and configure Win32/C++ exception breaks if managed debugging does not stop. Use the faulting module and exception code before making further changes. Do not remove library data or PCM files as a crash diagnostic. Review logs before sharing.
