@@ -31,6 +31,14 @@ public class MainActivity : MauiAppCompatActivity
     internal bool IsPlayerVisible => _screenMonitor?.State.CanRender == true;
     internal event Action<bool>? PlayerVisibilityChanged;
     internal event Action? DisplayClockRefreshRequested;
+    internal Func<bool>? OverlayDismissRequested { get; set; }
+
+    public override bool DispatchKeyEvent(Android.Views.KeyEvent? e)
+    {
+        if (e is { KeyCode: Android.Views.Keycode.Escape, Action: Android.Views.KeyEventActions.Up } &&
+            OverlayDismissRequested?.Invoke() == true) return true;
+        return base.DispatchKeyEvent(e);
+    }
 
     /// <summary>Initializes the Android activity, media volume controls and system folder picker.</summary>
     protected override void OnCreate(Android.OS.Bundle? savedInstanceState)

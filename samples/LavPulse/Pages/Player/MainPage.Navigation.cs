@@ -9,6 +9,8 @@ public sealed partial class MainPage
 
     protected override bool OnBackButtonPressed() => TryNavigateBack() || base.OnBackButtonPressed();
 
+    internal bool TryDismissOverlay() => _view.TryDismissActionOverlay();
+
     protected override void OnDisappearing()
     {
         _view.TryDismissActionOverlay();

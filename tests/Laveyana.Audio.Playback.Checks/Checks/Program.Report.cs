@@ -8,6 +8,25 @@ internal static partial class Program
 {
     private static void CheckAnalysisFeedbackWheel()
     {
+        using var ring = RingSectorPath.Build(100, 100, 22, 87, -.36, .44, samplesPerTurn: 144, minimum: 3);
+        const int steps = 116;
+        Require(ring.Closed && ring.Count == 2 * (steps + 1), "Ring sector changed its point count or winding.");
+        for (int i = 0; i <= steps; i++)
+        {
+            double angle = (-.36 + .8 * i / steps) * Math.Tau;
+            var outer = ring[i];
+            var inner = ring[ring.Count - 1 - i];
+            Require(Math.Abs(outer.X - (100 + 87 * (float)Math.Sin(angle))) < .0001f &&
+                Math.Abs(inner.Y - (100 - 22 * (float)Math.Cos(angle))) < .0001f,
+                "The shared sector changed the screen-space outline.");
+        }
+        using var cache = new RingSectorCache(2);
+        var bounds = new RingSectorGeometry(10, 10, 3, 10, .1, .2);
+        var stable = cache.Get(0, bounds);
+        Require(ReferenceEquals(stable, cache.Get(0, bounds)) &&
+            !ReferenceEquals(stable, cache.Get(1, bounds)) &&
+            !ReferenceEquals(stable, cache.Get(0, bounds with { Outer = 11 })),
+            "The radial cache did not preserve stable paths or update the changed slot.");
         int count = AnalysisFeedbackReasons.All.Count;
         var full = AnalysisFeedbackWheel.Fit(600, 400, 200, 200);
         Require(full.X == 200 && full.Y == 200 && full.Span == 1 && full.Radius == 117,
@@ -22,8 +41,8 @@ internal static partial class Program
         {
             for (int i = 0; i < count; i++)
             {
-                var main = AnalysisFeedbackWheel.Main(layout, i, count, 0);
-                var expanded = AnalysisFeedbackWheel.Main(layout, i, count, 1);
+                var main = AnalysisFeedbackWheel.MainSector(layout, i, count, 0);
+                var expanded = AnalysisFeedbackWheel.MainSector(layout, i, count, 1);
                 double turn = (main.Start + main.End) / 2 * Math.Tau;
                 double r = (main.Inner + main.Outer) / 2;
                 Require(main.Contains(main.X + Math.Sin(turn) * r, main.Y - Math.Cos(turn) * r) &&

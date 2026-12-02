@@ -206,18 +206,20 @@ public sealed partial class PlayerView
                         foreach (var child in descendants[id]) pending.Push(child.Id);
             }
             var available = parents.Where(p => !blocked.Contains(p.Id)).ToArray();
-            var picker = new Picker { Title = "Связь композиции" };
-            MixerStyle.UseColor(picker, Picker.TextColorProperty, MixerColor.Text);
-            picker.Items.Add("Автоматически по композиции");
-            picker.Items.Add("Самостоятельный трек");
-            foreach (var parent in available) picker.Items.Add(parent.Label);
+            string[] parentLabels = ["Автоматически по композиции", "Самостоятельный трек", .. available.Select(p => p.Label)];
             int parentIndex = values[index].ParentId is { } parentId ? Array.FindIndex(available, a => a.Id == parentId) : -1;
             int selected = values[index].AutoGroup ? 0 : parentIndex >= 0 ? parentIndex + 2 : 1;
-            picker.SelectedIndex = Math.Clamp(selected, 0, picker.Items.Count - 1);
-            picker.SelectedIndexChanged += (_, _) =>
+            var picker = MixerStyle.Button(parentLabels[selected]);
+            MixerStyle.StyleMenuOption(picker);
+            picker.Clicked += async (_, _) =>
             {
-                int choice = picker.SelectedIndex;
-                if (choice < 0) return;
+                int editingIndex = index;
+                var options = parentLabels.Select((label, slot) => new ActionMenuOption(slot.ToString(), label,
+                    Selected: slot == selected)).ToArray();
+                var answer = await ChooseDropdownAsync(picker, "Связь композиции", options);
+                if (index != editingIndex || !int.TryParse(answer, out int choice) || (uint)choice >= (uint)parentLabels.Length) return;
+                selected = choice;
+                picker.Text = parentLabels[choice];
                 values[index] = values[index] with { AutoGroup = choice == 0, ParentId = choice >= 2 ? available[choice - 2].Id : null };
             };
             fields.Add(picker);
@@ -271,11 +273,16 @@ public sealed partial class PlayerView
                     tap.Tapped += async (_, _) => { if (ArtistRequested is { } open && slot < read().Length) await open(read()[slot]); };
                     link.GestureRecognizers.Add(tap); row.Add(link);
                 }
-                var role = new Picker { Title = "Роль" };
-                foreach (var text in new[] { "Primary", "Featured", "Remixer", "Producer", "Composer", "Lyricist", "Other" }) role.Items.Add(text);
-                role.SelectedIndex = Math.Max(0, role.Items.IndexOf(credit.Role));
-                MixerStyle.UseColor(role, Picker.TextColorProperty, MixerColor.Text);
-                role.SelectedIndexChanged += (_, _) => { if (role.SelectedIndex >= 0) Modify(old => old with { Role = role.Items[role.SelectedIndex] }); };
+                string[] roles = ["Primary", "Featured", "Remixer", "Producer", "Composer", "Lyricist", "Other"];
+                var role = MixerStyle.Button(roles.Contains(credit.Role) ? credit.Role : roles[0]);
+                role.Clicked += async (_, _) =>
+                {
+                    var options = roles.Select(value => new ActionMenuOption(value, value, Selected: role.Text == value)).ToArray();
+                    if (await ChooseDropdownAsync(role, "Роль", options) is not { } choice ||
+                        role.Parent is null || slot >= read().Length) return;
+                    role.Text = choice;
+                    Modify(old => old with { Role = choice });
+                };
                 row.Add(role);
                 var actions = new HorizontalStackLayout { Spacing = 5 };
                 var up = MixerStyle.Button("↑"); up.IsEnabled = slot > 0;
@@ -321,13 +328,7 @@ public sealed partial class PlayerView
         save.Clicked += (_, _) => CompleteOverlay(completion, "save");
         Refresh();
 
-        _actionOverlayResult = completion;
-        _bodyWasEnabled = _body.IsEnabled; _panelWasEnabled = _panelHost.IsEnabled;
-        _bodyWasTransparent = _body.InputTransparent; _panelWasTransparent = _panelHost.InputTransparent;
-        _actionOverlayHost.Content = overlay;
-        _body.InputTransparent = _panelHost.InputTransparent = true;
-        _body.IsEnabled = _panelHost.IsEnabled = false;
-        _actionOverlayHost.IsVisible = true;
+        PresentActionOverlay(completion, overlay);
         try { return await completion.Task.WaitAsync(token) == "save" ? values : null; }
         finally { CompleteOverlay(completion, null); }
     }

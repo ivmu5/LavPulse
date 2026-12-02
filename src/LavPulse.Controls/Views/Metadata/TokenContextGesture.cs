@@ -11,7 +11,13 @@ internal static class TokenContextGesture
 #endif
 #if ANDROID
         global::Android.Views.View? native = null;
+        bool longClickable = false, contextClickable = false;
         void Hold(object? sender, global::Android.Views.View.LongClickEventArgs args)
+        {
+            args.Handled = true;
+            _ = open();
+        }
+        void Context(object? sender, global::Android.Views.View.ContextClickEventArgs args)
         {
             args.Handled = true;
             _ = open();
@@ -19,13 +25,22 @@ internal static class TokenContextGesture
         void Detach()
         {
             if (native is null) return;
-            native.LongClick -= Hold; native = null;
+            native.LongClick -= Hold;
+            native.ContextClick -= Context;
+            native.LongClickable = longClickable;
+            native.ContextClickable = contextClickable;
+            native = null;
         }
         view.HandlerChanged += (_, _) =>
         {
             Detach();
             if (view.Handler?.PlatformView is not global::Android.Views.View source) return;
-            native = source; native.LongClickable = true; native.LongClick += Hold;
+            native = source;
+            longClickable = native.LongClickable;
+            contextClickable = native.ContextClickable;
+            native.LongClickable = native.ContextClickable = true;
+            native.LongClick += Hold;
+            native.ContextClick += Context;
         };
         view.HandlerChanging += (_, _) => Detach();
 #elif IOS || MACCATALYST

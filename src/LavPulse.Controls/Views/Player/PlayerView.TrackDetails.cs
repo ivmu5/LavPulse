@@ -81,7 +81,7 @@ public sealed partial class PlayerView
         var close = MixerStyle.Button("×");
         close.WidthRequest = 36;
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
-        header.Add(MixerStyle.Label(heading, 18, bold: true)); header.Add(close, 1);
+        header.Add(MixerStyle.RoleLabel(heading, MixerTextRole.Title)); header.Add(close, 1);
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
         if (!radial) { layout.Add(header); layout.Add(content, row: 1); }
         var card = new Border { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
@@ -98,7 +98,7 @@ public sealed partial class PlayerView
             MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
         }
         var overlay = new Grid { Padding = radial ? new Thickness(0) : new Thickness(10) };
-        if (radial)
+        if (radial || anchor.HasValue)
         {
             var outside = new BoxView { Color = Colors.Transparent };
             var dismiss = new TapGestureRecognizer();
@@ -106,7 +106,7 @@ public sealed partial class PlayerView
             outside.GestureRecognizers.Add(dismiss);
             overlay.Add(outside);
         }
-        else MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
+        if (!radial) MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
         overlay.Add(card);
         bool positioned = false;
         void SyncFeedbackAnchor(object? sender, EventArgs args)
@@ -171,12 +171,13 @@ public sealed partial class PlayerView
             _feedbackMenu = feedback;
             feedback.AnimationChanged += SyncUiFrames;
         }
-        bool body = _body.IsEnabled, panel = _panelHost.IsEnabled, editor = _actionOverlayHost.IsEnabled;
+        IDisposable? input = null;
         Action? closeAction = null;
         void Finish()
         {
             if (!ReferenceEquals(_closeTrackDetail, closeAction)) return;
             _closeTrackDetail = null;
+            if (_actionCoversDetail && _actionOverlayResult is { } action) CompleteOverlay(action, null);
             _animateCloseTrackDetail = null;
             _detailMotion = null;
             if (_feedbackMenu is { } menu)
@@ -184,10 +185,13 @@ public sealed partial class PlayerView
                 menu.Surface.Loaded -= SyncFeedbackAnchor;
                 menu.Surface.SizeChanged -= SyncFeedbackAnchor;
                 if (feedbackTrigger is not null) feedbackTrigger.SizeChanged -= SyncFeedbackAnchor;
-                menu.AnimationChanged -= SyncUiFrames; menu.FinishMotion(); _feedbackMenu = null;
+                menu.AnimationChanged -= SyncUiFrames;
+                menu.FinishMotion();
+                menu.ReleaseGraphics();
+                _feedbackMenu = null;
             }
             _trackDetailHost.IsVisible = false; _trackDetailHost.Content = null;
-            _body.IsEnabled = body; _panelHost.IsEnabled = panel; _actionOverlayHost.IsEnabled = editor;
+            input?.Dispose();
             SyncUiFrames();
             done.TrySetResult(true);
         }
@@ -205,9 +209,16 @@ public sealed partial class PlayerView
         close.Clicked += (_, _) => RequestCloseTrackDetail();
         // Disabling the original button would cancel native pointer capture mid-hold.
         // The full-size overlay consumes new pointer gestures instead.
-        if (!radial) _body.IsEnabled = _panelHost.IsEnabled = _actionOverlayHost.IsEnabled = false;
-        _trackDetailHost.Content = overlay; _trackDetailHost.IsVisible = true;
-        if (radial) SyncFeedbackAnchor(overlay, EventArgs.Empty);
+        {
+#if ANDROID && LAVPULSE_PERF_TRACE
+            using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DetailAttach");
+#endif
+            if (!radial)
+                input = _actionOverlayResult is null ? BlockOverlayInput(_body, _panelHost) : BlockOverlayInput(_actionOverlayHost);
+            _trackDetailHost.Content = overlay;
+            _trackDetailHost.IsVisible = true;
+            if (radial) SyncFeedbackAnchor(overlay, EventArgs.Empty);
+        }
         try { await done.Task.WaitAsync(token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally { Finish(); }
@@ -261,6 +272,7 @@ public sealed partial class PlayerView
         {
             chart.AnimationChanged -= SyncUiFrames;
             chart.FinishMotion();
+            chart.ReleaseGraphics();
             if (ReferenceEquals(_storageChart, chart)) _storageChart = null;
             SyncUiFrames();
         }
