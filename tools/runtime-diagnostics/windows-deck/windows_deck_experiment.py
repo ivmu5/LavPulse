@@ -16,6 +16,8 @@ CLIP = "71a4a143fdf15edcc0852a5552feee30bc9ea391"
 DISPATCH = "98524f38e58005d73c62c8e67c4f5acf9ba73660"
 POST_227 = "5f80048faa1dceb51bfeba38d5129e392b9852bb"
 REVISIONS = {
+    "pre220": "6f8f374d6485f46b2f16d591d4a6767281644b29",
+    "introduced": "d3fc90305afef57f472bd464ef0170982d963c9d",
     "pre226": "58803560d98c5c8fcf3a0b87f64f869e5381c754",
     "baseline": BASE,
     "A": CLIP,
@@ -40,8 +42,9 @@ def run(*args, cwd, capture=False, **kwargs):
 
 def apply_case(repo, checkout, case):
     if case == "D":
-        run("git", "apply", "--check", str(HERE / "waveform-guards.patch"), cwd=checkout)
-        run("git", "apply", str(HERE / "waveform-guards.patch"), cwd=checkout)
+        patch = (HERE / "waveform-guards.patch").read_text(encoding="utf-8").encode("utf-8")
+        run("git", "apply", "--unidiff-zero", "--check", "-", cwd=checkout, input=patch)
+        run("git", "apply", "--unidiff-zero", "-", cwd=checkout, input=patch)
     elif case in ("C", "A-overview", "A-exit"):
         files = {"C": [DECK, ANIMATION], "A-overview": [DECK], "A-exit": [ANIMATION]}[case]
         patch = run("git", "diff", "--binary", BASE, CLIP, "--", *files, cwd=repo, capture=True)
@@ -58,10 +61,14 @@ def replace_once(path, old, new):
     path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
 
-def install_probe(checkout):
+def install_probe(checkout, case):
     app = checkout / APP
     native = app / "Platforms" / "Windows"
-    shutil.copyfile(HERE / "WindowsDeckProbe.cs", native / "WindowsDeckProbe.cs")
+    fixture = native / "WindowsDeckProbe.cs"
+    shutil.copyfile(HERE / "WindowsDeckProbe.cs", fixture)
+    if case in ("pre220", "introduced"):
+        # Compare these revisions with the same playback UI inputs.
+        replace_once(fixture, "                view.PrepareNextCover(next.Track);\n", "")
     replace_once(app / "App.cs", "        var page = new MainPage();",
                  "#if WINDOWS\n        if (WinUI.WindowsDeckProbe.Enabled) return WinUI.WindowsDeckProbe.CreateWindow();\n"
                  "#endif\n        var page = new MainPage();")
@@ -128,7 +135,8 @@ def main():
     results = output / "results"
     results.mkdir()
     metadata = {"case": args.case, "revision": revision, "configuration": args.configuration,
-                "turns": args.turns, "fps": args.fps, "probeEnabled": not args.manual_build}
+                "turns": args.turns, "fps": args.fps, "probeEnabled": not args.manual_build,
+                "prepareCover": args.case not in ("pre220", "introduced")}
     save(results / "variant.json", metadata)
     # Keep one private checkout per case. Only the newly allocated worktree is removed.
     with tempfile.TemporaryDirectory(prefix="lp-deck-") as temporary:
@@ -144,7 +152,7 @@ def main():
             # This difference excludes identical probe wiring across runnable variants.
             (results / "variant.patch").write_bytes(run("git", "diff", "--binary", cwd=checkout, capture=True))
             if not args.manual_build:
-                install_probe(checkout)
+                install_probe(checkout, args.case)
             if args.prepare_only:
                 print(f"Prepared {args.case} at {revision}")
                 return

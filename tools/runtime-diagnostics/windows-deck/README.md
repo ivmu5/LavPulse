@@ -4,6 +4,8 @@ Run the cases on one Windows machine with one SDK, display mode, playback profil
 
 | Case | Base | Overview and exit Clip | Deck entrance/exit commit | Other changes |
 |---|---|---|---|---|
+| `pre220` | `6f8f374` | Older deck layout | In rendering callback | Artwork preparation omitted in the fixture |
+| `introduced` | `d3fc903` | Enabled | In rendering callback | Artwork preparation omitted in the fixture |
 | `pre226` | `5880356` | Enabled | In rendering callback | Before #226 |
 | `baseline` | `ce87cd9` | Enabled | In rendering callback | #226 |
 | `A` | `71a4a14` | Disabled | In rendering callback | #226 |
@@ -36,6 +38,8 @@ Run the unchanged application with the same variants by adding `--manual-build`.
 ## Preserve the originating error
 
 On the reproducing machine run the original executable detached from Visual Studio. Set per-executable WER LocalDumps for `Laveyana.LavPulse.exe` with `DumpType=2` and a small `DumpCount`. Use the default `%LOCALAPPDATA%\CrashDumps` directory or your own directory. Administrative rights are required. If the per-app key already exists, preserve its settings and use the current configuration or restore its prior values after the test. [Microsoft LocalDumps instructions](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps)
+
+The follow-up CI captures a dump from the synthetic baseline on its isolated runner. Only HRESULTs and module-relative stack offsets are exported. `read_stowed_dump.py` can read an equivalent x64 dump locally when its captured memory is sufficient.
 
 Open the dump with WinDbg and keep symbols for the exact application build. The Microsoft symbol server covers the system and available Windows components. Start with `.symfix`, `.reload`, `!analyze -v`, `.exr -1`, `.ecxr`, and `k`. For `0xC000027B`, the two parameters identify the array of stowed records and its count. Read the stored `ResultCode`, originate stack and nested WinRT/CLR exception for each record. Record the first application or MAUI interop call, thread and stage. The last `Microsoft.UI.Xaml.dll` frame is the termination site. Full dumps can contain application data. Retain them locally and share the reduced stack and HRESULT for a public issue. [Microsoft stowed exception format](https://learn.microsoft.com/en-us/windows/win32/wer/stowed-exception-information-v2)
 

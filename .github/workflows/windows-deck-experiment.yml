@@ -19,8 +19,16 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        case: [baseline, A, B, C, D, E]
+        case: [D, A-overview, A-exit]
         configuration: [Debug, Release]
+        include:
+          - case: baseline
+            configuration: Debug
+            dump: true
+          - case: pre220
+            configuration: Debug
+          - case: introduced
+            configuration: Debug
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,11 +38,31 @@ jobs:
         with:
           dotnet-version: '10.0.400'
       - run: dotnet workload install maui-windows
+      - name: Enable the isolated local dump
+        if: matrix.dump
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Laveyana.LavPulse.exe'
+          if (Test-Path $key) { throw 'The runner already has a per-app dump policy.' }
+          $folder = Join-Path $env:RUNNER_TEMP 'lp-deck-dumps'
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key DumpFolder -Value $folder -PropertyType ExpandString | Out-Null
+          New-ItemProperty $key DumpCount -Value 1 -PropertyType DWord | Out-Null
+          New-ItemProperty $key DumpType -Value 2 -PropertyType DWord | Out-Null
       - name: Build and attempt native deck replay
         run: >-
           python tools/runtime-diagnostics/windows-deck/windows_deck_experiment.py
           --case ${{ matrix.case }} --configuration ${{ matrix.configuration }}
           --output "$env:RUNNER_TEMP/lp-deck" --turns 100 --fps 60
+      - name: Extract the stowed HRESULT and module stack
+        if: ${{ always() && matrix.dump }}
+        shell: pwsh
+        run: |
+          $dump = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'lp-deck-dumps') -Filter '*.dmp' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (!$dump) { Write-Warning 'No local dump was captured.'; exit 0 }
+          python tools/runtime-diagnostics/windows-deck/read_stowed_dump.py $dump.FullName |
+            Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'lp-deck/results/stowed-stack.json')
       - uses: actions/upload-artifact@v4
         if: always()
         with:
