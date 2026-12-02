@@ -19,11 +19,16 @@ public sealed partial class MasterSpectrumView : ContentView
     private bool _frameLoopRunning;
     private bool _unloaded;
     private volatile bool _measureFrames;
+    private UiFrameHistogram? _callbackTiming, _updateTiming;
+    private double? _lastMeasuredCallback;
     private long _ticks, _updates, _invalidations, _drawCount, _drawTicks, _maxDrawTicks;
     internal void StartMeasurement()
     {
         _ticks = _updates = _invalidations = 0;
         _drawCount = _drawTicks = _maxDrawTicks = 0;
+        _callbackTiming = new();
+        _updateTiming = new();
+        _lastMeasuredCallback = null;
         _measureFrames = true;
     }
     internal void StopMeasurement() => _measureFrames = false;
@@ -31,6 +36,8 @@ public sealed partial class MasterSpectrumView : ContentView
         (Volatile.Read(ref _ticks), Volatile.Read(ref _updates), Volatile.Read(ref _invalidations));
     internal (long Calls, long Ticks, long MaxTicks) DrawMeasurement =>
         (Volatile.Read(ref _drawCount), Volatile.Read(ref _drawTicks), Volatile.Read(ref _maxDrawTicks));
+    internal (UiFrameTiming Callbacks, UiFrameTiming Updates) TimingMeasurement =>
+        (_callbackTiming?.Snapshot() ?? default, _updateTiming?.Snapshot() ?? default);
     private bool IsSpectrumActive => _getSource is not null && IsVisible;
 
     public MasterSpectrumView()
@@ -70,6 +77,7 @@ public sealed partial class MasterSpectrumView : ContentView
         // The native source already follows the display after a focus or mode change.
         // Rebase the cadence without disposing a Choreographer/CADisplayLink callback.
         _frameClock = default;
+        _lastMeasuredCallback = null;
         SyncFrameLoop();
     }
 
@@ -81,6 +89,7 @@ public sealed partial class MasterSpectrumView : ContentView
         {
             _framesPerSecond = requested;
             _frameClock = default;
+            _lastMeasuredCallback = null;
         }
         if (!_drawable.SetAppearance(theme.Visualization, settings, theme.IsLight))
         {
@@ -128,6 +137,7 @@ public sealed partial class MasterSpectrumView : ContentView
         {
             _frameLoopRunning = run;
             _frameClock = default;
+            _lastMeasuredCallback = null;
             if (run) StartFrameLoop();
             else StopFrameLoop();
         }
@@ -149,12 +159,37 @@ public sealed partial class MasterSpectrumView : ContentView
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DisplayTick");
 #endif
-        if (_measureFrames) Interlocked.Increment(ref _ticks);
+        bool measure = _measureFrames;
+        if (measure)
+        {
+            Interlocked.Increment(ref _ticks);
+            if (double.IsFinite(time) && time >= 0)
+            {
+                if (_lastMeasuredCallback is not double previous) _lastMeasuredCallback = time;
+                else if (time > previous)
+                {
+                    _callbackTiming?.Record((time - previous) * 1000);
+                    _lastMeasuredCallback = time;
+                }
+            }
+        }
         if (!_frameClock.TryAdvance(time, _framesPerSecond, out float elapsed)) return;
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var update = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.Update");
 #endif
-        if (_measureFrames) Interlocked.Increment(ref _updates);
+        if (!measure)
+        {
+            RenderUpdate(time, elapsed);
+            return;
+        }
+        Interlocked.Increment(ref _updates);
+        long start = Stopwatch.GetTimestamp();
+        try { RenderUpdate(time, elapsed); }
+        finally { _updateTiming?.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds); }
+    }
+
+    private void RenderUpdate(double time, float elapsed)
+    {
         _drawUi?.Invoke(time);
         if (!IsVisible) return;
         if (_getSource?.Invoke() is not { } mix)

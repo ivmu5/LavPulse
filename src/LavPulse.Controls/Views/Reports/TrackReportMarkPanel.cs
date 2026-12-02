@@ -95,7 +95,7 @@ public sealed class TrackReportMarkPanel : ContentView
             {
                 MixerStyle.Label(mode == TrackMarkMode.StrongRhythm ? "Сильный ритм" : "Замечание по треку",
                     MixerStyle.PhoneFont(21, 19), MixerColor.Accent, bold: true),
-                MixerStyle.Label(track.Title + (track.Artist is { } artist ? " — " + artist : ""), 13),
+                MixerStyle.RoleLabel(track.Title + (track.Artist is { } artist ? " — " + artist : ""), MixerTextRole.Body),
                 MixerStyle.Label("Два касания волны задают начало и конец участка. " +
                     "Ползунки уточняют границы.", 11, MixerColor.Muted),
                 waveformLayer,

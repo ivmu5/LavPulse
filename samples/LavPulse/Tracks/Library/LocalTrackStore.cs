@@ -173,8 +173,20 @@ internal sealed partial class LocalTrackStore(string root)
         TrackStoreJson.Default.StoredQueue, CancellationToken.None);
 
     public StoredQueue Snapshot(IReadOnlyList<TrackFile> tracks, TrackFile? current) =>
+        BuildQueueSnapshot(tracks, current, LibrarySnapshot());
+
+    internal Func<Task> CaptureQueueWrite(TrackFile[] tracks, TrackFile? current)
+    {
+        // The caller replaces the queue array on edits. Library records own
+        // their folder arrays and are replaced or removed rather than mutated.
+        StoredLibraryTrack[] library;
+        lock (_libraryGate) library = _library.Values.ToArray();
+        return () => SaveQueueAsync(BuildQueueSnapshot(tracks, current, library));
+    }
+
+    private StoredQueue BuildQueueSnapshot(IReadOnlyList<TrackFile> tracks, TrackFile? current, StoredLibraryTrack[] library) =>
         new(tracks.Select(file => new StoredTrack(Id(file), file.Name)).ToArray(),
-            current is null ? null : Id(current), LibrarySnapshot());
+            current is null ? null : Id(current), library);
 
     public bool Remember(TrackFile file, StoredFolder[] folders)
     {

@@ -37,6 +37,8 @@ internal sealed class TrackListView<TItem, TRow> : Grid where TItem : class wher
     private int _end = -1;
     private bool _refreshing;
     private bool _refreshAgain;
+    private bool _refreshForce;
+    private bool _refreshQueued;
     private double _endPadding;
 
     public TrackListView(Func<TRow> create, Action<TRow, TItem, int> bind, Action<TRow> release,
@@ -61,6 +63,7 @@ internal sealed class TrackListView<TItem, TRow> : Grid where TItem : class wher
         };
         _scroll.SizeChanged += (_, _) => Refresh();
         _content.SizeChanged += (_, _) => ContentSizeChanged?.Invoke();
+        Unloaded += (_, _) => _recycled.Clear();
     }
 
     public event EventHandler<ScrolledEventArgs>? Scrolled;
@@ -114,6 +117,7 @@ internal sealed class TrackListView<TItem, TRow> : Grid where TItem : class wher
         if (_refreshing)
         {
             _refreshAgain = true;
+            _refreshForce |= force;
             return;
         }
         _refreshing = true;
@@ -125,12 +129,20 @@ internal sealed class TrackListView<TItem, TRow> : Grid where TItem : class wher
         finally
         {
             _refreshing = false;
-            if (_refreshAgain)
+            if (_refreshAgain && !_refreshQueued)
             {
-                _refreshAgain = false;
-                Dispatcher.Dispatch(() => Refresh(force: true));
+                _refreshQueued = true;
+                if (!Dispatcher.Dispatch(RefreshPending)) _refreshQueued = false;
             }
         }
+    }
+
+    private void RefreshPending()
+    {
+        _refreshQueued = false;
+        bool force = _refreshForce;
+        _refreshAgain = _refreshForce = false;
+        Refresh(force);
     }
 
     private void UpdateContentHeight()
@@ -196,6 +208,7 @@ internal sealed class TrackListView<TItem, TRow> : Grid where TItem : class wher
         double pinnedHeight = TrackListLayout.PinnedAreaHeight(_pinnedCount);
         if (_pinnedLayer.HeightRequest != pinnedHeight) _pinnedLayer.HeightRequest = pinnedHeight;
         _pinnedLayer.IsVisible = _pinnedCount > 0;
+        while (_recycled.Count > _realized.Count) _recycled.Pop();
     }
 
     private void RealizeRow(int index, bool rebind)

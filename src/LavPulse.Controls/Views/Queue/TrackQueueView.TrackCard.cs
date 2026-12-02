@@ -8,8 +8,8 @@ internal sealed partial class TrackQueueView
     private sealed class TrackCard : VerticalStackLayout
     {
         private readonly Image _art = new() { Aspect = Aspect.AspectFill };
-        private readonly Label _title = MixerStyle.Label("Трек не выбран", MixerStyle.PhoneFont(22, 18), bold: true);
-        private readonly Label _artist = MixerStyle.Label("", MixerStyle.PhoneFont(13, 11), MixerColor.Muted);
+        private readonly Label _title = MixerStyle.RoleLabel("Трек не выбран", MixerTextRole.TrackTitle);
+        private readonly Label _artist = MixerStyle.RoleLabel("", MixerTextRole.Artist);
         private readonly Label? _audioInfo;
         private readonly VerticalStackLayout? _infoHost;
         internal event Action? StorageChanged;
@@ -46,10 +46,6 @@ internal sealed partial class TrackQueueView
             };
             UpdateCoverBackground();
             _title.HorizontalTextAlignment = _artist.HorizontalTextAlignment = align;
-            _title.MaxLines = 2;
-            _title.LineBreakMode = LineBreakMode.TailTruncation;
-            _artist.MaxLines = 1;
-            _artist.LineBreakMode = LineBreakMode.TailTruncation;
             _artist.IsVisible = false;
             _state.HorizontalOptions = LayoutOptions.End;
             _state.VerticalOptions = LayoutOptions.End;
@@ -125,7 +121,12 @@ internal sealed partial class TrackQueueView
 
         public void RefreshMetadata()
         {
-            _title.Text = _displayed?.Title ?? "Трек не выбран";
+            string title = _displayed?.Title ?? "Трек не выбран";
+            if (_title.Text != title)
+            {
+                _title.Text = title;
+                SemanticProperties.SetDescription(_title, title);
+            }
             _artist.IsVisible = _displayed is not null;
             var credits = _displayed is { } track ? ReadCredits?.Invoke(track) : null;
             if (ReferenceEquals(_linkedTrack, _displayed) && _linkedArtist == _displayed?.Artist &&
@@ -178,10 +179,10 @@ internal sealed partial class TrackQueueView
                 TrackChannelMode.Mixed => "Смешанный режим",
                 _ => audio.ChannelMode.ToString()
             };
-            string bitrate = audio.IsVariableBitrate ? $"{audio.BitrateKbps} kbps · VBR" : $"{audio.BitrateKbps} kbps";
+            string bitrate = $"{audio.BitrateKbps}\u00a0kbps" + (audio.IsVariableBitrate ? " · VBR" : "");
             return compact
-                ? $"{audio.Codec} · {audio.SampleRate / 1000d:0.###} kHz\n{bitrate} · {mode}"
-                : $"{audio.Codec}\n{audio.SampleRate / 1000d:0.###} kHz\n{bitrate}\n{mode}";
+                ? $"{audio.Codec} · {audio.SampleRate / 1000d:0.###}\u00a0kHz\n{bitrate} · {mode}"
+                : $"{audio.Codec}\n{audio.SampleRate / 1000d:0.###}\u00a0kHz\n{bitrate}\n{mode}";
         }
 
         /// <summary>Fits the artwork and leaves the full column width for the title and artist.</summary>

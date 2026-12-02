@@ -36,9 +36,9 @@ internal sealed class SwipeForeground : Grid
             _caption.Text = ListActionText.Label(action);
         }
         double weight = IconContrast.DarkIconWeight(luminance, file);
-        _light.Opacity = 1 - weight;
-        _dark.Opacity = weight;
-        _caption.IsVisible = showCaption;
+        if (_light.Opacity != 1 - weight) _light.Opacity = 1 - weight;
+        if (_dark.Opacity != weight) _dark.Opacity = weight;
+        if (_caption.IsVisible != showCaption) _caption.IsVisible = showCaption;
         if (!showCaption) return;
         int shade = (int)Math.Round((1 - IconContrast.DarkTextWeight(luminance)) * 64);
         if (_textShade != shade)

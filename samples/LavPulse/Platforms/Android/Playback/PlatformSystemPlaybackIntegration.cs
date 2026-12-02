@@ -35,7 +35,7 @@ internal sealed class PlatformSystemPlaybackIntegration : ISystemPlaybackIntegra
 
         var context = Android.App.Application.Context;
         using var intent = new Intent(context, typeof(AndroidMediaPlaybackService));
-        if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+        if (OperatingSystem.IsAndroidVersionAtLeast(26))
             context.StartForegroundService(intent);
         else
             context.StartService(intent);

@@ -214,9 +214,9 @@ internal partial class TrackListRow : Border
         var (surfaceX, iconX, rowX) = TrackListLayout.SwipeOffsets(SwipeWidth, distance, right);
         overlay.TranslationX = surfaceX;
         foreground.TranslationX = iconX;
-        overlay.Opacity = 1;
+        if (overlay.Opacity != 1) overlay.Opacity = 1;
         Color actionColor = ListActionText.Tint(action, colors);
-        tint.Color = actionColor;
+        if (tint.Color != actionColor) tint.Color = actionColor;
         // The surface begins coloring as soon as the row moves, not only
         // after the first action threshold.
         double opacity = PlayerMotion.SwipeTint(distance, second);
@@ -224,15 +224,15 @@ internal partial class TrackListRow : Border
         // The tint starts transparent, so the effective background is the
         // row's surface blended with the action color, not the theme mode.
         Color surface = BackgroundColor ?? MixerTheme.Default[MixerColor.Button];
-        if (surface.Alpha < .999f)
-        {
-            Color backdrop = FindPlayer(Body)?.Theme[MixerColor.Background] ?? MixerTheme.Default[MixerColor.Background];
-            surface = MixerTheme.Blend(backdrop, surface, surface.Alpha);
-        }
-        double luminance = IconContrast.BlendLuminance(surface.Red, surface.Green, surface.Blue,
-            actionColor.Red, actionColor.Green, actionColor.Blue, opacity * actionColor.Alpha);
+        Color backdrop = surface.Alpha < .999f
+            ? FindPlayer(Body)?.Theme[MixerColor.Background] ?? MixerTheme.Default[MixerColor.Background]
+            : surface;
+        double luminance = IconContrast.SwipeLuminance(surface.Red, surface.Green, surface.Blue, surface.Alpha,
+            backdrop.Red, backdrop.Green, backdrop.Blue, actionColor.Red, actionColor.Green, actionColor.Blue,
+            opacity * actionColor.Alpha);
         bool showForeground = distance >= first;
-        foreground.Opacity = showForeground ? 1 : 0;
+        double foregroundOpacity = showForeground ? 1 : 0;
+        if (foreground.Opacity != foregroundOpacity) foreground.Opacity = foregroundOpacity;
         if (showForeground) foreground.Update(action, luminance, distance >= 130);
         if (_swipeIconAction != action)
         {
@@ -248,8 +248,8 @@ internal partial class TrackListRow : Border
             button.HorizontalOptions = right ? LayoutOptions.Start : LayoutOptions.End;
             button.WidthRequest = distance;
         }
-        button.InputTransparent = !revealed;
-        button.IsVisible = revealed;
+        if (button.InputTransparent == revealed) button.InputTransparent = !revealed;
+        if (button.IsVisible != revealed) button.IsVisible = revealed;
         Foreground.TranslationX = rowX;
     }
 

@@ -42,16 +42,16 @@ public sealed partial class MainPage
         var current = _queue.Current;
         if (current is not null && !_queue.Contains(current)) current = _queue.Next;
         _analysisQueue = _queue.Tracks.ToArray();
-        var snapshot = _trackStore.Snapshot(_analysisQueue, current);
-        return _saveQueue = SaveAfterAsync(_saveQueue, snapshot);
+        var write = _trackStore.CaptureQueueWrite(_analysisQueue, current);
+        return _saveQueue = SaveAfterAsync(_saveQueue, write);
     }
 
-    private async Task SaveAfterAsync(Task previous, StoredQueue snapshot)
+    private async Task SaveAfterAsync(Task previous, Func<Task> write)
     {
         try
         {
             await previous;
-            await Task.Run(() => _trackStore.SaveQueueAsync(snapshot));
+            await Task.Run(write);
         }
         catch (Exception ex)
         {

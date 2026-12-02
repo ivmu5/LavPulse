@@ -37,7 +37,7 @@ internal sealed class AndroidMediaPlaybackService : Service
     {
         base.OnCreate();
         Instance = this;
-        if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+        if (OperatingSystem.IsAndroidVersionAtLeast(26))
         {
             using var channel = new NotificationChannel(Channel, "LavPulse — воспроизведение", NotificationImportance.Low);
             channel.SetShowBadge(false);
@@ -143,7 +143,7 @@ internal sealed class AndroidMediaPlaybackService : Service
         launch.SetFlags(ActivityFlags.ClearTop | ActivityFlags.SingleTop);
         using var contentIntent = PendingIntent.GetActivity(this, 0, launch,
             PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
-        using var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
+        using var builder = OperatingSystem.IsAndroidVersionAtLeast(26)
             ? new Notification.Builder(this, Channel)
             : new Notification.Builder(this);
         using var style = new Notification.MediaStyle();
@@ -162,11 +162,19 @@ internal sealed class AndroidMediaPlaybackService : Service
         using var previous = CreateAction(Previous, 1);
         using var pause = CreateAction(state.Playing ? Pause : Play, 2);
         using var next = CreateAction(Next, 3);
-        builder.AddAction(Android.Resource.Drawable.IcMediaPrevious, "Предыдущий", previous);
-        builder.AddAction(state.Playing ? Android.Resource.Drawable.IcMediaPause : Android.Resource.Drawable.IcMediaPlay,
+        AddAction(Android.Resource.Drawable.IcMediaPrevious, "Предыдущий", previous);
+        AddAction(state.Playing ? Android.Resource.Drawable.IcMediaPause : Android.Resource.Drawable.IcMediaPlay,
             state.Playing ? "Пауза" : "Воспроизвести", pause);
-        builder.AddAction(Android.Resource.Drawable.IcMediaNext, "Следующий", next);
+        AddAction(Android.Resource.Drawable.IcMediaNext, "Следующий", next);
         return builder.Build();
+
+        void AddAction(int resource, string text, PendingIntent? intent)
+        {
+            using var icon = Android.Graphics.Drawables.Icon.CreateWithResource(this, resource);
+            using var actionBuilder = new Notification.Action.Builder(icon, text, intent);
+            using var action = actionBuilder.Build();
+            builder.AddAction(action);
+        }
     }
 
     private PendingIntent? CreateAction(string action, int id)
@@ -182,7 +190,10 @@ internal sealed class AndroidMediaPlaybackService : Service
         _closing = true;
         if (_foreground)
         {
-            StopForeground(StopForegroundFlags.Remove);
+            if (OperatingSystem.IsAndroidVersionAtLeast(24)) StopForeground(StopForegroundFlags.Remove);
+#pragma warning disable CA1422, CS0618 // The boolean overload is required on Android 23.
+            else StopForeground(true);
+#pragma warning restore CA1422, CS0618
             _foreground = false;
         }
         StopSelf();

@@ -336,8 +336,8 @@ public sealed partial class PlayerView
     internal static string Bytes(long? count)
     {
         if (count is not { } value) return "Неизвестно";
-        return value >= 1048576 ? $"{value / 1048576d:0.##} МиБ" :
-            value >= 1024 ? $"{value / 1024d:0.##} КиБ" : $"{value} Б";
+        return value >= 1048576 ? $"{value / 1048576d:0.##}\u00a0МиБ" :
+            value >= 1024 ? $"{value / 1024d:0.##}\u00a0КиБ" : $"{value}\u00a0Б";
     }
     private static string Ms(double? value) => value is { } ms && double.IsFinite(ms) && ms >= 0
         ? $"{ms:0.##} мс" : "Неизвестно";
@@ -348,39 +348,56 @@ public sealed partial class PlayerView
         var avatar = new Border { WidthRequest = 72, HeightRequest = 72,
             StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 36 },
             Background = TrackCover.CreateGradient(Theme.Artwork, profile.Name) };
-        var initials = string.Concat(profile.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(s => s[0])).ToUpperInvariant();
-        avatar.Content = new Label { Text = initials, FontSize = 25, FontAttributes = FontAttributes.Bold,
-            TextColor = Colors.White, HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center };
+        var initials = string.Concat(profile.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2)
+            .Select(word => System.Globalization.StringInfo.GetNextTextElement(word))).ToUpperInvariant();
+        var monogram = MixerStyle.Label(initials, 25, bold: true);
+        monogram.RemoveDynamicResource(Label.TextColorProperty);
+        monogram.TextColor = Colors.White;
+        monogram.HorizontalTextAlignment = monogram.VerticalTextAlignment = TextAlignment.Center;
+        avatar.Content = monogram;
         var header = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
         header.Add(avatar);
         header.Add(new VerticalStackLayout { Spacing = 4, Children = {
-            MixerStyle.Label(profile.Name, 22, bold: true),
-            MixerStyle.Label($"{profile.Compositions.Length} композиций · {profile.Recordings.Length} записей", 13, MixerColor.Muted),
-            MixerStyle.Label(profile.Id.HasValue ? "Локальный исполнитель" : "Нет подтверждённой записи в справочнике", 12, MixerColor.Muted)
+            MixerStyle.RoleLabel(profile.Name, MixerTextRole.TrackTitle),
+            MixerStyle.RoleLabel($"{profile.Compositions.Length} композиций · {profile.Recordings.Length} записей",
+                MixerTextRole.Body, MixerColor.Muted),
+            MixerStyle.RoleLabel(profile.Id.HasValue ? "Локальный исполнитель" : "Нет подтверждённой записи в справочнике",
+                MixerTextRole.Hint)
         } }, 1);
         var roles = new Picker { Title = "Роль исполнителя" };
         foreach (var role in new[] { "Все композиции", "Основной исполнитель", "Совместные", "Ремиксы и версии", "Продюсер", "Авторы" })
             roles.Items.Add(role);
         MixerStyle.UseColor(roles, Picker.TextColorProperty, MixerColor.Text);
         roles.SelectedIndex = 0;
-        var browser = new CatalogBrowserView(_ => Task.FromResult(Filtered()), Wrap(edit), Wrap(add), Wrap(play), token,
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var browser = new CatalogBrowserView(FilterAsync, Wrap(edit), Wrap(add), Wrap(play), lifetime.Token,
             profileMode: true, readOnly: edit is null && add is null && play is null,
             menu: menu is null ? null : Wrap(menu));
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
         layout.Add(header); layout.Add(roles, row: 1); layout.Add(browser, row: 2);
         roles.SelectedIndexChanged += async (_, _) => { try { await browser.ReloadAsync(); } catch (OperationCanceledException) { } };
-        await browser.ReloadAsync();
-        await ShowTrackDetailAsync(layout, "Исполнитель", token);
+        try
+        {
+            await browser.ReloadAsync();
+            await ShowTrackDetailAsync(layout, "Исполнитель", lifetime.Token);
+        }
+        finally { lifetime.Cancel(); }
         Func<TrackFile, Task> Wrap(Func<TrackFile, Task>? action) => async file =>
         {
             if (action is null) return;
             CloseTrackDetail();
             await action(file);
         };
-        CatalogTreeNode[] Filtered()
+        Task<CatalogTreeNode[]> FilterAsync(CancellationToken cancellation)
         {
-            if (roles.SelectedIndex <= 0) return profile.Compositions;
-            bool Match(string role) => roles.SelectedIndex switch
+            int selected = roles.SelectedIndex;
+            if (selected <= 0) return Task.FromResult(profile.Compositions);
+            return Task.Run(() => Filtered(selected, cancellation), cancellation);
+        }
+
+        CatalogTreeNode[] Filtered(int selected, CancellationToken cancellation)
+        {
+            bool Match(string role) => selected switch
             {
                 1 => role == "Primary",
                 2 => role == "Featured",
@@ -389,8 +406,14 @@ public sealed partial class PlayerView
                 5 => role is "Composer" or "Lyricist",
                 _ => true
             };
-            return profile.Recordings.Where(r => r.Roles.Any(Match))
-                .Select(r => new CatalogTreeNode(r.Id, r.Title, r.Artist, r.File, [])).ToArray();
+            var matches = new List<CatalogTreeNode>();
+            foreach (var recording in profile.Recordings)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (recording.Roles.Any(Match))
+                    matches.Add(new(recording.Id, recording.Title, recording.Artist, recording.File, []));
+            }
+            return matches.ToArray();
         }
     }
 }

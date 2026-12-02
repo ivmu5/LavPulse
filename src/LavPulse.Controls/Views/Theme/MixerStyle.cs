@@ -120,7 +120,7 @@ internal static partial class MixerStyle
         }
         if (stacked)
         {
-            button.LineBreakMode = LineBreakMode.CharacterWrap;
+            button.LineBreakMode = LineBreakMode.TailTruncation;
         }
         ApplyDisabledOpacity(button);
         return button;
