@@ -13,7 +13,8 @@ public sealed partial class PlayerView
     private AnalysisFeedbackMenu? _feedbackMenu;
     public Func<TrackFile, CancellationToken, Task<TrackEditorDetails>>? TrackDetailsRequested { get; set; }
     public Func<ArtistCreditDraft, Task>? ArtistRequested { get; set; }
-    public bool HasTrackEditor => _actionOverlayResult is not null;
+    public bool HasTrackEditor => _pausedTrackEditor is not null ||
+        _actionOverlayResult is not null && !ReferenceEquals(_actionOverlayHost.Content, _actionMenuChrome);
     public void ConfigureTrackCardDetails(Func<CachedTrack, ArtistCreditDraft[]?> credits,
         Func<CachedTrack, Task<(long? Audio, long? Data)>> storage, Func<CachedTrack, Task> info, Func<CachedTrack, Task> menu) =>
         _queue.ConfigureTrackCardDetails(credits, storage, info, menu);
@@ -214,7 +215,7 @@ public sealed partial class PlayerView
             using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DetailAttach");
 #endif
             if (!radial)
-                input = _actionOverlayResult is null ? BlockOverlayInput(_body, _panelHost) : BlockOverlayInput(_actionOverlayHost);
+                input = _actionOverlayResult is null ? BlockOverlayInput(_body, _panelHost, _informationHost) : BlockOverlayInput(_actionOverlayHost);
             _trackDetailHost.Content = overlay;
             _trackDetailHost.IsVisible = true;
             if (radial) SyncFeedbackAnchor(overlay, EventArgs.Empty);
@@ -342,8 +343,9 @@ public sealed partial class PlayerView
     private static string Ms(double? value) => value is { } ms && double.IsFinite(ms) && ms >= 0
         ? $"{ms:0.##} мс" : "Неизвестно";
 
-    public async Task ShowArtistProfileAsync(ArtistProfile profile, Func<TrackFile, Task>? edit,
-        Func<TrackFile, Task>? add, Func<TrackFile, Task>? play, CancellationToken token, Func<TrackFile, Task>? menu = null)
+    public async Task ShowArtistProfilePageAsync(ArtistProfile profile, Func<TrackFile, Task>? edit,
+        Func<TrackFile, Task>? add, Func<TrackFile, Task>? play, CancellationToken token, Action close,
+        Func<TrackFile, Task>? menu = null)
     {
         var avatar = new Border { WidthRequest = 72, HeightRequest = 72,
             StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 36 },
@@ -364,35 +366,42 @@ public sealed partial class PlayerView
             MixerStyle.RoleLabel(profile.Id.HasValue ? "Локальный исполнитель" : "Нет подтверждённой записи в справочнике",
                 MixerTextRole.Hint)
         } }, 1);
-        var roles = new Picker { Title = "Роль исполнителя" };
-        foreach (var role in new[] { "Все композиции", "Основной исполнитель", "Совместные", "Ремиксы и версии", "Продюсер", "Авторы" })
-            roles.Items.Add(role);
-        MixerStyle.UseColor(roles, Picker.TextColorProperty, MixerColor.Text);
-        roles.SelectedIndex = 0;
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var browser = new CatalogBrowserView(FilterAsync, Wrap(edit), Wrap(add), Wrap(play), lifetime.Token,
-            profileMode: true, readOnly: edit is null && add is null && play is null,
-            menu: menu is null ? null : Wrap(menu));
+        var roles = MixerStyle.Button("Все композиции ▾");
+        var names = new[] { "Все композиции", "Основной исполнитель", "Совместные", "Ремиксы и версии", "Продюсер", "Авторы" };
+        int roleIndex = 0;
+        var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var browser = new CatalogBrowserView(FilterAsync, edit ?? NoAction, add ?? NoAction, play ?? NoAction, lifetime.Token,
+            profileMode: true, readOnly: edit is null && add is null && play is null, menu: menu);
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
-        layout.Add(header); layout.Add(roles, row: 1); layout.Add(browser, row: 2);
-        roles.SelectedIndexChanged += async (_, _) => { try { await browser.ReloadAsync(); } catch (OperationCanceledException) { } };
-        try
+        layout.Add(header);
+        layout.Add(roles, row: 1);
+        layout.Add(browser, row: 2);
+        roles.IsVisible = profile.Recordings.Length > 0;
+        roles.Clicked += async (_, _) =>
         {
-            await browser.ReloadAsync();
-            await ShowTrackDetailAsync(layout, "Исполнитель", lifetime.Token);
-        }
-        finally { lifetime.Cancel(); }
-        Func<TrackFile, Task> Wrap(Func<TrackFile, Task>? action) => async file =>
-        {
-            if (action is null) return;
-            CloseTrackDetail();
-            await action(file);
+            var selected = await ChooseDropdownAsync(roles, "Роль исполнителя",
+                names.Select((name, i) => new ActionMenuOption(i.ToString(), name, Selected: i == roleIndex)).ToArray());
+            if (!int.TryParse(selected, out int index) || index == roleIndex || lifetime.IsCancellationRequested) return;
+            roleIndex = index;
+            roles.Text = names[index] + " ▾";
+            try { await browser.ReloadAsync(); }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         };
+        PushInformationPage(new("Исполнитель", layout, close)
+        {
+            OnClosed = () => { lifetime.Cancel(); lifetime.Dispose(); }
+        });
+        try { await browser.ReloadAsync(); }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+
+        static Task NoAction(TrackFile _) => Task.CompletedTask;
+
         Task<CatalogTreeNode[]> FilterAsync(CancellationToken cancellation)
         {
-            int selected = roles.SelectedIndex;
-            if (selected <= 0) return Task.FromResult(profile.Compositions);
-            return Task.Run(() => Filtered(selected, cancellation), cancellation);
+            int selected = roleIndex;
+            return selected == 0
+                ? Task.FromResult(profile.Compositions)
+                : Task.Run(() => Filtered(selected, cancellation), cancellation);
         }
 
         CatalogTreeNode[] Filtered(int selected, CancellationToken cancellation)

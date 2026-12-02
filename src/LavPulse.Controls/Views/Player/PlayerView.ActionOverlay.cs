@@ -8,7 +8,7 @@ public sealed record ActionMenuOption(string Value, string Label, string? Icon =
 
 public sealed partial class PlayerView
 {
-    private readonly ContentView _actionOverlayHost = new() { IsVisible = false, ZIndex = 100 };
+    private ContentView _actionOverlayHost = new() { IsVisible = false, ZIndex = 100 };
     private TaskCompletionSource<string?>? _actionOverlayResult;
     private OverlayRevealMotion? _overlayReveal;
     private readonly Grid _actionMenuChrome = new();
@@ -383,6 +383,13 @@ public sealed partial class PlayerView
 
     private void CompleteOverlay(TaskCompletionSource<string?> result, string? choice)
     {
+        if (_pausedTrackEditor is { } editor && ReferenceEquals(editor.Result, result))
+        {
+            _pausedTrackEditor = null;
+            this.Remove(editor.Host);
+            result.TrySetResult(choice);
+            return;
+        }
         if (!ReferenceEquals(_actionOverlayResult, result)) return;
         if (!_actionCoversDetail) CloseTrackDetail();
         _actionOverlayResult = null;

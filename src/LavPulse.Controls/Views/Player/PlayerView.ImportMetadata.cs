@@ -9,7 +9,7 @@ public sealed partial class PlayerView
         IReadOnlyList<TrackParentOption> parents, IReadOnlyList<CatalogArtist> knownArtists, CancellationToken token)
     {
         if (requests.Count == 0) return [];
-        while (_actionOverlayResult is { } busy) await busy.Task.WaitAsync(token);
+        while ((_pausedTrackEditor?.Result ?? _actionOverlayResult) is { } busy) await busy.Task.WaitAsync(token);
         token.ThrowIfCancellationRequested();
         var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var values = requests.Select(x => x.Initial).ToArray();
@@ -29,9 +29,15 @@ public sealed partial class PlayerView
         int detailGeneration = 0;
         storage.Clicked += async (_, _) =>
         {
-            if (requests[index].File is not { } trackFile || TrackDetailsRequested is not { } load) return;
+            if (requests[index].File is not { } trackFile) return;
             try
             {
+                if (TrackInformationRequested is { } open)
+                {
+                    await open(trackFile);
+                    return;
+                }
+                if (TrackDetailsRequested is not { } load) return;
                 var details = await load(trackFile, token);
                 if (!ReferenceEquals(requests[index].File, trackFile) || !ReferenceEquals(_actionOverlayResult, completion)) return;
                 await ShowStorageReportAsync(details.Storage, token);

@@ -10,7 +10,7 @@ public sealed partial class PlayerView
         _actionOverlayResult = result;
         _actionCoversDetail = _closeTrackDetail is not null;
         _actionOverlayHost.ZIndex = _actionCoversDetail ? 120 : 100;
-        _actionInput = _actionCoversDetail ? BlockOverlayInput(_trackDetailHost) : BlockOverlayInput(_body, _panelHost);
+        _actionInput = _actionCoversDetail ? BlockOverlayInput(_trackDetailHost) : BlockOverlayInput(_body, _panelHost, _informationHost);
         _actionOverlayHost.Content = content;
         _actionOverlayHost.IsVisible = true;
     }

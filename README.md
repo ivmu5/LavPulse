@@ -329,6 +329,8 @@ The track editor uses movable suggestions and freely editable text gaps. Titles,
 
 ### Artist profiles and track details
 
+Track, artist, related recording, and storage views open within the main screen. Back returns to the preceding view with its list and editor state. The storage ring places the legend alongside the chart in wide windows.
+
 Click an artist's name in the player or track editor to open their local profile, including version/remix contributions and the composition hierarchy. Track menus also open artist profiles and storage details. The storage report measures actual file lengths (audio, PCM, analysis, metadata sidecars), with a non-duplicating analysis section breakdown and shared catalog/report sizes shown separately. New successful analyses persist wall-time measurements, decoder, build, platform and processing mode; rebuilding PCM from a saved analysis preserves the original measurements. Older tracks have unknown timing until rescanned. The editor keeps its draft while a nested artist profile or storage report is open.
 
 ### Analysis feedback
