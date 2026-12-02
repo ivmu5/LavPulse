@@ -8,8 +8,14 @@ A prepared next track can populate the hidden artwork card before the mix. It ca
 
 The portable suite checks the display cadence, track storage, beat grid and playback transitions. Use the Android runtime diagnostics to measure presentation on a device with fixed refresh rate and repeated manual and automatic transitions.
 
+Tap a deck title to open its actions. The waveform controls tuck beneath the overview and return after it reopens. The overview keeps its layout until the animation boundary and animates opacity and scale on the display clock.
+
 ## Русская версия
 
 Деки сохраняют нативные представления и меняют строки контейнера после завершения эффекта. Во время анимации меняются отсечение, смещение и прозрачность. Компоновка освобождает место на границе перехода. При ограниченной высоте этой границе соответствует изменение положения оставшейся деки.
 
 Изменение частоты экрана обновляет расписание уже работающего источника кадров. После выгрузки представления источнику кадров больше не требуется подписка. Размер файлов считается в фоне. Сохранённые ручные доли считываются после назначения трека деке, включая отложенное появление второй деки.
+
+Действия деки открываются через её заголовок. При переходе кнопки уходят под обзорную волну и выдвигаются после её восстановления. Прозрачность и масштаб обновляются общим кадровым циклом.
+
+Use the track title to open deck actions. The waveform keeps a fixed slot while the feedback and rhythm controls move behind its surface. The action and radial overlays share one dimming layer beneath their interactive content.

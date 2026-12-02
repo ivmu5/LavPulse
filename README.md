@@ -60,6 +60,8 @@ Opening a file from the OS gives it priority at cold start without clearing the 
 
 ## Player and queue
 
+Select the title on a deck to open its actions. During a handoff, the rhythm and feedback controls move beneath the overview waveform using the configured frame limit.
+
 | Control | Behavior |
 |---|---|
 | Play / pause | Configurable fade-in/fade-out; the playback position is retained when paused. |

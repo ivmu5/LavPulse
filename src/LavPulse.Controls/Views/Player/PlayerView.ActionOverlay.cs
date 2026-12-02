@@ -11,11 +11,47 @@ public sealed partial class PlayerView
     private readonly ContentView _actionOverlayHost = new() { IsVisible = false, ZIndex = 100 };
     private TaskCompletionSource<string?>? _actionOverlayResult;
     private OverlayRevealMotion? _overlayReveal;
-    private readonly Grid _actionMenuChrome = new();
+    private readonly Grid _actionMenuChrome = new() { SafeAreaEdges = SafeAreaEdges.All };
     private readonly BoxView _actionMenuScrim = new() { Color = Colors.Transparent };
     private readonly Border _actionMenuCard = new();
     private Action? _placeActionMenu;
     private bool _dismissMenuOutside;
+    private readonly BoxView _overlayBackdrop = new() { Color = Colors.Black, Opacity = 0, InputTransparent = true, ZIndex = 99 };
+    private double _backdropOpacity = .12, _backdropFrom, _backdropTarget;
+    private double? _backdropStart;
+    private bool _backdropAnimating;
+
+    /// <summary>Maximum dimming applied once below the active overlay stack.</summary>
+    public double MenuBackdropOpacity
+    {
+        get => _backdropOpacity;
+        set
+        {
+            if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            _backdropOpacity = Math.Clamp(value, 0, 1);
+            UpdateOverlayBackdrop();
+        }
+    }
+
+    private void UpdateOverlayBackdrop()
+    {
+        double target = HasActionOverlay ? _backdropOpacity : 0;
+        if (target == _backdropTarget) return;
+        _backdropTarget = target;
+        _backdropFrom = _overlayBackdrop.Opacity;
+        _backdropStart = null;
+        _backdropAnimating = _backdropFrom != target;
+        SyncUiFrames();
+    }
+
+    private void AdvanceOverlayBackdrop(double time)
+    {
+        if (!_backdropAnimating) return;
+        _backdropStart ??= time;
+        double phase = PlayerMotion.OverlayReveal(time - _backdropStart.Value);
+        _overlayBackdrop.Opacity = _backdropFrom + (_backdropTarget - _backdropFrom) * phase;
+        if (phase >= 1) _backdropAnimating = false;
+    }
 #if ANDROID
     private readonly int[] _anchorSourceLocation = new int[2];
     private readonly int[] _anchorRootLocation = new int[2];
@@ -60,7 +96,7 @@ public sealed partial class PlayerView
                     System.Diagnostics.Debug.WriteLine(ex);
                 }
                 return player._actionOverlayResult is null
-                    ? player.ShowActionOverlayAsync(title, null, choices, null, null, dropdownAnchor: anchor)
+                    ? player.ShowActionOverlayAsync(title, null, choices, null, null, dropdownAnchor: anchor, dropdownTrigger: trigger)
                     : player.ChooseOverEditorAsync(title, choices, anchor);
             }
         return Task.FromResult<string?>(null);
@@ -193,7 +229,7 @@ public sealed partial class PlayerView
 
     private Task<string?> ShowActionOverlayAsync(string title, string? message,
         IReadOnlyList<ActionMenuOption> choices, string? accept, string? cancel,
-        Point? anchor = null, Rect? dropdownAnchor = null)
+        Point? anchor = null, Rect? dropdownAnchor = null, View? dropdownTrigger = null)
     {
         // Keep one owner; concurrent actions must not replace an awaiting confirmation.
         if (_actionOverlayResult is not null) return Task.FromResult<string?>(null);
@@ -258,28 +294,22 @@ public sealed partial class PlayerView
         card.Content = layout;
         var overlay = _actionMenuChrome;
         overlay.Padding = anchored ? new Thickness(0) : new Thickness(16);
-        _dismissMenuOutside = anchored;
-        if (anchored)
-        {
-            overlay.RemoveDynamicResource(BackgroundColorProperty);
-            overlay.BackgroundColor = Colors.Transparent;
-        }
-        else MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
+        _dismissMenuOutside = compact;
         bool revealed = false;
-        double placedWidth = 0, placedHeight = 0;
         void Place()
         {
             if (!ReferenceEquals(_actionOverlayResult, result) || overlay.Width <= 32 || overlay.Height <= 32) return;
-            // An anchored menu owns coordinates in the old visual tree.
-            // Dismiss on rotation/resize rather than showing it at a stale row.
-            if (anchored && placedWidth > 0 &&
-                (Math.Abs(overlay.Width - placedWidth) > 2 || Math.Abs(overlay.Height - placedHeight) > 2))
+            if (dropdownTrigger is not null)
             {
-                CompleteOverlay(result, null);
-                return;
+                if (dropdownTrigger.Window != Window || !dropdownTrigger.IsLoaded)
+                {
+                    CompleteOverlay(result, null);
+                    return;
+                }
+                // Rotate/resize can move a trigger without replacing its view.
+                try { dropdownAnchor = GetDropdownAnchor(dropdownTrigger) ?? dropdownAnchor; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             }
-            placedWidth = overlay.Width;
-            placedHeight = overlay.Height;
             double preferredWidth = dropdown ? Math.Clamp(dropdownAnchor!.Value.Width, 230, 320) :
                 anchored ? 300 : compact ? 320 : 520;
             double width = Math.Min(preferredWidth, overlay.Width - 32);
@@ -300,13 +330,13 @@ public sealed partial class PlayerView
                     dropdownAnchor.Value.Height, overlay.Width, overlay.Height, card.Width, card.Height)
                 : TrackListLayout.ContextMenuPosition(point.X, point.Y,
                     overlay.Width, overlay.Height, card.Width, card.Height);
-            card.TranslationX = x;
-            card.TranslationY = y;
+            if (card.TranslationX != x) card.TranslationX = x;
+            if (card.TranslationY != y) card.TranslationY = y;
             if (revealed) return;
             revealed = true;
             bool upward = dropdown ? y + card.Height <= dropdownAnchor!.Value.Top :
                 y + card.Height <= point.Y;
-            _overlayReveal = new OverlayRevealMotion(card, layout, upward);
+            _overlayReveal = new OverlayRevealMotion(card, upward);
             if (_uiFramesSuspended) FinishOverlayReveal();
             else SyncUiFrames();
         }
@@ -331,22 +361,16 @@ public sealed partial class PlayerView
         motion.Finish();
     }
 
-    // Full-size layout throughout the animation: only the clip and inner
-    // translation change, so menu items do not remeasure or stretch per frame.
+    // Keep the measured layout and animate only composition properties.
     private sealed class OverlayRevealMotion
     {
         private readonly Border _card;
-        private readonly View _content;
-        private readonly bool _upward;
-        private readonly Microsoft.Maui.Controls.Shapes.RectangleGeometry _clip = new();
         private double? _start;
 
-        public OverlayRevealMotion(Border card, View content, bool upward)
+        public OverlayRevealMotion(Border card, bool upward)
         {
             _card = card;
-            _content = content;
-            _upward = upward;
-            card.Clip = _clip;
+            card.AnchorY = upward ? 1 : 0;
             Apply(0);
         }
 
@@ -365,19 +389,15 @@ public sealed partial class PlayerView
 
         private void Apply(double progress)
         {
-            double height = Math.Max(0, _card.Height);
-            double visible = height * progress;
-            _clip.Rect = new Rect(0, _upward ? height - visible : 0, Math.Max(0, _card.Width), visible);
-            _content.TranslationY = (_upward ? 1 : -1) * Math.Min(16, height * .15) * (1 - progress);
-            _card.Opacity = Math.Min(1, progress * 2.5);
+            _card.Scale = .98 + .02 * progress;
+            _card.Opacity = progress;
         }
 
         public void Finish()
         {
-            _card.Clip = null;
+            _card.Scale = 1;
             _card.Opacity = 1;
             _card.InputTransparent = false;
-            _content.TranslationY = 0;
         }
     }
 
@@ -394,6 +414,7 @@ public sealed partial class PlayerView
         _actionMenuCard.Content = null;
         _actionInput?.Dispose();
         _actionInput = null;
+        UpdateOverlayBackdrop();
         SyncUiFrames();
         result.TrySetResult(choice);
     }

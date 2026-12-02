@@ -13,6 +13,7 @@ public sealed partial class PlayerView
         _actionInput = _actionCoversDetail ? BlockOverlayInput(_trackDetailHost) : BlockOverlayInput(_body, _panelHost);
         _actionOverlayHost.Content = content;
         _actionOverlayHost.IsVisible = true;
+        UpdateOverlayBackdrop();
     }
 
     private static IDisposable BlockOverlayInput(params VisualElement[] elements)
