@@ -44,12 +44,18 @@ internal sealed class WaveformDrawable : IDrawable
         {
             if (ReferenceEquals(_waveform, value)) return;
             _waveform = value;
+#if WINDOWS
+            _traceFirstWave = _traceFirstCursor = value is not null;
+#endif
             _downbeats = null;
             _dynamics = null;
             ReleaseBands();
         }
     }
     private TrackWaveform? _waveform;
+#if WINDOWS
+    private bool _traceFirstWave, _traceFirstCursor;
+#endif
     private long[]? _downbeats;
     private WaveformDynamics? _dynamics;
     public bool Detailed { get; init; }
@@ -95,6 +101,28 @@ internal sealed class WaveformDrawable : IDrawable
     /// <summary>Draws cached three-band geometry, independently of the playhead overlay.</summary>
     public void Draw(ICanvas canvas, RectF bounds)
     {
+        if (!ValidBounds(bounds)) return;
+#if WINDOWS
+        if (_traceFirstWave && Waveform is { } waveform && bounds.Width > 12 && bounds.Height >= 12)
+        {
+            _traceFirstWave = false;
+            PlaybackUiDiagnostics.Record("Waveform", $"first draw begin detailed={Detailed} frames={waveform.TotalFrames} points={waveform.Points.Count} framesPerPoint={waveform.FramesPerPoint}");
+            try { DrawCore(canvas, bounds); }
+            catch (Exception ex) { PlaybackUiDiagnostics.Record("Waveform", ex.ToString()); throw; }
+            PlaybackUiDiagnostics.Record("Waveform", $"first draw end detailed={Detailed}");
+            return;
+        }
+#endif
+        DrawCore(canvas, bounds);
+    }
+
+    private static bool ValidBounds(RectF bounds) =>
+        float.IsFinite(bounds.X) && float.IsFinite(bounds.Y) &&
+        float.IsFinite(bounds.Width) && float.IsFinite(bounds.Height) &&
+        bounds.Width > 0 && bounds.Height > 0;
+
+    private void DrawCore(ICanvas canvas, RectF bounds)
+    {
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Waveform.Draw");
 #endif
@@ -122,10 +150,11 @@ internal sealed class WaveformDrawable : IDrawable
         canvas.StrokeSize = 1;
         canvas.DrawLine(x, middle, x + width, middle);
 
-        if (Waveform is not { TotalFrames: > 0 } waveform || waveform.Points.Count == 0) return;
+        if (Waveform is not { TotalFrames: > 0, FramesPerPoint: > 0 } waveform || waveform.Points.Count == 0) return;
 
         long start = WindowStart();
         long length = Detailed ? DetailLength(waveform) : waveform.TotalFrames;
+        if (length <= 0 || !float.IsFinite(width) || width <= 0) return;
         int columns = Columns(width);
         float spacing = width / columns;
         long meshStart = start / length * length;
@@ -278,8 +307,10 @@ internal sealed class WaveformDrawable : IDrawable
             long fromFrame = start + length * column / columns;
             if (fromFrame >= waveform.TotalFrames) break;
             long toFrame = Math.Min(waveform.TotalFrames, start + length * (column + 1) / columns);
-            int from = (int)(fromFrame / waveform.FramesPerPoint);
-            int to = (int)(Math.Max(fromFrame, toFrame - 1) / waveform.FramesPerPoint);
+            long firstPoint = fromFrame / waveform.FramesPerPoint;
+            if (firstPoint < 0 || firstPoint >= waveform.Points.Count) break;
+            int from = (int)firstPoint;
+            int to = (int)Math.Min(waveform.Points.Count - 1L, Math.Max(fromFrame, toFrame - 1) / waveform.FramesPerPoint);
             WaveformPoint point = waveform.Points[from];
             float bassAttack = dynamics.BassAttack(from);
             for (int index = from + 1; index <= to; index++)
@@ -291,11 +322,12 @@ internal sealed class WaveformDrawable : IDrawable
             // Preserve the differences between quiet material and real transients. The former
             // sqrt(Peak) curve raised weak intervals so much that drum hits looked almost flat.
             float sum = point.Low * 1.35f + point.Mid + point.High * .8f;
-            if (point.Peak < 0.001f || sum <= 0) continue;
+            if (!float.IsFinite(sum) || !float.IsFinite(point.Peak) || point.Peak < 0.001f || sum <= 0) continue;
 
             float height = dynamics.Height(point.Peak, bassAttack) * scale;
-            float low = height * point.Low * 1.35f / sum;
-            float mid = height * point.Mid / sum;
+            if (!float.IsFinite(height) || height <= 0) continue;
+            float low = height * (point.Low * 1.35f / sum);
+            float mid = height * (point.Mid / sum);
             float bar = x + spacing * (column + 0.5f);
             AddBand(bands[0], bar, middle, 0, low);
             AddBand(bands[1], bar, middle, low, low + mid);
@@ -306,7 +338,7 @@ internal sealed class WaveformDrawable : IDrawable
 
     private static void AddBand(PathF path, float x, float middle, float start, float end)
     {
-        if (end <= start) return;
+        if (!float.IsFinite(x) || !float.IsFinite(middle) || !float.IsFinite(start) || !float.IsFinite(end) || end <= start) return;
         path.MoveTo(x, middle - end);
         path.LineTo(x, middle - start);
         path.MoveTo(x, middle + start);
@@ -393,6 +425,21 @@ internal sealed class WaveformDrawable : IDrawable
 
     private sealed class Playhead(WaveformDrawable waveform) : IDrawable
     {
-        public void Draw(ICanvas canvas, RectF bounds) => waveform.DrawCursor(canvas, bounds);
+        public void Draw(ICanvas canvas, RectF bounds)
+        {
+            if (!ValidBounds(bounds)) return;
+#if WINDOWS
+            if (waveform._traceFirstCursor && waveform.Waveform is not null && bounds.Width > 12 && bounds.Height >= 12)
+            {
+                waveform._traceFirstCursor = false;
+                PlaybackUiDiagnostics.Record("Waveform", $"first cursor begin detailed={waveform.Detailed}");
+                try { waveform.DrawCursor(canvas, bounds); }
+                catch (Exception ex) { PlaybackUiDiagnostics.Record("Waveform", ex.ToString()); throw; }
+                PlaybackUiDiagnostics.Record("Waveform", $"first cursor end detailed={waveform.Detailed}");
+                return;
+            }
+#endif
+            waveform.DrawCursor(canvas, bounds);
+        }
     }
 }
