@@ -38,6 +38,9 @@ internal static partial class Program
             "An oversized radial word must use a fallback, not a smaller font or broken word.");
         Require(AnalysisFeedbackWheel.WrapWords("Нет сетки", 2, 9, word => word.Length) is { Length: 1 },
             "A label that fits was wrapped unnecessarily.");
+        Require(AnalysisFeedbackWheel.IsCenter(full, full.X, full.Y) &&
+            !AnalysisFeedbackWheel.IsCenter(full, full.X + full.Inner, full.Y) &&
+            !AnalysisFeedbackWheel.IsCenter(default, 0, 0), "Cancellation center must be inside the transparent hole only.");
         var above = AnalysisFeedbackWheel.PlaceHeader(full, 600, 400);
         Require(above.IsVisible && above.Y + above.Height < full.Y - full.Radius, "Heading did not prefer the top.");
         var rightLayout = AnalysisFeedbackWheel.Fit(600, 250, 200, 125);
