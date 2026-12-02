@@ -72,6 +72,16 @@ public sealed partial class PlayerView
 
     private void DrawUiFrame(double time)
     {
+        try { DrawUiFrameCore(time); }
+        catch (Exception ex)
+        {
+            TraceDeckTransition("display callback failed: " + ex);
+            throw;
+        }
+    }
+
+    private void DrawUiFrameCore(double time)
+    {
         AdvanceOverlayReveal(time);
         AdvanceDetailFrames(time);
         if (Panel is TrackLibraryPanel library)
@@ -82,7 +92,11 @@ public sealed partial class PlayerView
         }
         if (Panel is not null) { SyncUiFrames(); return; }
         if (_queueAnimating) _queue.DrawFrame(time);
-        if (_deckEntrance is { } entrance && entrance.Advance(time)) _deckEntrance = null;
+        if (_deckEntrance is { } entrance && entrance.Advance(time))
+        {
+            _deckEntrance = null;
+            TraceDeckTransition("incoming: animation completed");
+        }
         if (_deckExit is { } exit && exit.Advance(time))
         {
             CompleteDeckExit(exit.Deck);
@@ -174,11 +188,13 @@ public sealed partial class PlayerView
         bool firstFrame = !ReferenceEquals(entering.DisplayedTrack, track.Track);
         if (firstFrame)
         {
+            TraceDeckTransition("incoming: prepare visual slot");
             entering.TranslationY = 16;
             entering.Opacity = 0;
             entering.Scale = .98;
         }
         entering.Show(track, false, showOverview: false);
+        if (firstFrame) TraceDeckTransition("incoming: waveform and controls bound");
         SyncDeckSpacing();
         if (firstFrame)
         {
@@ -188,6 +204,7 @@ public sealed partial class PlayerView
                 previousEntrance.Deck.Opacity = previousEntrance.Deck.Scale = 1;
             }
             _deckEntrance = new(entering, 0, 1, 1, PlayerMotion.TrackHandoffSeconds);
+            TraceDeckTransition("incoming: animation scheduled");
             SyncUiFrames();
         }
     }
@@ -214,12 +231,22 @@ public sealed partial class PlayerView
     /// <summary>Prepares the hidden artwork card for the already loaded next track.</summary>
     public void PrepareNextCover(CachedTrack track) => _queue.PrepareNextCover(track);
 
+    private static void TraceDeckTransition(string message)
+    {
+        System.Diagnostics.Debug.WriteLine("LavPulse.Deck: " + message);
+#if ANDROID
+        global::Android.Util.Log.Info("LavPulse.Deck", message);
+#endif
+    }
+
     private sealed class DeckSlide(DeckView deck, double to, double toOpacity, double toScale, double duration, bool collapse = false)
     {
         private readonly double _from = deck.TranslationY;
+#if !ANDROID
         private readonly double _height = Math.Max(0, deck.Height);
         private readonly Microsoft.Maui.Controls.Shapes.RectangleGeometry? _clip = collapse
             ? new Microsoft.Maui.Controls.Shapes.RectangleGeometry() : null;
+#endif
         private readonly double _fromOpacity = deck.Opacity;
         private readonly double _fromScale = deck.Scale;
         private double? _start;
@@ -231,7 +258,10 @@ public sealed partial class PlayerView
             double progress = Math.Clamp((time - _start.Value) / duration, 0, 1);
             double eased = PlayerMotion.Ease(progress);
             Deck.TranslationY = _from + (to - _from) * eased;
-            if (collapse && _height > 0)
+            // Android uses a render-only fade and translation; no per-frame
+            // native outline changes while its view hierarchy is rearranged.
+#if !ANDROID
+            if (collapse && _height > 0 && double.IsFinite(Deck.Width) && Deck.Width > 0)
             {
                 double height = Math.Max(0, _height * (1 - eased));
                 if (_clip is not null)
@@ -240,6 +270,9 @@ public sealed partial class PlayerView
                     if (!ReferenceEquals(Deck.Clip, _clip)) Deck.Clip = _clip;
                 }
             }
+#else
+            _ = collapse;
+#endif
             Deck.Opacity = _fromOpacity + (toOpacity - _fromOpacity) * eased;
             Deck.Scale = _fromScale + (toScale - _fromScale) * eased;
             return progress >= 1;

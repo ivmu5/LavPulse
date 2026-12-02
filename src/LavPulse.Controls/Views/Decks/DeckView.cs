@@ -33,7 +33,9 @@ public sealed partial class DeckView : Border
     private readonly GraphicsView _detailCursor;
     private readonly GraphicsView _overviewCursor;
     private readonly Grid _overviewLayer;
+#if !ANDROID
     private readonly Microsoft.Maui.Controls.Shapes.RectangleGeometry _overviewClip = new();
+#endif
     private double _overviewProgress = 1;
     private double _overviewFrom = 1;
     private double _overviewTarget = 1;
@@ -154,7 +156,8 @@ public sealed partial class DeckView : Border
         if (!ReferenceEquals(track, _track) || tapCount < _adaptiveTapCount) return;
         _adaptiveTapCount = tapCount;
         _manualTaps.Clear();
-        _manualTaps.AddRange(activeMarkers);
+        foreach (long marker in activeMarkers)
+            if (marker >= 0 && marker <= track.Waveform.TotalFrames) _manualTaps.Add(marker);
         UpdateVisibleTapMarks();
         _adaptiveGrid = grid;
         _detailDrawable.AdaptiveRhythm = _overviewDrawable.AdaptiveRhythm = grid;
@@ -287,7 +290,9 @@ public sealed partial class DeckView : Border
             CancelScrub();
         }
 
-        IsVisible = playing.HasValue;
+        // A newly visible native view may draw immediately. Bind the new
+        // waveform and its matching cursor before exposing the deck.
+        if (!playing.HasValue) IsVisible = false;
         _markProblem.IsVisible = _markRhythm.IsVisible = playing.HasValue;
         bool active = playing.HasValue && _canTapBeats;
         if (_markRhythm.IsEnabled != active) _markRhythm.IsEnabled = active;
@@ -309,6 +314,10 @@ public sealed partial class DeckView : Border
             using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DeckBind");
 #endif
             _track = deck.Track;
+            _position = _displayPosition = Math.Clamp(deck.Position, 0, Math.Max(0, deck.Track.Waveform.TotalFrames));
+            _detailDrawable.Position = _overviewDrawable.Position = _displayPosition;
+            _detailDrawable.Preview = _overviewDrawable.Preview = null;
+            _overviewPaintedPosition = _displayPosition;
             ResetAdaptiveGrid();
             _manualTaps.Clear();
             _lastBeatPressTime = double.NegativeInfinity;
@@ -328,7 +337,7 @@ public sealed partial class DeckView : Border
 
         bool snap = trackChanged || _snapPlayhead || !_animatePlayhead;
         _snapPlayhead = false;
-        _position = deck.Position;
+        _position = Math.Clamp(deck.Position, 0, Math.Max(0, deck.Track.Waveform.TotalFrames));
         double localBpm = (_adaptiveGrid ?? deck.Track.Waveform.Rhythm) is { HasBeatGrid: true } rhythm
             ? rhythm.DisplayBpmAt(_position) : 0;
         // The label displays whole BPM. A period interpolation within that
@@ -365,6 +374,7 @@ public sealed partial class DeckView : Border
             _displayPosition = display;
             Redraw();
         }
+        if (!IsVisible) IsVisible = true;
         if (trackChanged) DisplayedTrackChanged?.Invoke(deck.Track);
     }
 
@@ -419,13 +429,21 @@ public sealed partial class DeckView : Border
 
     private void UpdateOverviewClip()
     {
+#if ANDROID
+        // Android's native clipping path is not required for this fade. Keep
+        // the fixed layout slot until the animation finishes and never mutate
+        // a native outline during the incoming deck's layout pass.
+        if (_overviewLayer.Clip is not null) _overviewLayer.Clip = null;
+#else
         if (_overviewProgress >= 1 || !_overviewLayer.IsVisible)
         {
             if (_overviewLayer.Clip is not null) _overviewLayer.Clip = null;
             return;
         }
-        _overviewClip.Rect = new Rect(0, 0, Math.Max(0, _overviewLayer.Width), OverviewHeight * _overviewProgress);
+        if (!double.IsFinite(_overviewLayer.Width) || _overviewLayer.Width <= 0) return;
+        _overviewClip.Rect = new Rect(0, 0, _overviewLayer.Width, OverviewHeight * _overviewProgress);
         if (!ReferenceEquals(_overviewLayer.Clip, _overviewClip)) _overviewLayer.Clip = _overviewClip;
+#endif
     }
 
     /// <summary>Restyles both timelines while retaining position and seek gestures.</summary>

@@ -122,8 +122,19 @@ public sealed partial class MainPage : ContentPage
         _positions.Interval = VisibleRefreshInterval;
         _positions.Tick += (_, _) =>
         {
-            UpdatePositions();
-            ProcessSystemTrackRequests();
+            try
+            {
+                UpdatePositions();
+                ProcessSystemTrackRequests();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("LavPulse position update: " + ex);
+#if ANDROID
+                global::Android.Util.Log.Error("LavPulse.Deck", "Position update failed: " + ex);
+#endif
+                throw;
+            }
         };
         ApplyEqualizer(_equalizer);
         ApplySettings(_settings, save: false);
