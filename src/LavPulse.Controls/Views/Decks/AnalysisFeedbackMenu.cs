@@ -200,7 +200,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
                 var sector = AnalysisFeedbackWheel.MainSector(Layout, i, count, p);
                 Paint(i, sector, p == 0 ? _base : MixerTheme.Blend(_base, _accent, (float)(.27 * p)),
                     AnalysisFeedbackReasons.All[i].Label, ShortReason(AnalysisFeedbackReasons.All[i]),
-                    AnalysisFeedbackWheel.MainSector(Layout, i, count, 0), 1, (float)p);
+                    AnalysisFeedbackWheel.MainSector(Layout, i, count, 0), 1, (float)p, i + 1);
             }
             // The hole is deliberately not painted: the real thumb button remains visible.
             DrawHeader(canvas);
@@ -219,12 +219,12 @@ internal sealed class AnalysisFeedbackMenu : Grid
                     Paint(slot + i, sector, MixerTheme.Blend(_base, _accent, highlighted ? .42f : .14f),
                         AnalysisFeedbackReasons.Label(AnalysisFeedbackReasons.All[reason].Id, details[reason][i]), labels[i],
                         AnalysisFeedbackWheel.Child(Layout, reason, count, i, labels.Length, 1),
-                        (float)p, highlighted ? 1 : 0);
+                        (float)p, highlighted ? 1 : 0, i + 1);
                 }
             }
 
             void Paint(int slot, AnalysisFeedbackWheel.Sector sector, Color fill, string label, string compact,
-                AnalysisFeedbackWheel.Sector textBounds, float opacity, float active)
+                AnalysisFeedbackWheel.Sector textBounds, float opacity, float active, int number)
             {
                 if (sector.Outer <= sector.Inner || sector.End <= sector.Start) return;
                 Sector(canvas, slot, (float)sector.X, (float)sector.Y, (float)sector.Inner, (float)sector.Outer,
@@ -232,7 +232,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
                     WithOpacity(active == 0 ? _border : active == 1 ? _accent : MixerTheme.Blend(_border, _accent, active), opacity));
                 if (!_lines.TryGetValue(slot, out var lines))
                 {
-                    lines = PrepareLines(canvas, textBounds, label, compact);
+                    lines = PrepareLines(canvas, textBounds, label, compact, number);
                     _lines[slot] = lines;
                 }
                 DrawLines(canvas, sector, lines, opacity);
@@ -242,7 +242,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
         // Short visual captions only. Diagnostic reason IDs and their full descriptions remain unchanged.
         private static string ShortReason(AnalysisFeedbackReason reason) => reason.Id switch
         {
-            "key" => "Тон.", "structure" => "Структ.", "other" => "Прочее", _ => reason.Label
+            "key" => "Тон.", "structure" => "Стр.", "attacks" => "Уд.", "other" => "Проч.", _ => reason.Label
         };
 
         private static string CompactLabel(string reason, string? detail) => detail switch
@@ -296,7 +296,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
         private const float FontSize = AnalysisFeedbackWheel.LabelFontSize;
         private const double LineHeight = AnalysisFeedbackWheel.LabelLineHeight;
 
-        private string[] PrepareLines(ICanvas canvas, AnalysisFeedbackWheel.Sector sector, string label, string compact)
+        private string[] PrepareLines(ICanvas canvas, AnalysisFeedbackWheel.Sector sector, string label, string compact, int number)
         {
             double thickness = sector.Outer - sector.Inner;
             int maxLines = Math.Clamp((int)Math.Floor((thickness - 3) / LineHeight), 1, 3);
@@ -311,9 +311,10 @@ internal sealed class AnalysisFeedbackMenu : Grid
                     if (lines is not null) return lines;
                 }
             }
-            // At a very narrow screen corner a full word may not fit. Preserve
-            // the font and provide the full semantic caption in the heading.
-            return Measure(canvas, "…").Total <= center * span ? ["…"] : [];
+            // Distinct markers are preferable to illegibly small words at
+            // very narrow screen corners. The heading carries the full caption.
+            string marker = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Measure(canvas, marker).Total <= center * span ? [marker] : [];
         }
 
         private void DrawLines(ICanvas canvas, AnalysisFeedbackWheel.Sector sector, string[] lines, float opacity)
@@ -366,7 +367,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
             void DrawLine(string line)
             {
                 canvas.DrawString(line, x + 8, top, width - 16, (float)LineHeight,
-                    HorizontalAlignment.Start, VerticalAlignment.Center);
+                    HorizontalAlignment.Center, VerticalAlignment.Center);
                 top += (float)LineHeight;
             }
         }
