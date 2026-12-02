@@ -33,7 +33,7 @@ public sealed partial class DeckView : Border
     private readonly GraphicsView _detailCursor;
     private readonly GraphicsView _overviewCursor;
     private readonly Grid _overviewLayer;
-#if !ANDROID
+#if !ANDROID && !WINDOWS
     private readonly Microsoft.Maui.Controls.Shapes.RectangleGeometry _overviewClip = new();
 #endif
     private double _overviewProgress = 1;
@@ -429,8 +429,8 @@ public sealed partial class DeckView : Border
 
     private void UpdateOverviewClip()
     {
-#if ANDROID
-        // Android's native clipping path is not required for this fade. Keep
+#if ANDROID || WINDOWS
+        // The native clipping path is not required for this fade. Keep
         // the fixed layout slot until the animation finishes and never mutate
         // a native outline during the incoming deck's layout pass.
         if (_overviewLayer.Clip is not null) _overviewLayer.Clip = null;

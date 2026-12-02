@@ -242,7 +242,7 @@ public sealed partial class PlayerView
     private sealed class DeckSlide(DeckView deck, double to, double toOpacity, double toScale, double duration, bool collapse = false)
     {
         private readonly double _from = deck.TranslationY;
-#if !ANDROID
+#if !ANDROID && !WINDOWS
         private readonly double _height = Math.Max(0, deck.Height);
         private readonly Microsoft.Maui.Controls.Shapes.RectangleGeometry? _clip = collapse
             ? new Microsoft.Maui.Controls.Shapes.RectangleGeometry() : null;
@@ -260,7 +260,7 @@ public sealed partial class PlayerView
             Deck.TranslationY = _from + (to - _from) * eased;
             // Android uses a render-only fade and translation; no per-frame
             // native outline changes while its view hierarchy is rearranged.
-#if !ANDROID
+#if !ANDROID && !WINDOWS
             if (collapse && _height > 0 && double.IsFinite(Deck.Width) && Deck.Width > 0)
             {
                 double height = Math.Max(0, _height * (1 - eased));
