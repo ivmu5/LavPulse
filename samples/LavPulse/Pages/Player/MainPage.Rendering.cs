@@ -66,6 +66,7 @@ public sealed partial class MainPage
         // Reconcile the queue before redrawing, so a track change in the background never replays its animation.
         if (visible) UpdatePositions(snapshot);
         _windowVisible = visible;
+        PublishActiveOperations(visible);
         UpdateQueueAnalysis();
         UpdatePositionRefreshInterval();
         UpdateSpectrumAnalysis();

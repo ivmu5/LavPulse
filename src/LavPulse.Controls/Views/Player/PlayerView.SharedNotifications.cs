@@ -1,23 +1,34 @@
-#if WINDOWS && LAVEYANA_SHARED_UI
 using Laveyana.Maui.UI.Notifications;
 
 namespace Laveyana.LavPulse.Controls;
-
-public sealed record NotificationAction(string Text, Action Invoke);
 
 /// <summary>Adapts the application notification API to the shared overlay.</summary>
 public sealed class PlayerNotification
 {
     private readonly UiNotification _notice;
+    private readonly OperationNotifications? _operations;
+    private readonly Guid _operation;
 
-    internal PlayerNotification(UiNotification notice) => _notice = notice;
+    internal PlayerNotification(UiNotification notice, OperationNotifications? operations = null, Guid operation = default)
+    {
+        _notice = notice;
+        _operations = operations;
+        _operation = operation;
+    }
 
     public bool IsRunning => _notice.IsRunning;
-    public void Update(string message, double? progress = null, IReadOnlyList<NotificationAction>? actions = null) =>
+    public void Update(string message, double? progress = null, IReadOnlyList<NotificationAction>? actions = null, bool waiting = false)
+    {
         _notice.Update(message, progress, Map(actions));
+        _operations?.Update(_operation, message, progress, actions, waiting);
+    }
 
-    public void Complete(string title, string message, IReadOnlyList<NotificationAction>? actions = null, bool retain = false) =>
+    public void Complete(string title, string message, IReadOnlyList<NotificationAction>? actions = null, bool retain = false,
+        OperationOutcome outcome = OperationOutcome.Succeeded)
+    {
         _notice.Complete(title, message, Map(actions), retain);
+        _operations?.Complete(_operation, title, message, outcome, actions);
+    }
 
     private static UiNotificationAction[]? Map(IReadOnlyList<NotificationAction>? actions) =>
         actions?.Select(action => new UiNotificationAction(action.Text, action.Invoke)).ToArray();
@@ -26,6 +37,15 @@ public sealed class PlayerNotification
 public sealed partial class PlayerView
 {
     private UiNotificationHost? _notificationHost;
+    private readonly OperationNotifications _operations = new();
+
+    public event Action<OperationNotice> OperationNoticeChanged
+    {
+        add => _operations.Changed += value;
+        remove => _operations.Changed -= value;
+    }
+
+    public IEnumerable<OperationNotice> ActiveOperationNotices => _operations.Active;
 
     private void InitializeNotifications()
     {
@@ -44,18 +64,29 @@ public sealed partial class PlayerView
                 button.FontFamily = "Inter";
                 MixerStyle.UseColor(button, Button.TextColorProperty, MixerColor.Text);
             },
+#if WINDOWS
             StyleNativeCompactButton = Laveyana.Maui.UI.Windows.Controls.UiWindowsNotificationStyle.StyleCompactButton,
+#endif
             Dismiss = "Закрыть",
             Minimize = "Свернуть в значок",
             Expand = "Развернуть",
             ExpandDetails = "Развернуть уведомление",
             CollapseDetails = "Свернуть уведомление"
         };
+#if WINDOWS
         _notificationHost = new UiNotificationHost(this, style, () => WindowsWindowChrome.ContentInset);
+#else
+        _notificationHost = new UiNotificationHost(this, style);
+#endif
     }
 
-    public PlayerNotification ShowNotification(string title, string message, bool running = false) =>
-        new(_notificationHost!.ShowNotification(title, message, running));
+    public PlayerNotification ShowNotification(string title, string message, bool running = false, string? category = null)
+    {
+        var card = _notificationHost!.ShowNotification(title, message, running);
+        return running
+            ? new(card, _operations, _operations.Begin(category ?? title, title, message))
+            : new(card);
+    }
 
     public void SetNotificationPosition(NotificationCorner position) =>
         _notificationHost!.SetNotificationPosition((UiNotificationCorner)position);
@@ -63,6 +94,9 @@ public sealed partial class PlayerView
     public void SetNotificationTimeouts(int pinned, int transient) =>
         _notificationHost!.SetNotificationTimeouts(pinned, transient);
 
-    public void ClearNotifications() => _notificationHost?.ClearNotifications();
+    public void ClearNotifications()
+    {
+        _operations.Clear();
+        _notificationHost?.ClearNotifications();
+    }
 }
-#endif

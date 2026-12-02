@@ -130,6 +130,8 @@ The 56-band master spectrum uses a 4096-frame FFT with a 1024-frame hop. Frequen
 
 ## Diagnostics
 
+Shared in-app notifications cover music import, library analysis and report export. The operation retains its identity when the app is hidden. Android uses a dedicated notification channel, Windows uses Windows App SDK notifications and Apple platforms use local notifications for work the system allows to finish. Returning to the app clears the corresponding system entries.
+
 Performance sessions in Settings → Reports offer a bounded timeline at 1, 5, 15 or 60 seconds. Expanded collection includes actual master-spectrum Draw calls, recent PCM counters and process memory. Export to JSON or ZIP, or copy JSON. [Runtime diagnostics](docs/local-runtime-diagnostics.md)
 
 Use the deck's Rhythm button to tap beats manually, and mark problematic or strong-rhythm intervals with comments. The deck can display a locally adapted grid when user taps and audio onsets agree. Playback and automix use the original analysis. Settings → Diagnostic reports can export ZIP or clear reports. The optional “Export with audio” checkbox is off by default; all numerical diagnostics are retained in either mode. The separate annotation export includes raw taps, comments and saved summaries without decoding tracks. Full ZIP export includes a fresh numerical analysis trace: waveforms, onsets, tempo evidence, predicted/confirmed beats, section attempts, local keys, downbeats, loudness and energy/structure CSVs.
@@ -293,7 +295,7 @@ Schema 11 adds diagnostic acoustic role proxies, local evidence and a conservati
 
 Refined metric lanes independently search a narrow local tempo envelope and sub-BPM offsets; they are exported alongside the unchanged original metric lanes. No automatic promotion.
 
-On Windows, in-app notifications appear in the upper-left corner above the player and library. Report export asks for a destination before fresh diagnostics, shows real per-track progress and cancellation, then offers Open folder / Open report. Library scan notifications continue across in-app navigation, retain stop and individual skip controls, and show counts and last track duration/storage change. Mobile retains its existing scan panel.
+On Windows, in-app notifications appear in the upper-left corner above the player and library. Report export asks for a destination before fresh diagnostics, shows real per-track progress and cancellation, then offers Open folder / Open report. Library scan notifications continue across in-app navigation, retain stop and individual skip controls, and show counts and last track duration/storage change. Android and Apple builds share the same in-app progress cards, including stop and skip for library analysis.
 
 Windows notification cards can collapse independently while keeping their title and live progress. Settings > Notifications offers four persisted corners with a live preview; new cards enter from the selected corner, and detailed content expands toward the interior. Running jobs remain alive while cards are collapsed or moved.
 
