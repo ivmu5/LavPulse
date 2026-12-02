@@ -46,9 +46,10 @@ internal sealed class AnalysisFeedbackMenu : Grid
     private void UpdateLayout()
     {
         if (_surface.Width <= 0 || _surface.Height <= 0) return;
-        _wheel.Layout = _anchor is { } center
-            ? AnalysisFeedbackWheel.Fit(_surface.Width, _surface.Height, center.X, center.Y)
+        var layout = _anchor is { } center
+            ? AnalysisFeedbackWheel.FitWithHeader(_surface.Width, _surface.Height, center.X, center.Y)
             : default;
+        _wheel.SetLayout(layout, _surface.Width, _surface.Height);
         _surface.Invalidate();
     }
 
@@ -166,7 +167,20 @@ internal sealed class AnalysisFeedbackMenu : Grid
         private readonly Dictionary<(string Label, float FontSize), (string[] Glyphs, float[] Widths, float Total)> _measurements = new();
         internal int Selected = -1;
         internal int Highlight = -1;
-        internal AnalysisFeedbackWheel.Layout Layout;
+        internal AnalysisFeedbackWheel.Layout Layout { get; private set; }
+        private AnalysisFeedbackWheel.HeaderBounds _header;
+        private readonly Dictionary<int, string[]> _lines = new();
+        private (int Reason, int Detail) _headerKey = (-2, -2);
+        private string[] _headingLines = [], _descriptionLines = [];
+
+        internal void SetLayout(AnalysisFeedbackWheel.Layout layout, double width, double height)
+        {
+            var header = AnalysisFeedbackWheel.PlaceHeader(layout, width, height);
+            if (layout != Layout) _lines.Clear();
+            if (header != _header) _headerKey = (-2, -2);
+            Layout = layout;
+            _header = header;
+        }
         internal readonly double[] Progress = new double[AnalysisFeedbackReasons.All.Count];
         private readonly string[][] _labels = details.Select((items, i) => items.Select(d => CompactLabel(AnalysisFeedbackReasons.All[i].Id, d)).ToArray()).ToArray();
         private readonly RingSectorCache _paths = new(AnalysisFeedbackReasons.All.Count + details.Sum(row => row.Length));
@@ -185,9 +199,11 @@ internal sealed class AnalysisFeedbackMenu : Grid
                 double p = Progress[i];
                 var sector = AnalysisFeedbackWheel.MainSector(Layout, i, count, p);
                 Paint(i, sector, p == 0 ? _base : MixerTheme.Blend(_base, _accent, (float)(.27 * p)),
-                    Layout.Span < .8 ? ShortReason(AnalysisFeedbackReasons.All[i]) : AnalysisFeedbackReasons.All[i].Label, 11, 1, (float)p);
+                    AnalysisFeedbackReasons.All[i].Label, ShortReason(AnalysisFeedbackReasons.All[i]),
+                    AnalysisFeedbackWheel.MainSector(Layout, i, count, 0), 1, (float)p, i + 1);
             }
             // The hole is deliberately not painted: the real thumb button remains visible.
+            DrawHeader(canvas);
 
             void DrawChildren(int reason)
             {
@@ -201,26 +217,32 @@ internal sealed class AnalysisFeedbackMenu : Grid
                     bool highlighted = reason == Selected && i == Highlight;
                     var sector = AnalysisFeedbackWheel.Child(Layout, reason, count, i, labels.Length, p, highlighted ? 1 : 0);
                     Paint(slot + i, sector, MixerTheme.Blend(_base, _accent, highlighted ? .42f : .14f),
-                        labels[i], 9.5f, (float)p, highlighted ? 1 : 0);
+                        AnalysisFeedbackReasons.Label(AnalysisFeedbackReasons.All[reason].Id, details[reason][i]), labels[i],
+                        AnalysisFeedbackWheel.Child(Layout, reason, count, i, labels.Length, 1),
+                        (float)p, highlighted ? 1 : 0, i + 1);
                 }
             }
 
-            void Paint(int slot, AnalysisFeedbackWheel.Sector sector, Color fill, string label, float font, float opacity, float active)
+            void Paint(int slot, AnalysisFeedbackWheel.Sector sector, Color fill, string label, string compact,
+                AnalysisFeedbackWheel.Sector textBounds, float opacity, float active, int number)
             {
                 if (sector.Outer <= sector.Inner || sector.End <= sector.Start) return;
                 Sector(canvas, slot, (float)sector.X, (float)sector.Y, (float)sector.Inner, (float)sector.Outer,
                     sector.Start, sector.End, WithOpacity(fill, opacity),
                     WithOpacity(active == 0 ? _border : active == 1 ? _accent : MixerTheme.Blend(_border, _accent, active), opacity));
-                ArcText(canvas, label, (float)sector.X, (float)sector.Y, (float)((sector.Inner + sector.Outer) / 2),
-                    (sector.Start + sector.End) / 2, sector.End - sector.Start,
-                    Math.Min(font, (float)(font * Math.Max(.75, Layout.Scale))), opacity);
+                if (!_lines.TryGetValue(slot, out var lines))
+                {
+                    lines = PrepareLines(canvas, textBounds, label, compact, number);
+                    _lines[slot] = lines;
+                }
+                DrawLines(canvas, sector, lines, opacity);
             }
         }
 
         // Short visual captions only. Diagnostic reason IDs and their full descriptions remain unchanged.
         private static string ShortReason(AnalysisFeedbackReason reason) => reason.Id switch
         {
-            "key" => "Тон.", "structure" => "Структ.", "other" => "Прочее", _ => reason.Label
+            "key" => "Тон.", "structure" => "Стр.", "attacks" => "Уд.", "other" => "Проч.", _ => reason.Label
         };
 
         private static string CompactLabel(string reason, string? detail) => detail switch
@@ -231,7 +253,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
             "wrong-tempo" => "Неверный",
             "tempo-change" => "Смена BPM",
             "aligned" => "В такт",
-            "stable" => "Стабильная",
+            "stable" => "Стаб.",
             "recovered" => "Восст. фазы",
             "early" => "Раньше",
             "late" => "Позже",
@@ -266,48 +288,127 @@ internal sealed class AnalysisFeedbackMenu : Grid
         {
             _disposed = true;
             _measurements.Clear();
+            _lines.Clear();
             _paths.Dispose();
         }
 
-        // Every glyph follows the tangent. In the lower semicircle reverse the
-        // travel direction so the word reads left-to-right rather than upside-down.
+
+        private const float FontSize = AnalysisFeedbackWheel.LabelFontSize;
+        private const double LineHeight = AnalysisFeedbackWheel.LabelLineHeight;
+
+        private string[] PrepareLines(ICanvas canvas, AnalysisFeedbackWheel.Sector sector, string label, string compact, int number)
+        {
+            double thickness = sector.Outer - sector.Inner;
+            int maxLines = Math.Clamp((int)Math.Floor((thickness - 3) / LineHeight), 1, 3);
+            double center = (sector.Inner + sector.Outer) / 2;
+            double span = (sector.End - sector.Start) * Math.Tau * .88;
+            foreach (string candidate in new[] { label, compact })
+            {
+                for (int n = 1; n <= maxLines; n++)
+                {
+                    double available = (center - (n - 1) * LineHeight / 2) * span;
+                    var lines = AnalysisFeedbackWheel.WrapWords(candidate, n, available, value => Measure(canvas, value).Total);
+                    if (lines is not null) return lines;
+                }
+            }
+            // Distinct markers are preferable to illegibly small words at
+            // very narrow screen corners. The heading carries the full caption.
+            string marker = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Measure(canvas, marker).Total <= center * span ? [marker] : [];
+        }
+
+        private void DrawLines(ICanvas canvas, AnalysisFeedbackWheel.Sector sector, string[] lines, float opacity)
+        {
+            if (lines.Length == 0) return;
+            double thickness = sector.Outer - sector.Inner;
+            if (thickness < lines.Length * LineHeight + 2) return;
+            double middle = (sector.Start + sector.End) / 2;
+            double span = sector.End - sector.Start;
+            double center = (sector.Inner + sector.Outer) / 2;
+            // Put the first line visually above the second, including on the
+            // lower semicircle where the text direction is reversed.
+            double direction = Math.Cos(middle * Math.Tau) < 0 ? -1 : 1;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                float radius = (float)(center + direction * ((lines.Length - 1) / 2d - i) * LineHeight);
+                ArcText(canvas, lines[i], (float)sector.X, (float)sector.Y, radius, middle, span, opacity);
+            }
+        }
+
+        private void DrawHeader(ICanvas canvas)
+        {
+            if (!_header.IsVisible) return;
+            var key = (Selected, Highlight);
+            if (_headerKey != key)
+            {
+                _headerKey = key;
+                string title = Selected >= 0 ? AnalysisFeedbackReasons.All[Selected].Label : positive ? "Лайк" : "Дизлайк";
+                string description = Selected < 0 ? "Выберите причину" : Highlight < 0
+                    ? "Выберите подпричину" : AnalysisFeedbackReasons.Label(AnalysisFeedbackReasons.All[Selected].Id, details[Selected][Highlight]);
+                double available = _header.Width - 16;
+                _headingLines = AnalysisFeedbackWheel.WrapWords(title, 2, available, text => Measure(canvas, text).Total) ?? [title];
+                _descriptionLines = AnalysisFeedbackWheel.WrapWords(description, Math.Max(1, 4 - _headingLines.Length),
+                    available, text => Measure(canvas, text).Total) ?? [description];
+            }
+            float x = (float)_header.X, y = (float)_header.Y, width = (float)_header.Width, height = (float)_header.Height;
+            canvas.FillColor = _base;
+            canvas.FillRoundedRectangle(x, y, width, height, 9);
+            canvas.StrokeColor = _border;
+            canvas.StrokeSize = .8f;
+            canvas.DrawRoundedRectangle(x, y, width, height, 9);
+            canvas.Font = GraphicsFont.Default;
+            canvas.FontSize = FontSize;
+            float top = y + (height - (float)((_headingLines.Length + _descriptionLines.Length) * LineHeight)) / 2;
+            canvas.FontColor = _accent;
+            foreach (string line in _headingLines) DrawLine(line);
+            canvas.FontColor = _text;
+            foreach (string line in _descriptionLines) DrawLine(line);
+
+            void DrawLine(string line)
+            {
+                canvas.DrawString(line, x + 8, top, width - 16, (float)LineHeight,
+                    HorizontalAlignment.Center, VerticalAlignment.Center);
+                top += (float)LineHeight;
+            }
+        }
+
+        private (string[] Glyphs, float[] Widths, float Total) Measure(ICanvas canvas, string label)
+        {
+            var key = (label, FontSize);
+            if (_measurements.TryGetValue(key, out var measure)) return measure;
+            if (_measurements.Count >= 512) _measurements.Clear();
+            int[] elements = System.Globalization.StringInfo.ParseCombiningCharacters(label);
+            var glyphs = new string[elements.Length];
+            var advances = new float[elements.Length];
+            float sum = 0;
+            for (int i = 0; i < elements.Length; i++)
+            {
+                int end = i + 1 == elements.Length ? label.Length : elements[i + 1];
+                glyphs[i] = label[elements[i]..end];
+                advances[i] = Math.Max(FontSize * .20f, canvas.GetStringSize(glyphs[i], GraphicsFont.Default, FontSize).Width);
+                sum += advances[i];
+            }
+            measure = (glyphs, advances, sum);
+            _measurements[key] = measure;
+            return measure;
+        }
+
+        // Every glyph follows the tangent, at the same font size in both rings.
         private void ArcText(ICanvas canvas, string label, float x, float y, float radius,
-            double middle, double span, float fontSize, float opacity)
+            double middle, double span, float opacity)
         {
             if (radius <= 0 || opacity <= 0) return;
+            var measure = Measure(canvas, label);
+            if (measure.Total <= 0 || measure.Total > Math.Tau * radius * span * .88) return;
             canvas.Font = GraphicsFont.Default;
-            float available = (float)(Math.Tau * radius * span * .88);
-            var key = (label, fontSize);
-            if (!_measurements.TryGetValue(key, out var measure))
-            {
-                if (_measurements.Count >= 128) _measurements.Clear();
-                int[] elements = System.Globalization.StringInfo.ParseCombiningCharacters(label);
-                var glyphs = new string[elements.Length];
-                var advances = new float[elements.Length];
-                float sum = 0;
-                for (int i = 0; i < elements.Length; i++)
-                {
-                    int end = i + 1 == elements.Length ? label.Length : elements[i + 1];
-                    glyphs[i] = label[elements[i]..end];
-                    advances[i] = Math.Max(fontSize * .20f, canvas.GetStringSize(glyphs[i], GraphicsFont.Default, fontSize).Width);
-                    sum += advances[i];
-                }
-                measure = (glyphs, advances, sum);
-                _measurements[key] = measure;
-            }
-            var widths = measure.Widths;
-            float total = measure.Total;
-            if (total <= 0) return;
-            float scale = Math.Min(1, available / total);
-            fontSize *= scale; total *= scale;
-            canvas.FontSize = fontSize;
+            canvas.FontSize = FontSize;
             canvas.FontColor = WithOpacity(_text, opacity);
             double centerAngle = middle * Math.Tau;
             double direction = Math.Cos(centerAngle) < 0 ? -1 : 1;
-            double cursor = -total / 2;
-            for (int i = 0; i < widths.Length; i++)
+            double cursor = -measure.Total / 2;
+            for (int i = 0; i < measure.Widths.Length; i++)
             {
-                float width = widths[i] * scale;
+                float width = measure.Widths[i];
                 double a = centerAngle + direction * (cursor + width / 2) / radius;
                 cursor += width;
                 if (string.IsNullOrWhiteSpace(measure.Glyphs[i])) continue;
@@ -315,7 +416,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
                 canvas.SaveState();
                 canvas.Translate(px, py);
                 canvas.Rotate((float)(a * 180 / Math.PI + (direction < 0 ? 180 : 0)));
-                canvas.DrawString(measure.Glyphs[i], -width, -fontSize, width * 2, fontSize * 2,
+                canvas.DrawString(measure.Glyphs[i], -width, -FontSize, width * 2, FontSize * 2,
                     HorizontalAlignment.Center, VerticalAlignment.Center);
                 canvas.RestoreState();
             }

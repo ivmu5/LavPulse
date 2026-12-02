@@ -31,6 +31,30 @@ internal static partial class Program
         var full = AnalysisFeedbackWheel.Fit(600, 400, 200, 200);
         Require(full.X == 200 && full.Y == 200 && full.Span == 1 && full.Radius == 117,
             "Compact wheel lost its trigger center or preferred radius.");
+        Require(AnalysisFeedbackWheel.WrapWords("Сдвиг фазы", 2, 5, word => word.Length) is { } wrapped &&
+            wrapped.SequenceEqual(new[] { "Сдвиг", "фазы" }), "Radial labels split words or failed to wrap.");
+        Require(AnalysisFeedbackWheel.WrapWords("Длинноеслово", 2, 5, word => word.Length) is null &&
+            AnalysisFeedbackWheel.WrapWords("Нет сетки", 1, 5, word => word.Length) is null,
+            "An oversized radial word must use a fallback, not a smaller font or broken word.");
+        Require(AnalysisFeedbackWheel.WrapWords("Нет сетки", 2, 9, word => word.Length) is { Length: 1 },
+            "A label that fits was wrapped unnecessarily.");
+        var above = AnalysisFeedbackWheel.PlaceHeader(full, 600, 400);
+        Require(above.IsVisible && above.Y + above.Height < full.Y - full.Radius, "Heading did not prefer the top.");
+        var rightLayout = AnalysisFeedbackWheel.Fit(600, 250, 200, 125);
+        var right = AnalysisFeedbackWheel.PlaceHeader(rightLayout, 600, 250);
+        Require(right.IsVisible && right.X > rightLayout.X + rightLayout.Radius, "Heading did not fall back to the right.");
+        var leftLayout = AnalysisFeedbackWheel.Fit(600, 250, 400, 125);
+        var left = AnalysisFeedbackWheel.PlaceHeader(leftLayout, 600, 250);
+        Require(left.IsVisible && left.X + left.Width < leftLayout.X - leftLayout.Radius, "Heading did not fall back to the left.");
+        var bottomLayout = AnalysisFeedbackWheel.Fit(270, 400, 135, 125);
+        var bottom = AnalysisFeedbackWheel.PlaceHeader(bottomLayout, 270, 400);
+        Require(bottom.IsVisible && bottom.Y > bottomLayout.Y + bottomLayout.Radius, "Heading did not fall back to the bottom.");
+        var cramped = AnalysisFeedbackWheel.FitWithHeader(320, 240, 160, 120);
+        var crampedHeader = AnalysisFeedbackWheel.PlaceHeader(cramped, 320, 240);
+        Require(cramped.X == 160 && cramped.Y == 120 && crampedHeader.IsVisible &&
+            crampedHeader.X >= 0 && crampedHeader.Y >= 0 &&
+            crampedHeader.X + crampedHeader.Width <= 320 && crampedHeader.Y + crampedHeader.Height <= 240,
+            "Compact heading lost the trigger center or escaped the viewport.");
         var reduced = AnalysisFeedbackWheel.Fit(600, 400, 102, 200);
         Require(reduced.X == 102 && reduced.Span == 1 && reduced.Radius < full.Radius,
             "Wheel did not shrink before falling back to an inward fan.");
