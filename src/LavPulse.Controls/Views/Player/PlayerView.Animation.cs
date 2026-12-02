@@ -7,6 +7,10 @@ public sealed partial class PlayerView
     private DeckView? _leavingDeck;
     private DeckSlide? _deckEntrance;
     private DeckSlide? _deckExit;
+    private DeckSlide? _deckExitReady;
+#if WINDOWS
+    private bool _deckLayoutQueued;
+#endif
     private PlayingTrack? _waitingForOverviewCollapse;
     private bool _playheadsAnimating;
     private bool _queueAnimating;
@@ -97,22 +101,13 @@ public sealed partial class PlayerView
             _deckEntrance = null;
             TraceDeckTransition("incoming: animation completed");
         }
-        if (_deckExit is { } exit && exit.Advance(time))
-        {
-            CompleteDeckExit(exit.Deck);
-            CurrentDeck.Show(_latestCurrent, _latestCanSeek, _latestOverview, animateOverview: true);
-        }
+        if (_deckExit is { } exit && !ReferenceEquals(_deckExitReady, exit) && exit.Advance(time))
+            _deckExitReady = exit;
         if (!_queue.IsEditing)
         {
             CurrentDeck.AdvanceOverview(time);
             IncomingDeck.AdvanceOverview(time);
-            // The second deck enters only after the active deck's lower waveform is fully collapsed.
-            if (_waitingForOverviewCollapse is { } waiting && CurrentDeck.IsOverviewCollapsed)
-            {
-                _waitingForOverviewCollapse = null;
-                if (_latestIncoming is { } expected && ReferenceEquals(expected.Track, waiting.Track))
-                    ShowEnteringDeck(expected);
-            }
+            ScheduleDeckLayoutCommit();
             if (_playheadsAnimating)
             {
                 double now = DeckPlayhead.Now;
@@ -121,6 +116,47 @@ public sealed partial class PlayerView
             }
             CurrentDeck.DrawScrubFrame();
             if (!ReferenceEquals(IncomingDeck, _leavingDeck)) IncomingDeck.DrawScrubFrame();
+        }
+        SyncUiFrames();
+    }
+
+    private void ScheduleDeckLayoutCommit()
+    {
+        if (_deckExitReady is null && (_waitingForOverviewCollapse is null || !CurrentDeck.IsOverviewCollapsed))
+            return;
+#if WINDOWS
+        // CompositionTarget.Rendering must not change the visual tree or
+        // reveal a newly bound GraphicsView while WinUI is composing a frame.
+        // MAUI's Windows dispatcher queues this work on DispatcherQueue.
+        if (_deckLayoutQueued) return;
+        _deckLayoutQueued = true;
+        if (!Dispatcher.Dispatch(() =>
+        {
+            _deckLayoutQueued = false;
+            CommitDeckLayout();
+        })) _deckLayoutQueued = false;
+#else
+        CommitDeckLayout();
+#endif
+    }
+
+    private void CommitDeckLayout()
+    {
+        if (_uiFramesSuspended || Panel is not null || _queue.IsEditing) return;
+        if (_deckExitReady is { } exit && ReferenceEquals(_deckExit, exit))
+        {
+            TraceDeckTransition("outgoing: commit completed exit");
+            CompleteDeckExit(exit.Deck);
+            CurrentDeck.Show(_latestCurrent, _latestCanSeek, _latestOverview, animateOverview: true);
+        }
+        if (_waitingForOverviewCollapse is { } waiting && CurrentDeck.IsOverviewCollapsed)
+        {
+            _waitingForOverviewCollapse = null;
+            if (_latestIncoming is { } expected && ReferenceEquals(expected.Track, waiting.Track))
+            {
+                TraceDeckTransition("incoming: overview collapsed, committing layout");
+                ShowEnteringDeck(expected);
+            }
         }
         SyncUiFrames();
     }
@@ -142,6 +178,7 @@ public sealed partial class PlayerView
             // Hold the layout until the visual collapse is complete. A height
             // change here would resize the queue and both waveforms on every tick.
             if (ReferenceEquals(_deckEntrance?.Deck, IncomingDeck)) _deckEntrance = null;
+            _deckExitReady = null;
             _deckExit = new(IncomingDeck, -12, 0, .98, PlayerMotion.TrackHandoffSeconds, collapse: true);
             SyncUiFrames();
         }
@@ -212,6 +249,7 @@ public sealed partial class PlayerView
     private void CompleteDeckExit(DeckView deck)
     {
         _deckExit = null;
+        _deckExitReady = null;
         _leavingDeck = null;
         deck.Show(null, false, showOverview: false);
         deck.TranslationX = deck.TranslationY = 0;
