@@ -13,6 +13,8 @@ public sealed record TrackStorageReport(long? AudioBytes, long AnalysisBytes, lo
     public int? BeatCount { get; init; }
     public int? TempoSections { get; init; }
     public int? WaveformPoints { get; init; }
+    public TrackMusicalKey? MusicalKey { get; init; }
+    public TrackAudioInfo? AudioInfo { get; init; }
     public long DataBytes => AnalysisBytes + PcmBytes + MetadataBytes;
     public long? TotalBytes => AudioBytes is { } audio ? audio + DataBytes : null;
 }

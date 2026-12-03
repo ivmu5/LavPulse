@@ -106,11 +106,14 @@ internal sealed class WaveformDrawable : IDrawable
         if (_traceFirstWave && Waveform is { } waveform && bounds.Width > 12 && bounds.Height >= 12)
         {
             _traceFirstWave = false;
-            PlaybackUiDiagnostics.Record("Waveform", $"first draw begin detailed={Detailed} frames={waveform.TotalFrames} points={waveform.Points.Count} framesPerPoint={waveform.FramesPerPoint}");
-            try { DrawCore(canvas, bounds); }
-            catch (Exception ex) { PlaybackUiDiagnostics.RecordFailure("waveform.draw", ex); throw; }
-            PlaybackUiDiagnostics.Record("Waveform", $"first draw end detailed={Detailed}");
-            return;
+            if (PlaybackUiDiagnostics.IsTracingEnabled || PlaybackUiDiagnostics.HasCaptureSubscribers)
+            {
+                PlaybackUiDiagnostics.Record("Waveform", $"first draw begin detailed={Detailed} frames={waveform.TotalFrames} points={waveform.Points.Count} framesPerPoint={waveform.FramesPerPoint}");
+                try { DrawCore(canvas, bounds); }
+                catch (Exception ex) { PlaybackUiDiagnostics.RecordFailure("waveform.draw", ex); throw; }
+                PlaybackUiDiagnostics.Record("Waveform", $"first draw end detailed={Detailed}");
+                return;
+            }
         }
 #endif
         DrawCore(canvas, bounds);
@@ -432,11 +435,14 @@ internal sealed class WaveformDrawable : IDrawable
             if (waveform._traceFirstCursor && waveform.Waveform is not null && bounds.Width > 12 && bounds.Height >= 12)
             {
                 waveform._traceFirstCursor = false;
-                PlaybackUiDiagnostics.Record("Waveform", $"first cursor begin detailed={waveform.Detailed}");
-                try { waveform.DrawCursor(canvas, bounds); }
-                catch (Exception ex) { PlaybackUiDiagnostics.RecordFailure("waveform.draw", ex); throw; }
-                PlaybackUiDiagnostics.Record("Waveform", $"first cursor end detailed={waveform.Detailed}");
-                return;
+                if (PlaybackUiDiagnostics.IsTracingEnabled || PlaybackUiDiagnostics.HasCaptureSubscribers)
+                {
+                    PlaybackUiDiagnostics.Record("Waveform", $"first cursor begin detailed={waveform.Detailed}");
+                    try { waveform.DrawCursor(canvas, bounds); }
+                    catch (Exception ex) { PlaybackUiDiagnostics.RecordFailure("waveform.draw", ex); throw; }
+                    PlaybackUiDiagnostics.Record("Waveform", $"first cursor end detailed={waveform.Detailed}");
+                    return;
+                }
             }
 #endif
             waveform.DrawCursor(canvas, bounds);

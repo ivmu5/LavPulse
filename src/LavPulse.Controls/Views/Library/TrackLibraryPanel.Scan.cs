@@ -14,7 +14,6 @@ public sealed partial class TrackLibraryPanel
     private readonly Grid _scanPanel;
     private readonly Button _scanRun = MixerStyle.Button("Анализ", primary: true);
     private readonly Button _scanMode = MixerStyle.Button("");
-    private Grid? _scanSegments;
     private bool _compactScanActions;
     private bool _scanModeOpen;
     private bool _replaceScanAnalysis;
@@ -97,15 +96,17 @@ public sealed partial class TrackLibraryPanel
 
         // One split action: running a batch and selecting its mode are
         // independent. The mode menu floats above the themed library panel.
-        var segments = _scanSegments = new Grid
+        var segments = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Star), new(new GridLength(1.4, GridUnitType.Star))],
-            RowDefinitions = [new(GridLength.Auto), new(0)],
+            ColumnDefinitions = [new(GridLength.Star), new(new GridLength(44))],
             ColumnSpacing = 2
         };
         _scanRun.CornerRadius = _scanMode.CornerRadius = 6;
         _scanMode.FontSize = MixerStyle.PhoneFont(13, 11);
-        _scanMode.LineBreakMode = LineBreakMode.WordWrap;
+        _scanMode.Padding = 0;
+        _scanMode.MinimumHeightRequest = 44;
+        _scanMode.VerticalOptions = LayoutOptions.Fill;
+        _scanRun.LineBreakMode = LineBreakMode.TailTruncation;
         segments.Add(_scanRun);
         segments.Add(_scanMode, 1);
         var split = new Border
@@ -126,21 +127,17 @@ public sealed partial class TrackLibraryPanel
 
     private void SetCompactScanActions(bool compact)
     {
-        if (_scanSegments is not { } segments || compact == _compactScanActions) return;
+        if (compact == _compactScanActions) return;
         _compactScanActions = compact;
-        segments.ColumnDefinitions[1].Width = compact ? new GridLength(0) : new GridLength(1.4, GridUnitType.Star);
-        segments.RowDefinitions[1].Height = compact ? GridLength.Auto : new GridLength(0);
-        segments.RowSpacing = compact ? 2 : 0;
-        Grid.SetColumn(_scanMode, compact ? 0 : 1);
-        Grid.SetRow(_scanMode, compact ? 1 : 0);
-        _scanMode.Padding = compact ? new Thickness(3, 4) : new Thickness(8, 8);
         _scanRun.FontSize = compact ? 12 : MixerStyle.PhoneFont(14, 13);
+        UpdateScanModeDescription();
     }
 
     private void UpdateScanModeDescription()
     {
         string mode = _replaceScanAnalysis ? "Повторный анализ" : "Только новые";
-        _scanMode.Text = mode + (_scanModeOpen ? "  ▴" : "  ▾");
+        _scanMode.Text = _scanModeOpen ? "▴" : "▾";
+        _scanRun.Text = _replaceScanAnalysis && !_compactScanActions ? "Повторить анализ" : "Анализ";
         SemanticProperties.SetDescription(_scanMode, $"Режим анализа: {mode}. " +
             (_scanModeOpen ? "Свернуть список" : "Выбрать режим"));
         string scope = _selected?.File is null ? "выбранной папки" : "выбранного трека";

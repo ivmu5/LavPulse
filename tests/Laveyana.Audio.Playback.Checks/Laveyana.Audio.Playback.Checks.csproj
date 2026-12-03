@@ -52,6 +52,7 @@
     <Compile Include="../../src/LavPulse.Controls/Views/Spectrum/UiFrameTiming.cs" Link="UiFrameTiming.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Layout/RingSectorPath.cs" Link="RingSectorPath.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Player/PlayerMotion.cs" Link="PlayerMotion.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Player/PlaybackUiDiagnostics.cs" Link="PlaybackUiDiagnostics.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Decks/WaveformDynamics.cs" Link="WaveformDynamics.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Decks/AnalysisFeedbackWheel.cs" Link="AnalysisFeedbackWheel.cs" />
   </ItemGroup>

@@ -81,11 +81,16 @@ internal sealed partial class TrackQueueView
             info.Tapped += async (_, _) => { if (_displayed is { } track && OpenInfo is { } open) await open(track); };
             _storage.GestureRecognizers.Add(info);
             if (_audioInfo is not null) _audioInfo.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => { if (_displayed is { } track && OpenInfo is { } open) await open(track); }) });
-            var menu = MixerStyle.Button("⋯"); menu.WidthRequest = 34; menu.HorizontalOptions = LayoutOptions.End;
-            menu.Clicked += async (_, _) => { if (_displayed is { } track && OpenMenu is { } open) await open(track); };
-            var titleRow = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 3 };
-            _details.Children.Remove(_title); titleRow.Add(_title); titleRow.Add(menu, 1); _details.Children.Insert(0, titleRow);
-            TokenContextGesture.Attach(_cover, async () => { if (_displayed is { } track && OpenMenu is { } open) await open(track); });
+            async Task OpenTrackMenuAsync()
+            {
+                if (_displayed is { } track && OpenMenu is { } open) await open(track);
+            }
+            var trackActions = new TapGestureRecognizer();
+            trackActions.Tapped += async (_, _) => await OpenTrackMenuAsync();
+            _title.GestureRecognizers.Add(trackActions);
+            SemanticProperties.SetHint(_title, "Открывает действия трека");
+            TokenContextGesture.Attach(_title, OpenTrackMenuAsync);
+            TokenContextGesture.Attach(_cover, OpenTrackMenuAsync);
         }
 
         public void ApplyPalette(PlayerColors colors)

@@ -17,6 +17,8 @@ internal sealed partial class LocalTrackStore
         bool partial = audio is null;
         var parts = new List<TrackStoragePart>();
         TrackAnalysisRun? last = null;
+        TrackMusicalKey? key = null;
+        TrackAudioInfo? audioInfo = null;
         double? duration = null, bpm = null, confidence = null;
         int? beats = null, sections = null, points = null;
         try
@@ -53,6 +55,10 @@ internal sealed partial class LocalTrackStore
                     beats = Count(property.Value, "BeatFrames");
                     sections = Count(property.Value, "Sections");
                 }
+                if (property.Name == "MusicalKey" && property.Value.ValueKind == JsonValueKind.Object)
+                    key = property.Value.Deserialize(TrackStoreJson.Default.TrackMusicalKey);
+                if (property.Name == "AudioInfo" && property.Value.ValueKind == JsonValueKind.Object)
+                    audioInfo = property.Value.Deserialize(TrackStoreJson.Default.TrackAudioInfo);
                 if (property.Name == "LastAnalysis" && property.Value.ValueKind == JsonValueKind.Object)
                     last = property.Value.Deserialize(TrackStoreJson.Default.TrackAnalysisRun);
                 if (property.Name == "PcmFile" && property.Value.ValueKind == JsonValueKind.String &&
@@ -66,7 +72,7 @@ internal sealed partial class LocalTrackStore
         { partial = true; parts.Clear(); }
         token.ThrowIfCancellationRequested();
         return new(audio, analysis, pcm, FileSize(metadata) ?? 0, parts.ToArray(), FileSize(CatalogPath) ?? 0, Partial: partial) { LastAnalysis = last, DurationSeconds = duration, Bpm = bpm, RhythmConfidence = confidence,
-            BeatCount = beats, TempoSections = sections, WaveformPoints = points };
+            BeatCount = beats, TempoSections = sections, WaveformPoints = points, MusicalKey = key, AudioInfo = audioInfo };
 
         static double? Number(JsonElement element, string name) => element.TryGetProperty(name, out var value) &&
             value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double result) && double.IsFinite(result) ? result : null;

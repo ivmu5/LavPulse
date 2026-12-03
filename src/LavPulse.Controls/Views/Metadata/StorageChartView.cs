@@ -10,6 +10,7 @@ internal sealed class StorageChartView : VerticalStackLayout
     private readonly GraphicsView _graphic;
     private readonly Label _name = MixerStyle.RoleLabel("", MixerTextRole.Section);
     private readonly Label _size = MixerStyle.RoleLabel("", MixerTextRole.Title);
+    private readonly Label _categorySize = MixerStyle.RoleLabel("", MixerTextRole.Body, MixerColor.Muted);
     private readonly Label _percent = MixerStyle.Label("", 11, MixerColor.Muted);
     private readonly VerticalStackLayout _center;
     private readonly VerticalStackLayout _children = new() { Spacing = 3 };
@@ -52,25 +53,53 @@ internal sealed class StorageChartView : VerticalStackLayout
         _graphic.GestureRecognizers.Add(tap);
 
         Spacing = 6;
-        Children.Add(chart);
+        var legend = new VerticalStackLayout { Spacing = 5 };
+        var layout = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Star), new(0)],
+            RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)],
+            RowSpacing = 8
+        };
+        layout.Add(chart);
+        layout.Add(legend, row: 1);
+        Children.Add(layout);
+        bool hasLegendColumn = false;
+        layout.SizeChanged += (_, _) =>
+        {
+            double width = layout.Width;
+            if (width <= 0) return;
+            bool next = width >= 620;
+            if (next != hasLegendColumn)
+            {
+                hasLegendColumn = next;
+                layout.ColumnDefinitions[0].Width = next ? new GridLength(.48, GridUnitType.Star) : GridLength.Star;
+                layout.ColumnDefinitions[1].Width = next ? new GridLength(.52, GridUnitType.Star) : new GridLength(0);
+                layout.ColumnSpacing = next ? 14 : 0;
+                Grid.SetColumn(legend, next ? 1 : 0);
+                Grid.SetRow(legend, next ? 0 : 1);
+            }
+            double height = Math.Clamp(width * (next ? .48 : .88), 195, 300);
+            if (Math.Abs(_graphic.HeightRequest - height) > 1) _graphic.HeightRequest = height;
+        };
         var summary = MixerStyle.RoleLabel("Основное кольцо — доли общего объёма. Внешнее кольцо — состав выбранной доли.",
             MixerTextRole.Hint);
-        Children.Add(summary);
+        legend.Add(summary);
         var clear = MixerStyle.Button("Весь трек");
         clear.Clicked += (_, _) => Select(null);
-        Children.Add(clear);
+        legend.Add(clear);
         _buttons = new Button[_slices.Length];
         for (int i = 0; i < _slices.Length; i++)
         {
             int index = i; var slice = _slices[index];
             var button = MixerStyle.Button(slice.Name + " · " + PlayerView.Bytes(index == 0 ? report.AudioBytes : slice.Bytes));
-            button.FontSize = 12; button.MinimumHeightRequest = 36;
+            button.FontSize = 12; button.MinimumHeightRequest = MixerStyle.IsPhone ? 44 : 36;
             button.Clicked += (_, _) => Select(slice);
             var row = new Grid { ColumnDefinitions = [new(10), new(GridLength.Star)], ColumnSpacing = 6 };
             row.Add(new BoxView { Color = _colors[index], WidthRequest = 10, HeightRequest = 10, VerticalOptions = LayoutOptions.Center });
-            row.Add(button, 1); Children.Add(row); _buttons[index] = button;
+            row.Add(button, 1); legend.Add(row); _buttons[index] = button;
         }
-        Children.Add(_children);
+        legend.Add(_categorySize);
+        legend.Add(_children);
         UpdateCenter();
     }
 
@@ -111,7 +140,7 @@ internal sealed class StorageChartView : VerticalStackLayout
             foreach (var part in slice.Children)
             {
                 var button = MixerStyle.Button(part.Name + " · " + PlayerView.Bytes(part.Bytes));
-                button.FontSize = 12; button.MinimumHeightRequest = 34;
+                button.FontSize = 12; button.MinimumHeightRequest = MixerStyle.IsPhone ? 44 : 34;
                 button.Clicked += (_, _) => SelectDetail(part);
                 _children.Add(button);
             }
@@ -137,6 +166,8 @@ internal sealed class StorageChartView : VerticalStackLayout
         long known = _slices.Sum(s => s.Bytes);
         long? value = current is null ? known : ReferenceEquals(current, _slices[0]) ? _report.AudioBytes : current.Bytes;
         _size.Text = PlayerView.Bytes(value);
+        _categorySize.Text = current is null ? "" : $"{current.Name} · {_size.Text}";
+        _categorySize.IsVisible = current is not null;
         long denominator = _detail is not null && _selected is not null ? _selected.Bytes : known;
         _percent.Text = current is null ? (_report.Partial || !_report.TotalBytes.HasValue ? "Неполные данные" : "100%") :
             value.HasValue && denominator > 0 ? $"{(double)value.Value / denominator:P1}" + (_detail is not null ? " раздела" : "") : "";

@@ -9,16 +9,15 @@ public sealed partial class DeckView : Border
     private const double MaxScrubSpeed = 30;
     private const double OverviewHeight = 44;
     private const double OverviewRevealSeconds = .42;
-    private readonly Label _name = MixerStyle.RoleLabel("", MixerTextRole.ListTitle);
+    private readonly Button _name = new()
+    {
+        FontFamily = "Inter", FontSize = MixerStyle.PhoneFont(13, 12), FontAttributes = FontAttributes.Bold,
+        FontAutoScalingEnabled = true, LineBreakMode = LineBreakMode.TailTruncation,
+        BackgroundColor = Colors.Transparent, Padding = 0, HorizontalOptions = LayoutOptions.Fill,
+        MinimumHeightRequest = 34, VerticalOptions = LayoutOptions.Center
+    };
     private readonly Label _time = MixerStyle.RoleLabel("", MixerTextRole.Counter);
     private readonly Label _bpm = MixerStyle.RoleLabel("", MixerTextRole.Counter, MixerColor.Accent);
-    // Temporary diagnostic controls; exporting reports lives in Settings.
-    private readonly Button _markProblem = new()
-    {
-        Text = "⋯", FontFamily = "Inter", FontSize = 16, WidthRequest = 40,
-        HeightRequest = 28, MinimumHeightRequest = 28, Padding = new Thickness(5, 0),
-        CornerRadius = 6, VerticalOptions = LayoutOptions.Center, IsVisible = false
-    };
     private readonly Button _markRhythm = new()
     {
         Text = "Ритм", FontFamily = "Inter", FontSize = 11, WidthRequest = 56,
@@ -33,9 +32,7 @@ public sealed partial class DeckView : Border
     private readonly GraphicsView _detailCursor;
     private readonly GraphicsView _overviewCursor;
     private readonly Grid _overviewLayer;
-#if !ANDROID && !WINDOWS
-    private readonly Microsoft.Maui.Controls.Shapes.RectangleGeometry _overviewClip = new();
-#endif
+    private readonly View _feedbackRail;
     private double _overviewProgress = 1;
     private double _overviewFrom = 1;
     private double _overviewTarget = 1;
@@ -72,9 +69,10 @@ public sealed partial class DeckView : Border
         _overviewCursor = new PlaybackGraphicsView { Drawable = _overviewDrawable.CreateCursor(), InputTransparent = true };
         _overviewLayer = new Grid
         {
-            HeightRequest = OverviewHeight, IsClippedToBounds = true, Children = { _overview, _overviewCursor }
+            HeightRequest = OverviewHeight, IsClippedToBounds = true, ZIndex = 1,
+            AnchorY = 0, Children = { _overview, _overviewCursor }
         };
-        _overviewLayer.SizeChanged += (_, _) => UpdateOverviewClip();
+        MixerStyle.UseColor(_overviewLayer, BackgroundColorProperty, MixerColor.Card);
         SemanticProperties.SetDescription(_detail, "Детальная волна. Горизонтальный жест — перемотка, жест вверх — отмена.");
         SemanticProperties.SetDescription(_overview, "Полоса прогресса. Касание или перетаскивание — выбор позиции, жест вверх — отмена.");
         _previewLabel.HorizontalOptions = LayoutOptions.Center;
@@ -84,17 +82,16 @@ public sealed partial class DeckView : Border
         _previewLabel.InputTransparent = true;
         _previewLabel.IsVisible = false;
 
-        foreach (var button in new[] { _markProblem, _markRhythm })
-        {
-            MixerStyle.UseColor(button, VisualElement.BackgroundColorProperty, MixerColor.Button);
-            MixerStyle.UseColor(button, Button.TextColorProperty, MixerColor.Text);
-        }
-        SemanticProperties.SetDescription(_markProblem, "Действия деки");
+        MixerStyle.UseColor(_markRhythm, BackgroundColorProperty, MixerColor.Button);
+        MixerStyle.UseColor(_markRhythm, Button.TextColorProperty, MixerColor.Text);
+        SemanticProperties.SetHint(_name, "Открывает действия деки");
         SemanticProperties.SetDescription(_markRhythm, "Нажимайте в такт басовым ударам для уточнения сетки");
-        _markProblem.Clicked += async (_, _) =>
+        _name.Clicked += async (_, _) => await OpenDeckActionsAsync();
+        TokenContextGesture.Attach(_name, OpenDeckActionsAsync);
+        async Task OpenDeckActionsAsync()
         {
             if (_track is not { } track) return;
-            var choice = await PlayerView.ChooseDropdownAsync(_markProblem, "Действия деки",
+            var choice = await PlayerView.ChooseDropdownAsync(_name, "Действия деки",
                 [new("report", "Добавить в отчёт"), new("auto", "Исходная сетка"),
                  new("adaptive", "Адаптивная сетка"), new("new-pass", "Начать новую разметку")]);
             if (!ReferenceEquals(track, _track)) return;
@@ -102,20 +99,19 @@ public sealed partial class DeckView : Border
             else if (choice == "report") ReportMarkRequested?.Invoke(track, _displayPosition, TrackMarkMode.Problem);
             else if (choice is "auto" or "adaptive")
                 AdaptiveGridRequested?.Invoke(track, choice == "adaptive");
-        };
+        }
         _markRhythm.Pressed += (_, _) => TapBeatNow();
         var header = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(new GridLength(40))],
+            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)],
             ColumnSpacing = 4
         };
         _bpm.LineBreakMode = LineBreakMode.TailTruncation;
-        _name.VerticalTextAlignment = _time.VerticalTextAlignment = _bpm.VerticalTextAlignment = TextAlignment.Center;
+        _time.VerticalTextAlignment = _bpm.VerticalTextAlignment = TextAlignment.Center;
         _bpm.IsVisible = false;
         header.Add(_name);
         header.Add(_bpm, 1);
         header.Add(_time, 2);
-        header.Add(_markProblem, 3);
         header.RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)];
         bool compactHeader = false;
         header.SizeChanged += (_, _) =>
@@ -130,14 +126,17 @@ public sealed partial class DeckView : Border
             Grid.SetColumn(_time, next ? 1 : 2);
         };
         var detailLayer = new Grid { Children = { _detail, _detailCursor, _previewLabel } };
-        var waves = new VerticalStackLayout { Spacing = 5, Children = { detailLayer, _overviewLayer } };
         var waveformRow = new Grid
         {
-            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 5
+            ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            RowDefinitions = [new(GridLength.Auto), new(new GridLength(OverviewHeight))], ColumnSpacing = 5, RowSpacing = 5
         };
-        waveformRow.Add(CreateFeedbackRail());
-        waveformRow.Add(waves, 1);
+        _feedbackRail = CreateFeedbackRail();
+        waveformRow.Add(_feedbackRail);
+        waveformRow.Add(detailLayer, 1);
         waveformRow.Add(_markRhythm, 2);
+        waveformRow.Add(_overviewLayer, row: 1);
+        Grid.SetColumnSpan(_overviewLayer, 3);
         MixerStyle.StyleCard(this, new VerticalStackLayout { Spacing = 5, Children = { header, waveformRow } });
         Padding = new Thickness(10, 7);
 
@@ -293,7 +292,7 @@ public sealed partial class DeckView : Border
         // A newly visible native view may draw immediately. Bind the new
         // waveform and its matching cursor before exposing the deck.
         if (!playing.HasValue) IsVisible = false;
-        _markProblem.IsVisible = _markRhythm.IsVisible = playing.HasValue;
+        _markRhythm.IsVisible = playing.HasValue;
         bool active = playing.HasValue && _canTapBeats;
         if (_markRhythm.IsEnabled != active) _markRhythm.IsEnabled = active;
         if (playing is not { } deck)
@@ -411,9 +410,7 @@ public sealed partial class DeckView : Border
         _overviewAnimating = _overviewFrom != target;
         if (target > 0)
         {
-            // Reserve the slot once, then reveal only its drawing.
-            _overviewLayer.IsVisible = true;
-            UpdateOverviewClip();
+            // The slot stays measured. Refresh the drawing when it becomes visible.
             _overview.Invalidate();
         }
     }
@@ -422,27 +419,14 @@ public sealed partial class DeckView : Border
     {
         if (Math.Abs(_overviewProgress - progress) < .00001) return;
         _overviewProgress = progress;
-        _overviewLayer.Opacity = progress;
-        _overviewLayer.IsVisible = progress > 0;
-        UpdateOverviewClip();
-    }
-
-    private void UpdateOverviewClip()
-    {
-#if ANDROID || WINDOWS
-        // Keep the fixed slot and fade the waveform without mutating a native
-        // clipping geometry while the compositor rearranges the deck.
-        if (_overviewLayer.Clip is not null) _overviewLayer.Clip = null;
-#else
-        if (_overviewProgress >= 1 || !_overviewLayer.IsVisible)
-        {
-            if (_overviewLayer.Clip is not null) _overviewLayer.Clip = null;
-            return;
-        }
-        if (!double.IsFinite(_overviewLayer.Width) || _overviewLayer.Width <= 0) return;
-        _overviewClip.Rect = new Rect(0, 0, _overviewLayer.Width, OverviewHeight * _overviewProgress);
-        if (!ReferenceEquals(_overviewLayer.Clip, _overviewClip)) _overviewLayer.Clip = _overviewClip;
-#endif
+        var (wave, controls) = PlayerMotion.DeckOverview(progress);
+        _overviewLayer.Opacity = wave;
+        _overviewLayer.ScaleY = .7 + .3 * wave;
+        // Keep the overview in its measured slot throughout both phases.
+        _overviewLayer.InputTransparent = wave < 1;
+        _feedbackRail.TranslationY = _markRhythm.TranslationY = (1 - controls) * (OverviewHeight + 5);
+        _feedbackRail.Opacity = _markRhythm.Opacity = controls;
+        _feedbackRail.InputTransparent = _markRhythm.InputTransparent = controls < 1;
     }
 
     /// <summary>Restyles both timelines while retaining position and seek gestures.</summary>
@@ -479,7 +463,7 @@ public sealed partial class DeckView : Border
 
     private void UpdateTitleColor()
     {
-        _name.RemoveDynamicResource(Label.TextColorProperty);
+        _name.RemoveDynamicResource(Button.TextColorProperty);
         _name.TextColor = _deck == Deck.A ? _detailDrawable.Theme[MixerColor.Accent] : _detailDrawable.Theme.AlternateForeground;
     }
 

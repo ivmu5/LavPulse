@@ -24,6 +24,12 @@ public sealed partial class MainPage
     {
         if (_closed) return false;
         if (_view.TryDismissActionOverlay()) return true;
+        if (_view.IsInformationPageOpen)
+        {
+            CloseInformationPage();
+            return true;
+        }
+        ++_informationRequest;
         if (_view.Panel is null) return _view.TryNavigateQueueBack();
         if (_view.Panel is TrackLibraryPanel library && (library.TryCloseEditing() || library.TryReturnToSavedLibrary()))
             return true;
