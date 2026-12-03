@@ -57,14 +57,10 @@ public sealed partial class PlayerView
 
     private void SyncUiFrames()
     {
-        if (_uiFramesSuspended && _backdropAnimating)
-        {
-            _overlayBackdrop.Opacity = _backdropTarget;
-            _backdropAnimating = false;
-        }
+        if (_uiFramesSuspended && BackdropNeedsFrames) FinishOverlayBackdrop();
         if (_uiFramesSuspended && (_detailMotion is not null || _storageChart?.NeedsFrames == true || _feedbackMenu?.NeedsFrames == true))
             FinishDetailFrames();
-        bool needed = !_uiFramesSuspended && (_backdropAnimating || _overlayReveal is not null || _detailMotion is not null || _storageChart?.NeedsFrames == true ||
+        bool needed = !_uiFramesSuspended && (BackdropNeedsFrames || _overlayReveal is not null || _detailMotion is not null || _storageChart?.NeedsFrames == true ||
             _feedbackMenu?.NeedsFrames == true || (Panel switch
         {
             TrackLibraryPanel library => library.NeedsScanFrames,

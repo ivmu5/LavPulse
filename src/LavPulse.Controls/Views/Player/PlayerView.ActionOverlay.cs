@@ -16,6 +16,30 @@ public sealed partial class PlayerView
     private readonly Border _actionMenuCard = new();
     private Action? _placeActionMenu;
     private bool _dismissMenuOutside;
+#if LAVPULSE_NEXT_SHARED_UI
+    private readonly Laveyana.Maui.UI.Overlays.UiOverlayBackdrop _overlayBackdrop = new() { ZIndex = 99 };
+    private bool BackdropNeedsFrames => _overlayBackdrop.NeedsFrames;
+
+    /// <summary>Maximum dimming applied once below the active overlay stack.</summary>
+    public double MenuBackdropOpacity
+    {
+        get => _overlayBackdrop.MaximumOpacity;
+        set
+        {
+            _overlayBackdrop.MaximumOpacity = value;
+            SyncUiFrames();
+        }
+    }
+
+    private void UpdateOverlayBackdrop()
+    {
+        _overlayBackdrop.SetOpen(HasActionOverlay);
+        SyncUiFrames();
+    }
+
+    private void AdvanceOverlayBackdrop(double time) => _overlayBackdrop.Advance(time);
+    private void FinishOverlayBackdrop() => _overlayBackdrop.Finish();
+#else
     private readonly BoxView _overlayBackdrop = new() { Color = Colors.Black, Opacity = 0, InputTransparent = true, ZIndex = 99 };
     private double _backdropOpacity = .12, _backdropFrom, _backdropTarget;
     private double? _backdropStart;
@@ -52,6 +76,14 @@ public sealed partial class PlayerView
         _overlayBackdrop.Opacity = _backdropFrom + (_backdropTarget - _backdropFrom) * phase;
         if (phase >= 1) _backdropAnimating = false;
     }
+    private bool BackdropNeedsFrames => _backdropAnimating;
+
+    private void FinishOverlayBackdrop()
+    {
+        _overlayBackdrop.Opacity = _backdropTarget;
+        _backdropAnimating = false;
+    }
+#endif
 #if ANDROID
     private readonly int[] _anchorSourceLocation = new int[2];
     private readonly int[] _anchorRootLocation = new int[2];
