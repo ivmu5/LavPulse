@@ -57,6 +57,10 @@ public sealed partial class PlayerView
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
         ShowTrackDetailAsync(content, heading, CancellationToken.None, 260, 310, GetDropdownAnchor(trigger));
 
+    internal Task ShowListSettingsAsync(View trigger, View content, string heading, double height) =>
+        ShowTrackDetailAsync(content, heading, CancellationToken.None, 350, height,
+            dismissOutside: true, settingsTrigger: trigger);
+
     private bool RequestCloseTrackDetail()
     {
         if (_closeTrackDetail is null) return false;
@@ -75,13 +79,15 @@ public sealed partial class PlayerView
     // Back closes the detail first; never wait on the editor's own completion.
     internal async Task ShowTrackDetailAsync(View content, string heading, CancellationToken token,
         double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false, View? feedbackTrigger = null,
-        bool dismissOutside = false)
+        bool dismissOutside = false, View? settingsTrigger = null)
     {
         if (_closeTrackDetail is not null || token.IsCancellationRequested) return;
         bool radial = content is AnalysisFeedbackMenu;
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var close = MixerStyle.Button("×");
-        close.WidthRequest = 36;
+        bool settings = settingsTrigger is not null;
+        var close = MixerStyle.Button(settings ? "Готово" : "×");
+        close.WidthRequest = settings ? 88 : 36;
+        SemanticProperties.SetDescription(close, settings ? "Закрыть настройки" : "Закрыть");
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
         header.Add(MixerStyle.RoleLabel(heading, MixerTextRole.Title)); header.Add(close, 1);
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
@@ -102,6 +108,7 @@ public sealed partial class PlayerView
         // For dropdowns, let the scrim reach the window edges even if anchoring failed.
         var overlay = new Grid { Padding = radial || dismissOutside ? new Thickness(0) : new Thickness(10) };
         if (dismissOutside && !radial) card.Margin = new Thickness(10);
+        if (settings) overlay.SafeAreaEdges = SafeAreaEdges.All;
         if (radial || anchor.HasValue || dismissOutside)
         {
             var outside = new BoxView { Color = Color.FromRgba(0, 0, 0, 1) };
@@ -111,7 +118,7 @@ public sealed partial class PlayerView
             overlay.Add(outside);
         }
         overlay.Add(card);
-        bool positioned = false;
+        bool positioned = false, bottomSheet = false;
         void SyncFeedbackAnchor(object? sender, EventArgs args)
         {
             if (content is not AnalysisFeedbackMenu wheel || feedbackTrigger is null ||
@@ -132,7 +139,43 @@ public sealed partial class PlayerView
         overlay.SizeChanged += (_, _) =>
         {
             bool above = false;
-            if (content is AnalysisFeedbackMenu wheel)
+            if (settings && (overlay.Width <= 32 || overlay.Height <= 32 || _detailMotion?.IsClosing == true)) return;
+            if (settings)
+            {
+                // Finish any reveal before moving an already visible panel after rotation.
+                if (positioned && _detailMotion is { IsClosing: false } reveal)
+                {
+                    _detailMotion = null;
+                    reveal.Finish();
+                }
+#if ANDROID || IOS
+                bottomSheet = overlay.Height > overlay.Width && overlay.Width < 836;
+#else
+                bottomSheet = false;
+#endif
+                card.Margin = bottomSheet ? new Thickness(0) : new Thickness(10);
+                card.WidthRequest = bottomSheet ? overlay.Width : Math.Min(width, overlay.Width - 20);
+                card.HeightRequest = Math.Min(height, Math.Max(1, overlay.Height - (bottomSheet ? 36 : 20)));
+                card.TranslationX = card.TranslationY = 0;
+                card.HorizontalOptions = bottomSheet ? LayoutOptions.Fill : LayoutOptions.Center;
+                card.VerticalOptions = bottomSheet ? LayoutOptions.End : LayoutOptions.Center;
+                if (!bottomSheet)
+                {
+                    Rect? bounds = null;
+                    try { bounds = GetDropdownAnchor(settingsTrigger!); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    if (bounds is { } target)
+                    {
+                        card.HorizontalOptions = card.VerticalOptions = LayoutOptions.Start;
+                        var (x, y) = TrackListLayout.DropdownPosition(target.X, target.Y, target.Height,
+                            overlay.Width, overlay.Height, card.WidthRequest, card.HeightRequest);
+                        card.TranslationX = Math.Clamp(x - 10, 0, Math.Max(0, overlay.Width - card.WidthRequest - 20));
+                        card.TranslationY = Math.Clamp(y - 10, 0, Math.Max(0, overlay.Height - card.HeightRequest - 20));
+                        above = y + card.HeightRequest <= target.Top;
+                    }
+                }
+            }
+            else if (content is AnalysisFeedbackMenu wheel)
             {
                 card.HorizontalOptions = LayoutOptions.Fill;
                 card.VerticalOptions = LayoutOptions.Fill;
@@ -164,7 +207,7 @@ public sealed partial class PlayerView
             if (!positioned)
             {
                 positioned = true;
-                if (!_uiFramesSuspended) { _detailMotion = new DetailMotion(card, above, scale: !radial); SyncUiFrames(); }
+                if (!_uiFramesSuspended) { _detailMotion = new DetailMotion(card, above, scale: !radial && !bottomSheet, slide: bottomSheet); SyncUiFrames(); }
                 else card.Opacity = 1;
             }
         };
@@ -206,7 +249,7 @@ public sealed partial class PlayerView
             if (_uiFramesSuspended || !positioned) { Finish(); return; }
             if (radial && _feedbackMenu is { } wheel) wheel.StopInput();
             card.InputTransparent = true;
-            _detailMotion = new DetailMotion(card, card.AnchorY == 1, Finish, scale: !radial);
+            _detailMotion = new DetailMotion(card, card.AnchorY == 1, Finish, scale: !radial && !bottomSheet, slide: bottomSheet);
             SyncUiFrames();
         };
         close.Clicked += (_, _) => RequestCloseTrackDetail();
@@ -307,13 +350,18 @@ public sealed partial class PlayerView
         private readonly Border _card;
         private readonly Action? _closed;
         private readonly double _fromScale, _fromOpacity;
-        private readonly bool _scale;
+        private readonly bool _scale, _slide;
+        private readonly double _fromY, _toY;
         private double? _start;
         private bool _finished;
         public bool IsClosing => _closed is not null;
-        public DetailMotion(Border card, bool above, Action? closed = null, bool scale = true)
+        public DetailMotion(Border card, bool above, Action? closed = null, bool scale = true, bool slide = false)
         {
-            _card = card; _closed = closed; _scale = scale;
+            _card = card; _closed = closed; _scale = scale; _slide = slide;
+            double distance = Math.Max(1, card.HeightRequest);
+            if (slide && closed is null) card.TranslationY = distance;
+            _fromY = card.TranslationY;
+            _toY = closed is null ? 0 : distance;
             card.AnchorY = above ? 1 : .5;
             if (closed is null) { card.Scale = scale ? .92 : 1; card.Opacity = 0; }
             _fromScale = card.Scale; _fromOpacity = card.Opacity;
@@ -325,6 +373,7 @@ public sealed partial class PlayerView
             double eased = PlayerMotion.Ease(t);
             _card.Scale = _fromScale + ((IsClosing && _scale ? .92 : 1) - _fromScale) * eased;
             _card.Opacity = _fromOpacity + ((IsClosing ? 0 : 1) - _fromOpacity) * eased;
+            if (_slide) _card.TranslationY = _fromY + (_toY - _fromY) * eased;
             if (t < 1) return false;
             Finish(); return true;
         }
@@ -334,6 +383,7 @@ public sealed partial class PlayerView
             _finished = true;
             if (_closed is not null) { _closed(); return; }
             _card.Scale = 1; _card.Opacity = 1;
+            if (_slide) _card.TranslationY = 0;
         }
     }
 
