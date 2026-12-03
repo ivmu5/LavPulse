@@ -131,6 +131,7 @@ internal sealed partial class TrackQueueView
 
     private void ToggleChecked(QueueTrackRow row,TrackFile file)
     {
+        RecordQueueInteraction();
         if(!_checkedTracks.Add(file))_checkedTracks.Remove(file);
         row.SetSelectionMark(true,_checkedTracks.Contains(file));
         UpdateEditorActions();
@@ -157,6 +158,7 @@ internal sealed partial class TrackQueueView
         if (wasDragging)
         {
             _lastDrag = Stopwatch.GetTimestamp();
+            RecordQueueInteraction();
             Dispatcher.Dispatch(() =>
             {
                 drop?.Invoke();
