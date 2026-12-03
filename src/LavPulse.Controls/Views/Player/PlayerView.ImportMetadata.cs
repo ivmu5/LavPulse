@@ -64,7 +64,6 @@ public sealed partial class PlayerView
         MixerStyle.StyleCard(card, layout);
         MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
         var overlay = new Grid { Padding = 10 };
-        MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
         overlay.Add(card);
         overlay.SizeChanged += (_, _) =>
         {

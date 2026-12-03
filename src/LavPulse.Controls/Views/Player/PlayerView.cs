@@ -77,6 +77,7 @@ public sealed partial class PlayerView : Grid
         };
         _queue.LibraryRequested += () => LibraryRequested?.Invoke();
         this.Add(_panelHost);
+        this.Add(_overlayBackdrop);
         InitializeActionMenu();
         this.Add(_actionOverlayHost);
         this.Add(_trackDetailHost);
