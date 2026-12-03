@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.Json;
 using Laveyana.Audio.Playback;
 using Laveyana.LavPulse.Controls;
@@ -9,6 +10,16 @@ namespace Laveyana.LavPulse.WinUI;
 // Copied into the fixture executable by windows_deck_experiment.py only.
 internal static class WindowsDeckProbe
 {
+    // The historical pre-#220 control exposes the same internal track
+    // property, but has no DisplayedTrackChanged event. Poll the real bound
+    // model consistently for every variant rather than patching production UI.
+    private static readonly PropertyInfo DisplayedTrackProperty = typeof(DeckView).GetProperty(
+        "DisplayedTrack", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("The deck probe requires the DisplayedTrack property.");
+
+    private static bool IsBound(DeckView deck, CachedTrack track) =>
+        ReferenceEquals(DisplayedTrackProperty.GetValue(deck), track);
+
     private static readonly string? ResultPath = Environment.GetEnvironmentVariable("LAVPULSE_DECK_PROBE_RESULT");
     internal static bool Enabled => !string.IsNullOrEmpty(ResultPath);
 
@@ -74,16 +85,10 @@ internal static class WindowsDeckProbe
                 measuring = i > 0;
                 view.PrepareNextCover(next.Track);
                 var entering = view.IncomingDeck;
-                CachedTrack? bound = null;
-                entering.DisplayedTrackChanged += OnBound;
-                try
-                {
-                    view.ShowDecks(new QueueSnapshot(current, next), false, showOverview: false);
-                    await view.BeginMixAsync(next.Track, null);
-                    await WaitForAsync(() => ReferenceEquals(bound, next.Track) && Visible(entering) && entering.Opacity >= .99,
-                        "incoming deck to bind, show and finish fading");
-                }
-                finally { entering.DisplayedTrackChanged -= OnBound; }
+                view.ShowDecks(new QueueSnapshot(current, next), false, showOverview: false);
+                await view.BeginMixAsync(next.Track, null);
+                await WaitForAsync(() => IsBound(entering, next.Track) && Visible(entering) && entering.Opacity >= .99,
+                    "incoming deck to bind, show and finish fading");
                 view.ShowDecks(new QueueSnapshot(next, null), true, showOverview: false);
                 await view.FinishMixAsync(next.Track, static () => { }).WaitAsync(TimeSpan.FromSeconds(8));
                 view.ShowDecks(new QueueSnapshot(next, null), true, showOverview: true);
@@ -93,8 +98,6 @@ internal static class WindowsDeckProbe
                 await Task.Delay(350);
                 measuring = false;
                 current = next;
-
-                void OnBound(CachedTrack track) => bound = track;
             }
         }
         finally
