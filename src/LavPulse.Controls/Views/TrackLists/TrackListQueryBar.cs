@@ -144,6 +144,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
 
     private async Task ChooseSortAsync()
     {
+        _query.Unfocus();
         var choices = new List<ActionMenuOption> { new("original", "Исходный порядок", Selected: _options.SortBy is null) };
         choices.AddRange(_sorts.Select(sort => new ActionMenuOption(sort.Key, sort.Caption, Selected: sort.Key == _options.SortBy)));
         choices.Add(new("reverse", _options.Descending ? "По убыванию · изменить" : "По возрастанию · изменить"));
@@ -155,6 +156,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
 
     private async Task ChooseSearchAsync()
     {
+        _query.Unfocus();
         var search = _options.Search;
         string[] labels = ["Вхождение", "Начало слова", "Полное совпадение", "Все слова", "Хотя бы одно слово"];
         var choices = new List<ActionMenuOption>
