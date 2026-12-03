@@ -72,10 +72,12 @@ public sealed partial class MainPage
             UpdateSpectrumAnalysis();
             UpdatePositionRefreshInterval();
             RecordOpeningScreen();
+            _diagnostics.Record(Diagnostics.DiagnosticCategory.Interface, "page.opened", detail: typeof(TPanel).Name);
             return panel;
         }
         catch (Exception ex)
         {
+            RecordDiagnosticFailure("ui.panel-open", ex);
             ClosePanel();
             _view.Status.Text = $"Не удалось открыть панель. {ex.Message}";
             return null;
@@ -104,6 +106,7 @@ public sealed partial class MainPage
             if (_worker is not null) _view.StartPlaybackVisuals(() => _playback.Spectrum);
         }
         RecordClosingPanel(panel);
+        _diagnostics.Record(Diagnostics.DiagnosticCategory.Interface, "page.closed", detail: panel.GetType().Name);
     }
 
     private void SaveOpenEqualizer()
@@ -175,7 +178,13 @@ public sealed partial class MainPage
         RefreshAppearance();
         if (save)
         {
-            PlayerPreferences.Save(value);
+            try { PlayerPreferences.Save(value); }
+            catch (Exception ex)
+            {
+                RecordDiagnosticFailure("settings.save", ex);
+                throw;
+            }
+            RecordDiagnosticState("settings.changed");
 #if ANDROID
             if (Window?.Handler?.PlatformView is MainActivity activity)
                 activity.SetPlayerOnLockScreen(value.ShowOnLockScreen);

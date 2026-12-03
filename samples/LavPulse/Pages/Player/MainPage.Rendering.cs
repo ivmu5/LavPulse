@@ -24,13 +24,23 @@ public sealed partial class MainPage
         // Start Android's foreground service before allowing the activity to go into background.
         UpdateSystemPlayback(current, force: true, overridePlaying: true);
         try { _systemPlayback.EnsureRunning(); }
-        catch (Exception ex) { _view.Status.Text = $"Системный плеер недоступен: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            RecordDiagnosticFailure("audio.system-playback", ex);
+            _view.Status.Text = $"Системный плеер недоступен: {ex.Message}";
+        }
         _positions.Start();
         if (_windowVisible) _view.StartPlaybackVisuals(() => _playback.Spectrum);
         _view.Status.Text = "";
         if (_diagnostics.IsEnabled(DiagnosticCategory.Audio))
             _diagnostics.Record(DiagnosticCategory.Audio, "playback.started", track: DiagnosticTrackKey(_library.Find(current.Track)));
-        _worker = _playback.RunAsync(new PlatformAudioOutput(), _settings.FadeInMilliseconds, stop.Token);
+        var output = new PlatformAudioOutput();
+#if ANDROID
+        _diagnosticPlatformOutput = output;
+        _lastAndroidRoute = null;
+        _lastAndroidUnderruns = 0;
+#endif
+        _worker = _playback.RunAsync(output, _settings.FadeInMilliseconds, stop.Token);
         UpdateQueue();
         try
         {
@@ -47,6 +57,9 @@ public sealed partial class MainPage
         }
         finally
         {
+#if ANDROID
+            _diagnosticPlatformOutput = null;
+#endif
             _diagnostics.Record(DiagnosticCategory.Audio, "playback.stopped");
             _worker = null;
             _stop = null;
@@ -72,6 +85,7 @@ public sealed partial class MainPage
         if (visible) UpdatePositions(snapshot);
         _windowVisible = visible;
         _diagnostics.Record(DiagnosticCategory.System, visible ? "window.foreground" : "window.background");
+        RecordDiagnosticState(visible ? "foreground" : "background");
         PublishActiveOperations(visible);
         UpdateQueueAnalysis();
         UpdatePositionRefreshInterval();
@@ -127,7 +141,7 @@ public sealed partial class MainPage
         {
             _diagnosticTransition = Guid.NewGuid();
             _diagnostics.Record(DiagnosticCategory.Audio, "deck.incoming", _diagnosticTransition,
-                DiagnosticTrackKey(_library.Find(preview.Track)), preview.Position);
+                DiagnosticTrackKey(_library.Find(preview.Track)), preview.Position, PlaybackFormat.SampleRate, deck: "incoming");
         }
 
         UpdateDecks(snapshot);
@@ -142,7 +156,7 @@ public sealed partial class MainPage
             bool animate = IsPlayerVisible && ReferenceEquals(_shownIncoming, current.Track);
             if (_diagnostics.IsEnabled(DiagnosticCategory.Audio))
                 _diagnostics.Record(DiagnosticCategory.Audio, "deck.current", _diagnosticTransition,
-                    DiagnosticTrackKey(_library.Find(current.Track)), current.Position);
+                    DiagnosticTrackKey(_library.Find(current.Track)), current.Position, PlaybackFormat.SampleRate, deck: "current");
             _shownIncoming = null;
             _shownCurrent = current.Track;
             SetSelection(null, null);

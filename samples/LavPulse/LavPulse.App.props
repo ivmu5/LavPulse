@@ -33,6 +33,13 @@
     <ApplicationIcon Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">Platforms/Windows/lavpulse.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <Target Name="AddDiagnosticSourceRevision" BeforeTargets="GetAssemblyAttributes"
+          DependsOnTargets="InitializeSourceControlInformation">
+    <ItemGroup Condition="'$(SourceRevisionId)' != ''">
+      <AssemblyMetadata Include="LavPulseCommit" Value="$(SourceRevisionId)" />
+    </ItemGroup>
+  </Target>
+
   <!-- These publish properties belong to the executable, not the Controls library.
        Use the MAUI RID override workaround without passing SelfContained to project references. -->
   <PropertyGroup Condition="'$(LavPulseExperimentalPcmPrefetch)' == 'true'">

@@ -269,6 +269,12 @@ internal static partial class Program
             Require(text.Contains("150") && text.Contains("±180 ms") &&
                 text.Contains("240 ms") && text.Contains("20 presses"),
                 "Manual bass onset timings and uncertainty were missing from the exported ZIP.");
+            using var corrections = new StreamReader(archive.Entries.Single(e =>
+                e.FullName.Contains(tapId[..12]) && e.Name == "rhythm-correction.csv").Open());
+            string evidence = await corrections.ReadToEndAsync();
+            Require(evidence.Contains("tap_minus_onset_frames") && evidence.Contains("phase_change_frames") &&
+                evidence.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == enrolled.BeatTaps.Count + 1,
+                "The correction CSV must contain one reproducible decision row per raw tap.");
             using var audio = archive.Entries.Single(e => e.Name == "Tapped.mp3").Open();
             using var bytes = new MemoryStream();
             await audio.CopyToAsync(bytes);
@@ -314,6 +320,9 @@ internal static partial class Program
                 return reader.ReadToEnd();
             }
             var rows = Read("energy.csv").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Require(Read("rhythm-summary.json").Contains("\"analyzerVersion\"") &&
+                Read("rhythm-summary.json").Contains("\"sampleRateHz\":48000"),
+                "Research ZIP cannot be matched to the analyzer version and PCM clock.");
             Require(rows.Length == energy.Length + 1 && rows[1].StartsWith("0,0.02,0.03,0.01"),
                 "Energy envelope was reduced, rounded or exported using locale-dependent numbers.");
             Require(Read("tempo-scores.csv").StartsWith("window,40,40.5,41", StringComparison.Ordinal) &&

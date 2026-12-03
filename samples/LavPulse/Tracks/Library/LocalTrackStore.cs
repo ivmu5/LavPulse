@@ -232,6 +232,43 @@ internal sealed partial class LocalTrackStore(string root)
             return _library.Values.Select(entry => entry with { Folders = (StoredFolder[])entry.Folders.Clone() }).ToArray();
     }
 
+    internal (int Tracks, int KnownAnalyses, int RestoredPcm) DiagnosticCounts()
+    {
+        lock (_libraryGate)
+            return (_library.Count, _analyzed.Count, _restoredPcm.Count);
+    }
+
+    internal StoredTrack[] DiagnosticTracks(string query, int limit)
+    {
+        lock (_libraryGate)
+            return _library.Values.Select(entry => entry.Track)
+                .Where(track => query.Length == 0 || track.Id.Equals(query, StringComparison.OrdinalIgnoreCase) ||
+                    track.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+                .DistinctBy(track => track.Id).Take(limit).ToArray();
+    }
+
+    internal (long Media, long Analysis, long Pcm, bool Partial) DiagnosticStorageBytes(CancellationToken token)
+    {
+        const int fileLimit = 20000;
+        int remaining = fileLimit;
+        long pcm = Measure(PcmDirectory), analysis = Measure(AnalysisDirectory), media = Measure(MediaDirectory);
+        return (media, analysis, pcm, remaining == 0);
+
+        long Measure(string path)
+        {
+            long bytes = 0;
+            if (!Directory.Exists(path) || remaining == 0) return bytes;
+            foreach (var file in new DirectoryInfo(path).EnumerateFiles())
+            {
+                token.ThrowIfCancellationRequested();
+                try { bytes += file.Length; }
+                catch (FileNotFoundException) { }
+                if (--remaining == 0) break;
+            }
+            return bytes;
+        }
+    }
+
     public TrackFolderSource OpenLibrary(IReadOnlyList<StoredLibraryTrack> entries)
     {
         var root = new LibraryFolder("", "Локальная медиатека");

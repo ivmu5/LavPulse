@@ -105,6 +105,7 @@ public sealed partial class MainPage
         }
         catch (Exception ex)
         {
+            RecordDiagnosticFailure("files.picker", ex);
             if (!_closed) _view.Status.Text = $"Не удалось открыть файлы. {ex.Message}";
             return null;
         }

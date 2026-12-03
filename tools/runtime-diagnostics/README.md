@@ -1,5 +1,7 @@
 # Android playback diagnostics
 
+The local ZIP reader verifies the journal manifest, summarizes repeated errors, compares analyzer results, and restores LPTR tables from research reports. [Diagnostic reports and CLI](../../docs/diagnostic-reports.md)
+
 Use an Android 12 or later device for native FrameTimeline. The standard APK and a build with trace markers can be measured with the same procedure. For application markers, build the Android project with its normal dependencies and the opt-in property.
 
 ```sh

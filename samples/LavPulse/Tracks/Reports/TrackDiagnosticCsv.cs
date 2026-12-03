@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using Laveyana.Audio.Playback;
 
 namespace Laveyana.LavPulse.Tracks;
@@ -18,11 +19,12 @@ internal static class TrackDiagnosticCsv
         var waveform = snapshot.Waveform;
         var trace = snapshot.Trace;
         var grid = waveform.Rhythm;
+        string version = typeof(TrackWaveform).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         await Write(zip, prefix + "metadata.txt", [
             "Trace schema: " + TrackRhythmTrace.SchemaVersion,
             "Origin: fresh analysis at export, not the saved report analysis.txt",
             "Decoder: " + trace.Decoder,
-            "Playback assembly informational version: " + (typeof(TrackWaveform).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown"),
+            "Playback assembly informational version: " + version,
             $"Joint configuration: beam={RhythmJointDecoder.BeamWidth}; stride_hops={RhythmJointDecoder.Stride}; phase_bins={RhythmJointDecoder.PhaseCount}; min_bpm={RhythmJointDecoder.MinBpm}; max_bpm={RhythmJointDecoder.MaxBpm}",
             string.Create(CultureInfo.InvariantCulture, $"Sample rate: {PlaybackFormat.SampleRate}; total PCM frames: {waveform.TotalFrames}; envelope hop frames: {trace.HopFrames}"),
             "Track SHA-256 library ID: " + report.Id,
@@ -39,6 +41,7 @@ internal static class TrackDiagnosticCsv
             TrackAnalysisReport.Create(report.FileName, waveform, snapshot.Info, report.Title, report.Artist)
         ], token).ConfigureAwait(false);
 
+        await WriteRhythmSummaryAsync(zip, prefix, report.Id, version, waveform, token).ConfigureAwait(false);
         await Write(zip, prefix + "analysis-timings.csv", Rows("stage,wall_ms",
             trace.StageTimings.Select(t=>string.Create(CultureInfo.InvariantCulture, $"{t.Stage},{t.Milliseconds:R}"))), token).ConfigureAwait(false);
         await Write(zip, prefix + "energy.csv",
@@ -296,6 +299,30 @@ internal static class TrackDiagnosticCsv
         if (i == 0) return frames[0];
         if (i == frames.Length) return frames[^1];
         return frame - frames[i - 1] <= frames[i] - frame ? frames[i - 1] : frames[i];
+    }
+
+    private static async Task WriteRhythmSummaryAsync(ZipArchive zip, string prefix, string id, string version,
+        TrackWaveform waveform, CancellationToken token)
+    {
+        await using var output = zip.CreateEntry(prefix + "rhythm-summary.json", CompressionLevel.Fastest).Open();
+        await using var writer = new Utf8JsonWriter(output);
+        var grid = waveform.Rhythm;
+        writer.WriteStartObject();
+        writer.WriteNumber("schemaVersion", 1);
+        writer.WriteString("track", id);
+        writer.WriteString("analyzerVersion", version);
+        writer.WriteNumber("traceSchema", TrackRhythmTrace.SchemaVersion);
+        writer.WriteNumber("sampleRateHz", PlaybackFormat.SampleRate);
+        writer.WriteNumber("audioFrames", waveform.TotalFrames);
+        writer.WriteString("outcome", grid is null || grid.Bpm <= 0 ? "no-estimate" : grid.HasBeatGrid ? "grid" : "low-confidence");
+        if (grid is not null && double.IsFinite(grid.Bpm) && grid.Bpm > 0) writer.WriteNumber("bpm", grid.Bpm);
+        if (grid is not null && float.IsFinite(grid.Confidence)) writer.WriteNumber("confidence", grid.Confidence);
+        writer.WriteNumber("beats", grid?.BeatFrames.Length ?? 0);
+        writer.WriteNumber("tempoSections", grid?.Sections.Length ?? 0);
+        if (waveform.Timing is { } timing && double.IsFinite(timing.TotalMs)) writer.WriteNumber("analysisMs", timing.TotalMs);
+        if (waveform.MusicProfile?.Loudness?.IntegratedLufs is float lufs && float.IsFinite(lufs)) writer.WriteNumber("integratedLufs", lufs);
+        writer.WriteEndObject();
+        await writer.FlushAsync(token).ConfigureAwait(false);
     }
 
     private static async Task Write(ZipArchive zip, string name, IEnumerable<string> lines,

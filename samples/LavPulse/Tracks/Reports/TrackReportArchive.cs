@@ -170,6 +170,8 @@ internal static class TrackReportArchive
                             await TrackDiagnosticCsv.WriteAsync(zip, baseName + "diagnostics/", report,
                                 snapshot, token, compact).ConfigureAwait(false);
                     }
+                    if (!annotationsOnly && report.BeatTaps is { Count: > 0 })
+                        await WriteCorrectionEvidenceAsync(zip, baseName + "rhythm-correction.csv", report, token).ConfigureAwait(false);
                     progress?.Report(new(i, reports.Count, report.Title, "packing", diagnosticErrors));
                     if (audioFiles is not null)
                     {
@@ -195,6 +197,37 @@ internal static class TrackReportArchive
             catch (UnauthorizedAccessException) { }
         }
         return diagnosticErrors;
+    }
+
+    private static async Task WriteCorrectionEvidenceAsync(ZipArchive zip, string name, TrackIssueReport report,
+        CancellationToken token)
+    {
+        var adaptive = report.AdaptiveGrid;
+        var current = (report.EffectiveBeatTaps ?? ManualTapPasses.Effective(report.BeatTaps)).ToHashSet();
+        var matches = adaptive?.Matches.ToLookup(match => (match.PassId, match.PressedAtUtc, match.RawFrame));
+        using var entry = zip.CreateEntry(name, CompressionLevel.Fastest).Open();
+        await using var text = new StreamWriter(entry, Utf8);
+        const string header = "pass_id,pressed_at_utc,frame,sample_rate_hz,visual_delay_ms,timing_tolerance_ms,status," +
+            "onset_frame,tap_minus_onset_frames,tap_time_baseline_bpm,original_bpm,adapted_bpm,delta_bpm," +
+            "original_beat_frame,adapted_beat_frame,phase_change_frames";
+        await text.WriteLineAsync(header.AsMemory(), token).ConfigureAwait(false);
+        foreach (var tap in report.BeatTaps)
+        {
+            long? onset = matches?[(tap.PassId, tap.PressedAtUtc, tap.Frame)].FirstOrDefault()?.OnsetFrame;
+            string status = !current.Contains(tap) ? "superseded-by-newer-pass" :
+                adaptive is null ? "no-adaptive-grid" : tap.Frame < 0 || tap.Frame >= adaptive.TotalFrames ? "outside-audio" :
+                onset is not null ? "retained-match" : "no-retained-match";
+            var original = adaptive?.OriginalGrid;
+            var adjusted = adaptive?.Grid;
+            long? originalBeat = ManualBeatTap.Nearest(original?.BeatFrames, tap.Frame);
+            long? adjustedBeat = ManualBeatTap.Nearest(adjusted?.BeatFrames, tap.Frame);
+            double? originalBpm = original is { HasBeatGrid: true } ? original.BpmAt(tap.Frame) : null;
+            double? adjustedBpm = adjusted is { HasBeatGrid: true } ? adjusted.BpmAt(tap.Frame) : null;
+            double? deltaBpm = originalBpm > 0 && adjustedBpm > 0 ? adjustedBpm - originalBpm : null;
+            string line = FormattableString.Invariant(
+                $"{tap.PassId:N},{tap.PressedAtUtc:O},{tap.Frame},{PlaybackFormat.SampleRate},{tap.VisualDelayMilliseconds},{tap.TimingToleranceMilliseconds},{status},{onset},{tap.Frame - onset},{tap.LocalBpm:R},{originalBpm:R},{adjustedBpm:R},{deltaBpm:R},{originalBeat},{adjustedBeat},{adjustedBeat - originalBeat}");
+            await text.WriteLineAsync(line.AsMemory(), token).ConfigureAwait(false);
+        }
     }
 
     private static string SafeName(string fileName, string audioPath)

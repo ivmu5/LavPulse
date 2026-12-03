@@ -7,12 +7,26 @@ namespace Laveyana.LavPulse.AudioOutput;
 
 internal sealed class PlatformAudioOutput : IAudioOutput
 {
+    private AudioTrack? _activeTrack;
+
+    internal (int BufferFrames, int? Underruns, int? DeviceType)? ReadDiagnostics()
+    {
+        if (Volatile.Read(ref _activeTrack) is not { } track) return null;
+        try
+        {
+            return (track.BufferSizeInFrames,
+                OperatingSystem.IsAndroidVersionAtLeast(24) ? track.UnderrunCount : null,
+                track.RoutedDevice is { } route ? (int)route.Type : null);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or Java.Lang.IllegalStateException) { return null; }
+    }
+
     /// <summary>Runs the blocking Android audio writer on a dedicated thread.</summary>
     public Task PlayAsync(IAudioRenderSource source, CancellationToken token) =>
         Task.Factory.StartNew(() => Play(source, token), token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     /// <summary>Creates and releases the native AudioTrack configured for stereo PCM.</summary>
-    private static void Play(IAudioRenderSource source, CancellationToken token)
+    private void Play(IAudioRenderSource source, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         const int bytesPerBlock = PlaybackFormat.BlockFrames * PlaybackFormat.Pcm16FrameBytes;
@@ -42,10 +56,12 @@ internal sealed class PlatformAudioOutput : IAudioOutput
                 throw new IOException("Android не подготовил аудиовыход.");
             }
 
+            Volatile.Write(ref _activeTrack, track);
             PlayTrack(track, source, token);
         }
         finally
         {
+            Volatile.Write(ref _activeTrack, null);
             track.Release();
         }
     }

@@ -1,38 +1,8 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Threading.Channels;
 
 namespace Laveyana.LavPulse.Diagnostics;
-
-[Flags]
-internal enum DiagnosticCategory
-{
-    None = 0, Interface = 1, Analysis = 2, Audio = 4, System = 8, Error = 16, Catalog = 32,
-    All = Interface | Analysis | Audio | System | Error | Catalog
-}
-
-internal enum DiagnosticLevel { Off, Basic, Extended, Research }
-
-internal sealed record DiagnosticOptions(DiagnosticLevel Level = DiagnosticLevel.Basic,
-    DiagnosticCategory Categories = DiagnosticCategory.All, int MaxMiB = 16, int RetentionDays = 7)
-{
-    internal DiagnosticOptions Validated => this with
-    {
-        MaxMiB = Math.Clamp(MaxMiB, 1, 128),
-        RetentionDays = Math.Clamp(RetentionDays, 1, 90),
-        Categories = Categories & DiagnosticCategory.All
-    };
-}
-
-internal readonly record struct DiagnosticEvent(Guid Session, long ElapsedTicks, long ClockFrequency, DateTimeOffset Utc,
-    DiagnosticCategory Category, string Event, string AppVersion, Guid? Operation, string? Track,
-    double? Value, double? Secondary, string? Detail);
-
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
-[JsonSerializable(typeof(DiagnosticEvent))]
-internal sealed partial class DiagnosticJson : JsonSerializerContext;
 
 /// <summary>Collects bounded application events and persists them in rotating local segments.</summary>
 internal sealed partial class DiagnosticSession : IAsyncDisposable
@@ -44,25 +14,30 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
     ];
 
     private const int SegmentBytes = 128 * 1024;
+    private const int MaxRecordBytes = 8 * 1024;
     private const int BatchCapacity = 256;
     private static readonly byte[] Newline = [(byte)'\n'];
     private readonly string _directory, _appVersion, _filePrefix;
     private readonly long _started = Stopwatch.GetTimestamp();
-    private readonly Channel<DiagnosticEvent> _regular, _critical;
+    private readonly Channel<QueuedEvent> _regular, _critical;
     private readonly SemaphoreSlim _signal = new(0, 1);
     private readonly SemaphoreSlim _storage = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private readonly Dictionary<DiagnosticCategory, Segment> _segments = [];
     private readonly Dictionary<DiagnosticCategory, long> _clearTimes = [];
     private readonly Task _writer;
+    private readonly object _captureGate = new();
+    private CaptureState? _capture;
     private DiagnosticOptions _options;
-    private int _wakePending, _disposed, _nextSegment;
+    private int _wakePending, _disposed, _nextSegment, _fatalWritten;
+    private bool _recordedStart;
     private long _lost, _lastStorageTrim, _knownBytes;
 
     public Guid Id { get; } = Guid.NewGuid();
     public DateTimeOffset StartedUtc { get; } = DateTimeOffset.UtcNow;
     public DiagnosticOptions Options => Volatile.Read(ref _options);
     public long DroppedRecords => Interlocked.Read(ref _lost);
+    public Guid? ActiveCaptureId => Volatile.Read(ref _capture)?.Id;
 
     public DiagnosticSession(string directory, string appVersion, DiagnosticOptions options, int capacity = 2048)
     {
@@ -76,23 +51,33 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
         RecordSessionStart();
     }
 
-    private Channel<DiagnosticEvent> CreateChannel(int capacity) =>
-        Channel.CreateBounded<DiagnosticEvent>(new BoundedChannelOptions(capacity)
+    private Channel<QueuedEvent> CreateChannel(int capacity) =>
+        Channel.CreateBounded<QueuedEvent>(new BoundedChannelOptions(capacity)
         {
             FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, AllowSynchronousContinuations = false
         }, _ => Interlocked.Increment(ref _lost));
 
     public void Configure(DiagnosticOptions options)
     {
-        var previous = Interlocked.Exchange(ref _options, options.Validated);
-        if (previous.Level == DiagnosticLevel.Off && options.Level != DiagnosticLevel.Off) RecordSessionStart();
+        lock (_captureGate)
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            var previous = Interlocked.Exchange(ref _options, options.Validated);
+            if (previous.Level == DiagnosticLevel.Off && options.Level != DiagnosticLevel.Off) RecordSessionStart();
+            if (options.Level == DiagnosticLevel.Off)
+            {
+                if (_capture is { } capture) EndCapture(capture, "disabled");
+                if (_recordedStart) RecordLifecycle("session.end");
+                _recordedStart = false;
+            }
+        }
     }
 
     private void RecordSessionStart()
     {
-        if (IsEnabled(DiagnosticCategory.System))
-            Record(DiagnosticCategory.System, "session.start",
-                detail: $"{RuntimeInformation.OSDescription} | {RuntimeInformation.ProcessArchitecture} | {RuntimeInformation.FrameworkDescription}");
+        if (Options.Level == DiagnosticLevel.Off) return;
+        _recordedStart = true;
+        RecordLifecycle("session.start");
     }
 
     public bool IsEnabled(DiagnosticCategory category, DiagnosticLevel level = DiagnosticLevel.Basic)
@@ -103,20 +88,133 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
 
     // Only application-owned event names, safe identifiers and allowlisted details belong here.
     public void Record(DiagnosticCategory category, string eventName, Guid? operation = null, string? track = null,
-        double? value = null, double? secondary = null, string? detail = null, DiagnosticLevel level = DiagnosticLevel.Basic)
+        double? value = null, double? secondary = null, string? detail = null, DiagnosticLevel level = DiagnosticLevel.Basic,
+        DiagnosticSeverity severity = DiagnosticSeverity.Information, string? deck = null, Dictionary<string, double>? metrics = null)
     {
         if (!IsEnabled(category, level) || Volatile.Read(ref _disposed) != 0) return;
-        var item = new DiagnosticEvent(Id, Stopwatch.GetTimestamp() - _started, Stopwatch.Frequency, DateTimeOffset.UtcNow,
-            category, eventName, _appVersion, operation, track, Finite(value), Finite(secondary), detail);
-        var channel = category == DiagnosticCategory.Error ? _critical : _regular;
-        if (channel.Writer.TryWrite(item) && Interlocked.Exchange(ref _wakePending, 1) == 0) _signal.Release();
+        var capture = Volatile.Read(ref _capture);
+        var item = CreateEvent(category, eventName, operation, track, value, secondary,
+            detail is null ? null : DiagnosticText.Limit(detail, 512), severity) with
+        {
+            Capture = capture?.Id, Deck = deck, Metrics = metrics
+        };
+        Enqueue(item, capture);
     }
 
     private static double? Finite(double? value) => value is double number && double.IsFinite(number) ? number : null;
 
+    private DiagnosticEvent CreateEvent(DiagnosticCategory category, string name, Guid? operation = null,
+        string? track = null, double? value = null, double? secondary = null, string? detail = null,
+        DiagnosticSeverity severity = DiagnosticSeverity.Information) =>
+        new(Id, Stopwatch.GetTimestamp() - _started, Stopwatch.Frequency, DateTimeOffset.UtcNow,
+            category, name, _appVersion, operation, track, Finite(value), Finite(secondary), detail, severity);
+
+    private void Enqueue(DiagnosticEvent item, CaptureState? capture = null, bool lifecycle = false)
+    {
+        var channel = lifecycle || item.Category == DiagnosticCategory.Error || item.Severity == DiagnosticSeverity.Anomaly
+            ? _critical : _regular;
+        if (channel.Writer.TryWrite(new(item, capture, lifecycle)) && Interlocked.Exchange(ref _wakePending, 1) == 0)
+            _signal.Release();
+    }
+
+    public void RecordFailure(string name, Exception? failure, Guid? operation = null, string? track = null, bool fatal = false)
+    {
+        if (!IsEnabled(DiagnosticCategory.Error, fatal ? DiagnosticLevel.Minimal : DiagnosticLevel.Basic) ||
+            Volatile.Read(ref _disposed) != 0) return;
+        try
+        {
+            var capture = Volatile.Read(ref _capture);
+            var item = CreateEvent(DiagnosticCategory.Error, name, operation, track, failure?.HResult,
+                detail: failure?.GetType().FullName, severity: fatal ? DiagnosticSeverity.Critical : DiagnosticSeverity.Error)
+                with { Capture = capture?.Id, Failure = failure is null ? null : DiagnosticException.Read(failure) };
+            if (!fatal)
+            {
+                Enqueue(item, capture);
+                return;
+            }
+            if (Interlocked.Exchange(ref _fatalWritten, 1) != 0) return;
+            // A terminating runtime may not give the worker another turn. Use a single bounded segment.
+            Directory.CreateDirectory(_directory);
+            using var stream = new FileStream(Path.Combine(_directory, _filePrefix + "_fatal_Error.jsonl"),
+                FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            stream.Write(SerializeEvent(item));
+            stream.Write(Newline);
+            stream.Flush(flushToDisk: true);
+        }
+        catch (Exception ex)
+        {
+            Interlocked.Increment(ref _lost);
+            Debug.WriteLine(ex.GetType().Name);
+        }
+    }
+
+    public Guid? StartCapture(TimeSpan duration, int maxMiB)
+    {
+        lock (_captureGate)
+        {
+            if (Options.Level == DiagnosticLevel.Off || Volatile.Read(ref _disposed) != 0) return null;
+            if (_capture is { } active) return active.Id;
+            var lifetime = TimeSpan.FromSeconds(Math.Clamp(duration.TotalSeconds, 1, 7200));
+            var capture = new CaptureState((long)Math.Clamp(maxMiB, 1, Options.MaxMiB) * 1048576);
+            RecordLifecycle("capture.start", capture.Id, value: lifetime.TotalSeconds, secondary: capture.MaxBytes);
+            Volatile.Write(ref _capture, capture);
+            capture.Timer = new Timer(_ => EndCapture(capture, "duration-limit"), null, lifetime, Timeout.InfiniteTimeSpan);
+            return capture.Id;
+        }
+    }
+
+    public Guid? StopCapture()
+    {
+        lock (_captureGate)
+        {
+            if (_capture is not { } capture) return null;
+            EndCapture(capture, "user");
+            return capture.Id;
+        }
+    }
+
+    public bool MarkCapture(bool problem, string? note)
+    {
+        lock (_captureGate)
+        {
+            if (_capture is not { } capture || Options.Level == DiagnosticLevel.Off ||
+                Volatile.Read(ref _disposed) != 0) return false;
+            var item = CreateEvent(DiagnosticCategory.System, problem ? "capture.problem" : "capture.marker",
+                detail: string.IsNullOrWhiteSpace(note) ? null : DiagnosticText.Note(note),
+                severity: problem ? DiagnosticSeverity.Warning : DiagnosticSeverity.Information) with { Capture = capture.Id };
+            Enqueue(item, capture, lifecycle: true);
+            return true;
+        }
+    }
+
+    private void EndCapture(CaptureState capture, string reason)
+    {
+        lock (_captureGate)
+        {
+            if (!ReferenceEquals(_capture, capture)) return;
+            Volatile.Write(ref _capture, null);
+            capture.Timer?.Dispose();
+            RecordLifecycle("capture.end", capture.Id, reason);
+        }
+    }
+
+    private void RecordLifecycle(string name, Guid? capture = null, string? detail = null, double? value = null, double? secondary = null) =>
+        Enqueue(CreateEvent(DiagnosticCategory.System, name, detail: detail, value: value, secondary: secondary) with
+        { Capture = capture }, lifecycle: true);
+
+    private static byte[] SerializeEvent(DiagnosticEvent entry)
+    {
+        if (entry.Metrics is { } metrics && metrics.Any(pair => !double.IsFinite(pair.Value)))
+            entry = entry with { Metrics = metrics.Where(pair => double.IsFinite(pair.Value)).ToDictionary() };
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(entry, DiagnosticJson.Default.DiagnosticEvent);
+        if (bytes.Length <= MaxRecordBytes) return bytes;
+        return JsonSerializer.SerializeToUtf8Bytes(entry with { Failure = null, Metrics = null, Detail = null },
+            DiagnosticJson.Default.DiagnosticEvent);
+    }
+
     private async Task WriteLoopAsync()
     {
-        var batch = new List<DiagnosticEvent>(BatchCapacity);
+        var batch = new List<QueuedEvent>(BatchCapacity);
         try
         {
             while (true)
@@ -133,7 +231,7 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
         }
     }
 
-    private async Task DrainAsync(List<DiagnosticEvent> batch)
+    private async Task DrainAsync(List<QueuedEvent> batch)
     {
         while (true)
         {
@@ -150,24 +248,36 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
         }
     }
 
-    private async Task WriteBatchAsync(List<DiagnosticEvent> batch)
+    private async Task WriteBatchAsync(List<QueuedEvent> batch)
     {
         await _storage.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (Options.Level == DiagnosticLevel.Off) return;
+            if (Options.Level == DiagnosticLevel.Off && !batch.Exists(item => item.Lifecycle)) return;
             Directory.CreateDirectory(_directory);
-            foreach (var group in batch.GroupBy(item => item.Category))
+            foreach (var group in batch.GroupBy(item => item.Event.Category))
             {
-                if (!IsEnabled(group.Key)) continue;
                 FileStream? stream = null;
                 long lastClear = _clearTimes.GetValueOrDefault(group.Key, long.MinValue);
                 try
                 {
-                    foreach (var entry in group)
+                    foreach (var queued in group)
                     {
-                        if (entry.ElapsedTicks <= lastClear || !IsEnabled(group.Key)) continue;
-                        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(entry, DiagnosticJson.Default.DiagnosticEvent);
+                        var entry = queued.Event;
+                        if (entry.ElapsedTicks <= lastClear || !queued.Lifecycle && !IsEnabled(group.Key, DiagnosticLevel.Minimal)) continue;
+                        byte[] bytes = SerializeEvent(entry);
+                        if (queued.Capture is { } capture)
+                        {
+                            // Reserve space for start, end and the one durable fatal record.
+                            if (capture.WrittenBytes + bytes.Length + Newline.Length <= capture.MaxBytes - 3 * MaxRecordBytes)
+                                capture.WrittenBytes += bytes.Length + Newline.Length;
+                            else
+                            {
+                                bytes = SerializeEvent(entry with { Capture = null, Detail = entry.Event.StartsWith("capture.", StringComparison.Ordinal)
+                                    ? null : entry.Detail });
+                                EndCapture(capture, "size-limit");
+                            }
+                        }
                         if (!_segments.TryGetValue(entry.Category, out var segment) ||
                             segment.Bytes + bytes.Length + Newline.Length > SegmentBytes)
                         {
@@ -250,9 +360,11 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.CompareExchange(ref _disposed, 1, 0) != 0) return;
-        if (IsEnabled(DiagnosticCategory.System))
-            _regular.Writer.TryWrite(new DiagnosticEvent(Id, Stopwatch.GetTimestamp() - _started, Stopwatch.Frequency,
-                DateTimeOffset.UtcNow, DiagnosticCategory.System, "session.end", _appVersion, null, null, null, null, null));
+        lock (_captureGate)
+        {
+            if (_capture is { } capture) EndCapture(capture, "shutdown");
+            if (_recordedStart) RecordLifecycle("session.end");
+        }
         _regular.Writer.TryComplete();
         _critical.Writer.TryComplete();
         await _stop.CancelAsync().ConfigureAwait(false);
@@ -264,5 +376,15 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
     {
         public string Path { get; } = path;
         public long Bytes { get; set; }
+    }
+
+    private readonly record struct QueuedEvent(DiagnosticEvent Event, CaptureState? Capture, bool Lifecycle);
+
+    private sealed class CaptureState(long maxBytes)
+    {
+        internal Guid Id { get; } = Guid.NewGuid();
+        internal long MaxBytes { get; } = maxBytes;
+        internal long WrittenBytes { get; set; }
+        internal Timer? Timer { get; set; }
     }
 }

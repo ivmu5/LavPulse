@@ -46,6 +46,9 @@ public sealed partial class MainPage
     {
         if (!_closed && !IsStopping && !IsTransitioning(_playback.Snapshot) && _playback.Seek(track, frame))
         {
+            if (_diagnostics.IsEnabled(Diagnostics.DiagnosticCategory.Audio))
+                _diagnostics.Record(Diagnostics.DiagnosticCategory.Audio, "playback.seek", track: DiagnosticTrackKey(_library.Find(track)),
+                    value: frame, secondary: PlaybackFormat.SampleRate, deck: ReferenceEquals(_shownCurrent, track) ? "current" : "incoming");
             _view.SnapPlayheadsOnNextPosition();
             UpdatePositions();
         }
