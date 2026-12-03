@@ -126,7 +126,8 @@ public sealed partial class MainPage
                     notice?.Update("Требуется подтвердить метаданные.", .98, actions, waiting: true);
                     var choices = await _view.ReviewTrackCatalogAsync(conflicts.Select(x => x.Request).ToArray(),
                         await _trackStore.ReadParentOptionsAsync(token),
-                        (await _trackStore.ReadCatalogAsync(token)).Artists, token);
+                        (await _trackStore.ReadCatalogAsync(token)).Artists, token,
+                        InformationPageOpened, RefreshAfterInformationPageClosed);
                     notice?.Update("Сохранение каталога…", .99, actions);
                     if (choices is not null)
                     {
