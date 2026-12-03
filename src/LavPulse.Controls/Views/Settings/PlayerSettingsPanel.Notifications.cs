@@ -1,4 +1,3 @@
-#if WINDOWS
 using Microsoft.Maui.Controls.Shapes;
 
 namespace Laveyana.LavPulse.Controls;
@@ -28,7 +27,7 @@ public sealed partial class PlayerSettingsPanel
         var transient = Select("Закрывать обычные уведомления через", intervals,
             _settings.TransientNotificationSeconds, null,
             value => _settings = _settings with { TransientNotificationSeconds = value }, maxColumns: 4);
-        return Section("Уведомления Windows", position, pinned, transient, hint);
+        return Section("Уведомления", position, pinned, transient, hint);
     }
 
     private static View NotificationPreview(NotificationCorner position)
@@ -51,4 +50,3 @@ public sealed partial class PlayerSettingsPanel
         return sample;
     }
 }
-#endif

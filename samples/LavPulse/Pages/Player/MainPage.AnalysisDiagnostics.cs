@@ -223,37 +223,71 @@ public sealed partial class MainPage
 #if WINDOWS
         return await ExportWindowsReportAsync(reports, suggested, includeAudio, compact, annotationsOnly);
 #else
+        RequestOperationNotificationAccess();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var token = cancel.Token;
+        var notice = _view.ShowNotification("Экспорт отчёта", $"Подготовка {reports.Length} треков…",
+            running: true, category: "report-export");
+        var actions = new NotificationAction[] { new("Отменить", cancel.Cancel) };
+        notice.Update("Подготовка ZIP…", 0, actions);
+        var progress = new Progress<ReportExportProgress>(state =>
+        {
+            if (_closed || token.IsCancellationRequested || !notice.IsRunning) return;
+            notice.Update($"Обработано {state.Completed} / {state.Total} треков",
+                .98 * state.Completed / Math.Max(1, state.Total), actions);
+        });
         string temporary = Path.Combine(FileSystem.CacheDirectory, Guid.NewGuid().ToString("N") + ".zip");
+        bool sharedWithSystem = false;
         try
         {
             string platform = DeviceInfo.Current.Platform.ToString();
-            await Task.Run(() => TrackReportArchive.CreateAsync(reports, temporary,
-                _trackStore.ReportAudioPath, _lifetime.Token, _library.AnalyzeDiagnosticAsync,
-                DiagnosticAppVersion, platform, includeAudio: includeAudio, compact: compact, annotationsOnly: annotationsOnly), _lifetime.Token);
+            int errors = await Task.Run(() => TrackReportArchive.CreateAsync(reports, temporary,
+                _trackStore.ReportAudioPath, token, _library.AnalyzeDiagnosticAsync,
+                DiagnosticAppVersion, platform, progress, includeAudio: includeAudio, compact: compact,
+                annotationsOnly: annotationsOnly), token);
+            notice.Update("Выберите, куда сохранить архив…", .99, actions, waiting: true);
 #if ANDROID
             if (Window?.Handler?.PlatformView is not MainActivity activity)
                 throw new InvalidOperationException("Выбор файла недоступен.");
-            var uri = await activity.PickReportDocumentAsync(suggested, _lifetime.Token);
-            if (uri is null) return null;
+            var uri = await activity.PickReportDocumentAsync(suggested, token);
+            if (uri is null)
+            {
+                notice.Complete("Экспорт отменён", "Файл назначения не выбран.", outcome: OperationOutcome.Cancelled);
+                return null;
+            }
+            notice.Update("Запись ZIP…", .99, actions);
             await using var source = File.OpenRead(temporary);
             await using var target = Android.App.Application.Context.ContentResolver?.OpenOutputStream(uri, "w")
                 ?? throw new IOException("Не удалось открыть файл назначения.");
-            await source.CopyToAsync(target, _lifetime.Token);
-            return "ZIP-архив сохранён.";
+            await source.CopyToAsync(target, token);
+            await target.FlushAsync(token);
+            string message = "ZIP-архив сохранён.";
 #else
-            // Apple platforms export the ZIP through the native Share sheet / Save to Files.
-            await Share.Default.RequestAsync(new ShareFileRequest("Сохранить отчёт LavPulse",
-                new ShareFile(temporary)));
-            return "ZIP передан в системное меню экспорта.";
+            await Share.Default.RequestAsync(new ShareFileRequest("Сохранить отчёт LavPulse", new ShareFile(temporary)));
+            sharedWithSystem = true;
+            string message = "ZIP передан в системное меню экспорта.";
 #endif
+            if (!_closed)
+                notice.Complete("Экспорт отчёта", message + (errors == 0 ? "" : $" Без свежей диагностики: {errors}."));
+            return message;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (!_closed) notice.Complete("Экспорт отменён", "Операция отменена.", outcome: OperationOutcome.Cancelled);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            if (!_closed) notice.Complete("Ошибка экспорта", ex.Message, retain: true, outcome: OperationOutcome.Failed);
+            throw;
         }
         finally
         {
-#if IOS || MACCATALYST
-            // Share sheets may still be reading the temporary file when the call completes.
-#else
-            try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-#endif
+            // The share sheet may still read its file after returning.
+            if (!sharedWithSystem)
+            {
+                try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
         }
 #endif
     }
@@ -261,11 +295,7 @@ public sealed partial class MainPage
     private void NotifyStatus(string title, string message)
     {
         if (_closed) return;
-#if WINDOWS
         _view.ShowNotification(title, message);
-#else
-        _view.Status.Text = message;
-#endif
     }
 
     private async Task<string> ClearReportsAsync()

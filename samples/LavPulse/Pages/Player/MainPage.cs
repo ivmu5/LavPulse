@@ -98,6 +98,7 @@ public sealed partial class MainPage : ContentPage
         _view.QueueMoveRequested += async (from, to, after) => await MoveQueueAsync(from, to, after);
         _view.QueueRemoveRequested += async file => await RemoveQueueTrackAsync(file);
         _view.QueueActionsRequested = ShowQueueActionsAsync;
+        _view.OperationNoticeChanged += OnOperationNoticeChanged;
         _view.TrackDetailsRequested = ReadTrackDetailsAsync;
         _view.TrackInformationRequested = file => RunListActionAsync(() => ShowTrackInfoAsync(file));
         _view.ArtistRequested = OpenArtistAsync;
