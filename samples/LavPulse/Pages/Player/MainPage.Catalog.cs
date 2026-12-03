@@ -93,6 +93,12 @@ public sealed partial class MainPage
     {
         ++_informationRequest;
         if (!_view.TryCloseInformationPage()) return;
+        RefreshAfterInformationPageClosed();
+    }
+
+    private void RefreshAfterInformationPageClosed()
+    {
+        if (_closed) return;
         UpdatePositionRefreshInterval();
         UpdateSpectrumAnalysis();
         if (IsPlayerVisible)
@@ -186,7 +192,8 @@ public sealed partial class MainPage
             var request = await _library.CreateTrackEditorAsync(file, token);
             var parents = await _trackStore.ReadParentOptionsAsync(token);
             var artists = (await _trackStore.ReadCatalogAsync(token)).Artists;
-            var choices = await _view.ReviewTrackCatalogAsync([request], parents, artists, token);
+            var choices = await _view.ReviewTrackCatalogAsync([request], parents, artists, token,
+                InformationPageOpened, RefreshAfterInformationPageClosed);
             if (choices is null || _closed) return;
             await _library.SaveCatalogEditsAsync([(file, choices[0])], token);
             RefreshCatalogPresentation(file);
