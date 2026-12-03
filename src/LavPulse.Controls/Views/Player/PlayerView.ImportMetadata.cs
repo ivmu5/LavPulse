@@ -6,15 +6,16 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerView
 {
     public async Task<TrackCatalogDraft[]?> ReviewTrackCatalogAsync(IReadOnlyList<TrackEditorRequest> requests,
-        IReadOnlyList<TrackParentOption> parents, IReadOnlyList<CatalogArtist> knownArtists, CancellationToken token)
+        IReadOnlyList<TrackParentOption> parents, IReadOnlyList<CatalogArtist> knownArtists, CancellationToken token,
+        Action? pageOpened = null, Action? pageClosed = null)
     {
         if (requests.Count == 0) return [];
-        while ((_pausedTrackEditor?.Result ?? _actionOverlayResult) is { } busy) await busy.Task.WaitAsync(token);
+        while ((_trackEditorResult ?? _actionOverlayResult) is { } busy) await busy.Task.WaitAsync(token);
         token.ThrowIfCancellationRequested();
         var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var values = requests.Select(x => x.Initial).ToArray();
         int index = 0;
-        var heading = MixerStyle.Label("Редактор трека", 20, bold: true);
+        InformationPage? editorPage = null;
         var count = MixerStyle.Label("", 12, MixerColor.Muted);
         var cover = new Border { WidthRequest = 88, HeightRequest = 88,
             StrokeThickness = 0, VerticalOptions = LayoutOptions.Start,
@@ -39,7 +40,7 @@ public sealed partial class PlayerView
                 }
                 if (TrackDetailsRequested is not { } load) return;
                 var details = await load(trackFile, token);
-                if (!ReferenceEquals(requests[index].File, trackFile) || !ReferenceEquals(_actionOverlayResult, completion)) return;
+                if (!ReferenceEquals(requests[index].File, trackFile) || !ReferenceEquals(_trackEditorResult, completion) || !ReferenceEquals(CurrentInformationPage, editorPage)) return;
                 await ShowStorageReportAsync(details.Storage, token);
             }
             catch (OperationCanceledException) { }
@@ -64,18 +65,8 @@ public sealed partial class PlayerView
         var footer = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 6 };
         footer.Add(cancel); footer.Add(save, 1);
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)], RowSpacing = 8 };
-        layout.Add(new VerticalStackLayout { Spacing = 3, Children = { heading, count } });
+        layout.Add(count);
         layout.Add(scroll, row: 1); layout.Add(nav, row: 2); layout.Add(footer, row: 3);
-        var card = new Border { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
-        MixerStyle.StyleCard(card, layout);
-        MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
-        var overlay = new Grid { Padding = 10 };
-        overlay.Add(card);
-        overlay.SizeChanged += (_, _) =>
-        {
-            if (overlay.Width > 20) card.WidthRequest = Math.Min(850, overlay.Width - 20);
-            if (overlay.Height > 20) card.HeightRequest = Math.Min(900, overlay.Height - 20);
-        };
 
         void Preview()
         {
@@ -329,13 +320,41 @@ public sealed partial class PlayerView
         next.Clicked += (_, _) => { if (index + 1 < requests.Count) { index++; Refresh(); } };
         reset.Clicked += (_, _) => { values[index] = TrackCatalogText.Parse(requests[index].Proposal.Suggested); Refresh(); };
         fromName.Clicked += (_, _) => { values[index] = TrackCatalogText.Parse(requests[index].Proposal.Parsed); Refresh(); };
-        cancel.Clicked += (_, _) => CompleteOverlay(completion, null);
-        save.Clicked += (_, _) => CompleteOverlay(completion, "save");
+        void FinishEditor(string? choice)
+        {
+            if (!ReferenceEquals(_trackEditorResult, completion)) return;
+            // Resolve before removing the page so its close callback cannot overwrite Save.
+            completion.TrySetResult(choice);
+            while (editorPage is not null && _informationHost.Children.Contains(editorPage))
+            {
+                if (!TryCloseInformationPage()) break;
+            }
+        }
+        cancel.Clicked += (_, _) => FinishEditor(null);
+        save.Clicked += (_, _) => FinishEditor("save");
         Refresh();
 
-        PresentActionOverlay(completion, overlay);
-        try { return await completion.Task.WaitAsync(token) == "save" ? values : null; }
-        finally { CompleteOverlay(completion, null); }
+        editorPage = new InformationPage("Редактор трека", layout, () => FinishEditor(null))
+        {
+            OnClosed = () =>
+            {
+                if (ReferenceEquals(_trackEditorResult, completion)) _trackEditorResult = null;
+                completion.TrySetResult(null);
+            }
+        };
+        _trackEditorResult = completion;
+        try
+        {
+            PushInformationPage(editorPage);
+            pageOpened?.Invoke();
+            return await completion.Task.WaitAsync(token) == "save" ? values : null;
+        }
+        finally
+        {
+            FinishEditor(null);
+            if (ReferenceEquals(_trackEditorResult, completion)) _trackEditorResult = null;
+            pageClosed?.Invoke();
+        }
     }
 
     public void RefreshImportedMetadata()
