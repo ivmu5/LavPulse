@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Maui.Dispatching;
 using Laveyana.Audio.Playback;
 
 namespace Laveyana.LavPulse.Controls;
@@ -7,6 +8,7 @@ internal sealed partial class TrackQueueView
 {
     private long? _lastPlayerInteraction;
     private long? _lastEditorInteraction;
+    private IDispatcherTimer? _queueReturnTimer;
     private double _playerOffset;
     private TrackFile? _playerTrackAtEditorOpen;
     private double? _restorePlayerOffset;
@@ -50,10 +52,51 @@ internal sealed partial class TrackQueueView
         _restorePlayerOffset = null;
         _programmaticOffset = null;
         _switchingViewport = false;
+        ArmQueueReturn();
+    }
+
+    private long? ActiveQueueInteraction => IsEditing ? _lastEditorInteraction : _lastPlayerInteraction;
+
+    private void StopQueueReturn() => _queueReturnTimer?.Stop();
+
+    private void ArmQueueReturn()
+    {
+        StopQueueReturn();
+        if (!IsLoaded || !_rowAnimationsEnabled || _showRecommendations ||
+            ActiveQueueInteraction is not { } last) return;
+        var remaining = QueueViewport.RemainingFollowDelay(last, Stopwatch.GetTimestamp());
+        if (remaining <= TimeSpan.Zero)
+        {
+            // Do not move the list under an active drag, action, or overlay.
+            if (_dragging is not null || _selectionActionRunning || _programmaticScroll ||
+                _queue.InputTransparent || _queue.Opacity == 0 ||
+                PlayerView.FindPlayerFor(this)?.HasActionOverlay == true)
+                remaining = TimeSpan.FromMilliseconds(250);
+            else
+            {
+                if (IsEditing) _lastEditorInteraction = null;
+                else _lastPlayerInteraction = null;
+                // Keep search results intact when the playing track is filtered out.
+                if (_currentTrack is not { } track || IndexOf(track) < 0) return;
+                _restorePlayerOffset = null;
+                _followingTrack = true;
+                ScheduleQueuePosition();
+                return;
+            }
+        }
+        if (_queueReturnTimer is null)
+        {
+            _queueReturnTimer = Dispatcher.CreateTimer();
+            _queueReturnTimer.IsRepeating = false;
+            _queueReturnTimer.Tick += (_, _) => ArmQueueReturn();
+        }
+        _queueReturnTimer.Interval = remaining;
+        _queueReturnTimer.Start();
     }
 
     private void PrepareViewportChange(bool editing)
     {
+        StopQueueReturn();
         _switchingViewport = true;
         if (editing)
         {
