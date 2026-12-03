@@ -45,13 +45,23 @@ The `LavPulse.Deck` tag records incoming deck preparation, binding, animation sc
 
 ## Unexpected Windows process exit during a deck transition
 
-The low-frequency transition log is written to `%LOCALAPPDATA%\LavPulse\Diagnostics\playback-ui.log` (the resolved application-local path may be redirected by Windows packaging). It retains the current and previous 512 KiB log files. It records startup, deck/cover binding, first waveform/cursor drawing, and unhandled WinUI and AppDomain exceptions without suppressing them. A native fail-fast may bypass all managed handlers.
+Windows persists managed failures to `%LOCALAPPDATA%\LavPulse\Diagnostics\playback-ui.log` with one rotated file. New files are limited to 512 KiB each. Unhandled WinUI and AppDomain exceptions are observed without setting `Handled`. Native fail-fast can bypass managed handlers.
 
-Immediately after reproducing the exit, collect the Windows Application event log and the transition log:
+Startup, deck and artwork binding, and first waveform/cursor draws are emitted through the opt-in `LavPulse-PlaybackUI` event provider. Normal transition events perform no file writes inside LavPulse. Start the collector before changing tracks and stop it after the incident.
+
+```powershell
+dotnet-trace collect --process-id (Get-Process Laveyana.LavPulse).Id --providers "LavPulse-PlaybackUI:0:4" -o lavpulse-deck.nettrace
+```
+
+Immediately after reproducing the exit, collect the Windows Application event log and the failure log.
 
 ```powershell
 Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000,1001,1026;StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction SilentlyContinue | Format-List TimeCreated,Id,ProviderName,Message
 Get-Content "$env:LOCALAPPDATA\LavPulse\Diagnostics\playback-ui.log" -Tail 100
 ```
 
-In Visual Studio, enable native code debugging for the Windows launch profile and configure Win32/C++ exception breaks if managed debugging does not stop. Use the faulting module and exception code before making further changes. Do not remove library data or PCM files as a crash diagnostic. Review logs before sharing.
+For `0xC000027B`, capture a per-executable WER dump with the app detached from Visual Studio. Open it in WinDbg with system symbols and the exact application PDBs. Examine the original HRESULT and stowed or nested stack alongside the faulting module. [WER LocalDumps](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps)
+
+## Сбой Windows при смене деки
+
+Обычные события перехода доступны в `LavPulse-PlaybackUI` по команде выше. Файл `playback-ui.log` сохраняет критические управляемые исключения и имеет одну копию ротации. Приложение не помечает неизвестное исключение обработанным. При нативном завершении снимите локальный WER-дамп и извлеките начальный HRESULT и стек. Настройки, медиатека и кэш остаются пригодными для повторного прогона.
