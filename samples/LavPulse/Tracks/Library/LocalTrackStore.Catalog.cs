@@ -15,12 +15,17 @@ internal sealed partial class LocalTrackStore
         public Dictionary<string, CatalogRecording> Media { get; }
         public Dictionary<string, TrackDisplayMetadata> Display { get; }
         public Dictionary<string, ArtistCreditDraft[]> Credits { get; }
+        public Dictionary<Guid, CatalogRecording> Recordings { get; }
+        public ILookup<Guid, CatalogRecording> ChildrenByParent { get; }
 
         public CatalogIndex(TrackCatalogSnapshot snapshot, string mediaDirectory)
         {
             TrackCatalog.Validate(snapshot);
             Snapshot = snapshot;
             Artists = snapshot.Artists.ToDictionary(a => a.Id);
+            Recordings = snapshot.Recordings.ToDictionary(record => record.Id);
+            ChildrenByParent = snapshot.Recordings.Where(record => record.ParentId is not null)
+                .ToLookup(record => record.ParentId!.Value);
             Media = snapshot.Recordings.Where(r => r.MediaKey is not null).ToDictionary(r => r.MediaKey!, StringComparer.Ordinal);
             Display = Media.ToDictionary(p => Path.Combine(mediaDirectory, p.Key), p => TrackCatalog.Draft(p.Value, Artists).Display,
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -66,8 +71,9 @@ internal sealed partial class LocalTrackStore
         var artist = credit.ArtistId is { } id && index.Artists.TryGetValue(id, out var found) ? found : null;
         if (artist is null)
         {
+            string normalized = TrackCatalogText.Normalize(credit.Name);
             var matches = index.Artists.Values.Where(a => TrackCatalogText.Normalize(a.Name) ==
-                TrackCatalogText.Normalize(credit.Name)).Take(2).ToArray();
+                normalized).Take(2).ToArray();
             if (matches.Length == 1) artist = matches[0];
         }
         if (artist is null) return new(null, credit.Name, [], []);
@@ -136,11 +142,8 @@ internal sealed partial class LocalTrackStore
         var index = Volatile.Read(ref _catalogIndex)!;
         if (CatalogKey(file) is not { } key || !index.Media.TryGetValue(key, out var current)) return (null, []);
         var draft = TrackCatalog.Draft(current, index.Artists);
-        var records = index.Snapshot.Recordings.ToDictionary(record => record.Id);
         var root = current;
-        while (root.ParentId is { } parent && records.TryGetValue(parent, out var ancestor)) root = ancestor;
-        var childrenByParent = index.Snapshot.Recordings.Where(record => record.ParentId is not null)
-            .ToLookup(record => record.ParentId!.Value);
+        while (root.ParentId is { } parent && index.Recordings.TryGetValue(parent, out var ancestor)) root = ancestor;
         var family = new List<CatalogRecording>();
         var pending = new Stack<CatalogRecording>();
         pending.Push(root);
@@ -148,7 +151,7 @@ internal sealed partial class LocalTrackStore
         {
             token.ThrowIfCancellationRequested();
             if (record.Id != current.Id && record.MediaKey is not null) family.Add(record);
-            foreach (var child in childrenByParent[record.Id]) pending.Push(child);
+            foreach (var child in index.ChildrenByParent[record.Id]) pending.Push(child);
         }
         if (family.Count == 0) return (draft, []);
         var files = CatalogFiles().Where(f => CatalogKey(f) is not null).ToDictionary(f => CatalogKey(f)!, StringComparer.Ordinal);

@@ -31,6 +31,7 @@ public sealed partial class PlayerView : Grid
     };
     private readonly Button _settings = MixerStyle.Button("Настройки", icon: "player_settings.png", stacked: true);
     private readonly TrackQueueView _queue = new();
+    private readonly PlayerWorkspaceView _workspace;
     private readonly Grid _body = new() { IsClippedToBounds = true };
     private readonly ContentView _panelHost = new() { IsClippedToBounds = true, IsVisible = false };
     private readonly Grid _decks = new() { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)] };
@@ -47,6 +48,7 @@ public sealed partial class PlayerView : Grid
     public (long Ticks, long Updates, long Invalidations) FrameMeasurement => Spectrum.Measurement;
     public (long Calls, long Ticks, long MaxTicks) SpectrumDrawMeasurement => Spectrum.DrawMeasurement;
     public (UiFrameTiming Callbacks, UiFrameTiming Updates) FrameTimingMeasurement => Spectrum.TimingMeasurement;
+    public bool CollectWorkspaceMetrics { get => _workspace.CollectMetrics; set => _workspace.CollectMetrics = value; }
 
     public PlayerView()
     {
@@ -61,7 +63,12 @@ public sealed partial class PlayerView : Grid
         _decks.Add(IncomingDeck, row: 1);
         var player = CreatePlayerLayout();
         _body.Add(player);
-        this.Add(_body);
+        _workspace = new PlayerWorkspaceView(new Grid
+        {
+            IsClippedToBounds = true,
+            Children = { _body, _panelHost, _informationHost }
+        });
+        this.Add(_workspace);
 
         _queue.SetMasterSpectrum(Spectrum.QueueDrawable);
         _queue.AnimationChanged += active =>
@@ -76,8 +83,6 @@ public sealed partial class PlayerView : Grid
             if (Panel is null) _queue.InvalidateMasterSpectrum();
         };
         _queue.LibraryRequested += () => LibraryRequested?.Invoke();
-        this.Add(_panelHost);
-        this.Add(_informationHost);
         this.Add(_overlayBackdrop);
         InitializeActionMenu();
         this.Add(_actionOverlayHost);
@@ -104,23 +109,8 @@ public sealed partial class PlayerView : Grid
             VerticalScrollBarVisibility = ScrollBarVisibility.Never,
             Content = _decks
         };
-        int topPadding = 14;
-#if WINDOWS
-        topPadding += WindowsWindowChrome.ContentInset;
-#endif
-        int sidePadding = MixerStyle.IsPhone ? 12 : 16;
-#if IOS
-        if (MixerStyle.IsPhone)
-        {
-            topPadding = 8;
-            sidePadding = 10;
-        }
-#endif
         var player = new Grid
         {
-            HorizontalOptions = LayoutOptions.Center,
-            MaximumWidthRequest = AdaptivePanelLayout.MaximumWidth,
-            Padding = new Thickness(sidePadding, topPadding, sidePadding, 12),
             RowSpacing = 8,
             RowDefinitions = [new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto)]
         };
@@ -129,16 +119,14 @@ public sealed partial class PlayerView : Grid
         var transport = new VerticalStackLayout { Spacing = 5, Children = { Status, CreateTransport() } };
         player.Add(transport, row: 2);
         bool split = false;
-        void UpdatePlayerWidth()
+        void UpdatePlayerLayout()
         {
-            if (_body.Width <= 0 || _body.Height <= 0) return;
+            if (!_body.IsVisible || _body.Width <= 0 || _body.Height <= 0) return;
 #if ANDROID && LAVPULSE_PERF_TRACE
             using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.AdaptiveLayout");
 #endif
-            bool shortWindow = AdaptivePanelLayout.IsShortLandscape(_body.Width, _body.Height);
-            int inset = shortWindow ? Math.Max(4, topPadding - 8) : topPadding;
-            int bottom = shortWindow ? 6 : 12;
-            bool nextSplit = !_queue.IsEditing && AdaptivePanelLayout.UseSplitPlayer(_body.Width, _body.Height);
+            bool shortWindow = AdaptivePanelLayout.IsShortLandscape(Width, Height);
+            bool nextSplit = !_queue.IsEditing && AdaptivePanelLayout.UseSplitPlayer(Width, Height);
             if (split != nextSplit)
             {
                 split = nextSplit;
@@ -157,25 +145,13 @@ public sealed partial class PlayerView : Grid
                 player.RowDefinitions[1].Height = split ? new GridLength(0) : GridLength.Auto;
             }
             player.RowSpacing = shortWindow ? 4 : 8;
-            if (_queue.IsEditing)
-            {
-                var layout = AdaptivePanelLayout.Measure(_body.Width, _body.Height);
-                player.Padding = new Thickness(AdaptivePanelLayout.Padding, inset, AdaptivePanelLayout.Padding, bottom);
-                player.WidthRequest = layout.Width;
-                _queue.SetEditorLayout(layout, shortWindow);
-            }
-            else
-            {
-                player.Padding = new Thickness(sidePadding, inset, sidePadding, bottom);
-                player.WidthRequest = Math.Min(split ? AdaptivePanelLayout.MaximumWidth : 760, _body.Width);
-                _queue.SetEditorLayout(default);
-            }
+            _queue.SetEditorLayout(_queue.IsEditing ? AdaptivePanelLayout.Measure(_body.Width, _body.Height) : default, shortWindow);
             if (!split)
                 deckScroll.MaximumHeightRequest = _body.Height * (shortWindow ? .43 : .56);
         }
         _queue.EditingChanged += editing =>
         {
-            UpdatePlayerWidth();
+            UpdatePlayerLayout();
             SectionTitleChanged?.Invoke();
             Grid.SetRowSpan(_queue, editing ? 3 : 1);
             _queue.ZIndex = editing ? 1 : 0;
@@ -193,12 +169,11 @@ public sealed partial class PlayerView : Grid
             }
         };
 
-        _body.SizeChanged += (_, _) =>
+        SizeChanged += (_, _) => UpdatePlayerLayout();
+        _body.SizeChanged += (_, _) => UpdatePlayerLayout();
+        _body.PropertyChanged += (_, args) =>
         {
-            if (_body.Width > 0 && _body.Height > 0)
-            {
-                UpdatePlayerWidth();
-            }
+            if (args.PropertyName == nameof(IsVisible)) UpdatePlayerLayout();
         };
         return player;
     }
@@ -423,11 +398,12 @@ public sealed partial class PlayerView : Grid
     public void ShowPanel(View? panel)
     {
         TryDismissActionOverlay();
-        if (Panel is TrackLibraryPanel previous) previous.ScanAnimationChanged -= SyncUiFrames;
+        if (_panelHost.Content is TrackLibraryPanel previous) previous.ScanAnimationChanged -= SyncUiFrames;
+        _coveredPanelState = null;
         _panelHost.Content = panel;
         if (panel is not null) _queue.CloseEditor();
-        _panelHost.IsVisible = panel is not null;
-        _body.IsVisible = panel is null;
+        _panelHost.IsVisible = panel is not null && !IsInformationPageOpen;
+        _body.IsVisible = panel is null && !IsInformationPageOpen;
         if (panel is TrackLibraryPanel library) library.ScanAnimationChanged += SyncUiFrames;
         SectionTitleChanged?.Invoke();
         SyncUiFrames();
@@ -458,8 +434,13 @@ public sealed partial class PlayerView : Grid
 
 #if LAVPULSE_NEXT_SHARED_UI
     public void ConfigureQueueSearch(Func<TrackFile, TrackDisplayMetadata?> metadata) => _queue.SearchMetadata = metadata;
-    public bool TryClearFocusedListSearch() => Panel is TrackLibraryPanel library
-        ? library.TryClearFocusedSearch() : Panel is null && _queue.TryClearFocusedSearch();
+    public bool TryUnfocusListSearch() => Panel switch
+    {
+        TrackLibraryPanel library => library.TryUnfocusSearch(),
+        InformationPage page => page.UnfocusSearch?.Invoke() == true,
+        null => _queue.TryUnfocusSearch(),
+        _ => false
+    };
 #endif
 
     public void ShowQueue(IReadOnlyList<TrackFile> tracks, TrackFile? current, TrackFile? next, int playedCount, Func<TrackFile, QueueTrackItem> read)

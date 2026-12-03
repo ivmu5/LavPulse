@@ -9,6 +9,7 @@ internal sealed partial class CatalogBrowserView : Grid
     private readonly Func<TrackFile, Task> _edit, _add, _play;
     private readonly CancellationToken _token;
     private readonly bool _readOnly;
+    private readonly bool _profileMode;
     private readonly Func<TrackFile, Task>? _menu;
     private readonly Func<ArtistCreditDraft, Task>? _openArtist;
     private readonly TrackListView<VisibleRow, CatalogRow> _list;
@@ -24,27 +25,23 @@ internal sealed partial class CatalogBrowserView : Grid
     public CatalogBrowserView(Func<CancellationToken, Task<CatalogTreeNode[]>> load,
         Func<TrackFile, Task> edit, Func<TrackFile, Task> add, Func<TrackFile, Task> play, CancellationToken token,
         bool profileMode = false, bool readOnly = false, Func<TrackFile, Task>? menu = null,
-        Func<ArtistCreditDraft, Task>? openArtist = null)
+        Func<ArtistCreditDraft, Task>? openArtist = null, View? queryAction = null)
     {
         _load = load; _edit = edit; _add = add; _play = play; _token = token;
-        _readOnly = readOnly; _mode.IsVisible = !profileMode; _menu = menu; _openArtist = openArtist;
-#if LAVPULSE_NEXT_SHARED_UI
-        RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)];
-#else
-        RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)];
-#endif
+        _readOnly = readOnly; _profileMode = profileMode; _menu = menu; _openArtist = openArtist;
         RowSpacing = 6;
         string[] modes = ["Композиции", "Все треки", "Исполнители"];
         _list = new TrackListView<VisibleRow, CatalogRow>(() => new CatalogRow(this), (row, item, _) => row.Bind(item), row => row.Bind(null));
-        this.Add(_mode);
+        if (!profileMode) AddHeader(_mode);
 #if LAVPULSE_NEXT_SHARED_UI
-        AddCatalogueQueries(profileMode);
-        this.Add(_list, row: 2);
-        this.Add(_status, row: 3);
+        AddHeader(CreateCatalogueQueries(profileMode, queryAction));
 #else
-        this.Add(_list, row: 1);
-        this.Add(_status, row: 2);
+        if (queryAction is not null) AddHeader(queryAction);
 #endif
+        this.Add(_list, row: RowDefinitions.Count);
+        RowDefinitions.Add(new(GridLength.Star));
+        AddHeader(_status);
+        _status.IsVisible = false;
         _mode.Clicked += async (_, _) =>
         {
             var choice = await PlayerView.ChooseDropdownAsync(_mode, "Вид каталога",
@@ -54,6 +51,12 @@ internal sealed partial class CatalogBrowserView : Grid
             _mode.Text = modes[index] + " ▾";
             Publish();
         };
+
+        void AddHeader(View view)
+        {
+            this.Add(view, row: RowDefinitions.Count);
+            RowDefinitions.Add(new(GridLength.Auto));
+        }
     }
 
     private int _reloadGeneration;
@@ -92,11 +95,11 @@ internal sealed partial class CatalogBrowserView : Grid
     private void Publish()
     {
         if (_token.IsCancellationRequested) return;
-        var roots = _roots;
-        if (_modeIndex == 1) roots = FlattenFiles();
+        var files = _modeIndex == 0 ? null : FlattenFiles();
+        var roots = files ?? _roots;
         if (_modeIndex == 2)
         {
-            var all = FlattenFiles();
+            var all = files!;
             roots = all.SelectMany(n => n.Credits.Select(a => (Artist: a, Node: n)))
                 .GroupBy(p => p.Artist.Id)
                 .Select(g => new CatalogTreeNode(g.Key, g.First().Artist.Name, null, null, g.Select(p => p.Node).ToArray()))
@@ -121,7 +124,19 @@ internal sealed partial class CatalogBrowserView : Grid
         }
         _list.SetItems(rows, "Нет треков", parents.ToArray());
 #endif
-        _status.Text = $"{roots.Length} групп · {FlattenFiles().Length} аудиозаписей";
+        SetStatus(_profileMode ? "" : $"{roots.Length} групп · {files?.Length ?? CountFiles(roots)} аудиозаписей");
+
+        static int CountFiles(CatalogTreeNode[] nodes)
+        {
+            int count = 0;
+            var pending = new Stack<CatalogTreeNode>(nodes);
+            while (pending.TryPop(out var node))
+            {
+                if (node.File is not null) count++;
+                foreach (var child in node.Children) pending.Push(child);
+            }
+            return count;
+        }
     }
 
     private void Toggle(VisibleRow row)
@@ -131,7 +146,11 @@ internal sealed partial class CatalogBrowserView : Grid
         if (_listQuery.IsFiltered) return;
 #endif
         if (!_expanded.Add(row.Node.Id)) _expanded.Remove(row.Node.Id);
+#if LAVPULSE_NEXT_SHARED_UI
+        _listQuery.Reapply();
+#else
         Publish();
+#endif
     }
 
     private async Task ExecuteAsync(VisibleRow row, Func<TrackFile, Task> action, bool reload)
@@ -144,8 +163,14 @@ internal sealed partial class CatalogBrowserView : Grid
             if (reload && !_token.IsCancellationRequested) await ReloadAsync();
         }
         catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
-        catch (Exception ex) { _status.Text = ex.Message; }
+        catch (Exception ex) { SetStatus(ex.Message); }
         finally { IsBusy = false; _mode.IsEnabled = true; }
+    }
+
+    private void SetStatus(string text)
+    {
+        _status.Text = text;
+        _status.IsVisible = text.Length > 0;
     }
 
     private sealed class CatalogRow : TrackListRow
@@ -198,13 +223,17 @@ internal sealed partial class CatalogBrowserView : Grid
             _row = row;
             if (row is null) return;
             var node = row.Node;
-            Margin = new Thickness(Math.Min(row.Depth, MixerStyle.IsPhone ? 4 : 8) * 12, 0, 0, 0);
+            Margin = new Thickness(Math.Min(row.Depth, MixerStyle.IsPhone ? 3 : 6) * 8, 0, 0, 0);
             _title.Text = node.Title;
             _detail.Text = (node.Artist ?? "") + (node.File is null && _owner._modeIndex == 0 ? " · Без оригинального аудио" : "") +
                 (node.Children.Length > 0 ? $" · {node.Children.Length} версий" : "");
-            _expand.Text = node.Children.Length == 0 ? "·" : row.Expanded ? "⌄" : "›";
-            _expand.IsEnabled = node.Children.Length > 0;
-            _play.IsVisible = _add.IsVisible = _edit.IsVisible = !_owner._readOnly && node.File is not null;
+            bool hasChildren = node.Children.Length > 0;
+            _expand.Text = row.Expanded ? "⌄" : "›";
+            _expand.IsVisible = hasChildren;
+            Body.ColumnDefinitions[0].Width = new GridLength(hasChildren ? 38 : 0);
+            Body.ColumnSpacing = hasChildren ? 6 : 0;
+            _play.IsVisible = !_owner._readOnly && node.File is not null;
+            _add.IsVisible = _edit.IsVisible = _play.IsVisible && _owner._menu is null;
             _menuButton.IsVisible = node.File is not null && _owner._menu is not null ||
                 _owner._modeIndex == 2 && row.Depth == 0 && node.Id != Guid.Empty && _owner._openArtist is not null;
             _menuButton.Text = _owner._readOnly ? "Открыть" : "⋯";

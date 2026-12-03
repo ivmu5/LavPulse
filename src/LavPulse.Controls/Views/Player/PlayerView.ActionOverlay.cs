@@ -10,6 +10,7 @@ public sealed partial class PlayerView
 {
     private ContentView _actionOverlayHost = new() { IsVisible = false, ZIndex = 100 };
     private TaskCompletionSource<string?>? _actionOverlayResult;
+    private Action? _customOverlayClosed;
     private OverlayRevealMotion? _overlayReveal;
     private readonly Grid _actionMenuChrome = new() { SafeAreaEdges = SafeAreaEdges.All };
     // A nonzero alpha keeps the entire scrim hit-testable on native hosts.
@@ -248,6 +249,21 @@ public sealed partial class PlayerView
 
     public bool HasActionOverlay => _actionOverlayResult is not null || _closeTrackDetail is not null;
 
+    internal bool TryShowCustomActionOverlay(View view, Action closed)
+    {
+        if (HasActionOverlay) return false;
+        _customOverlayClosed = closed;
+        PresentActionOverlay(new(TaskCreationOptions.RunContinuationsAsynchronously), view);
+        return true;
+    }
+
+    internal bool TryCloseCustomActionOverlay(View view)
+    {
+        if (!ReferenceEquals(_actionOverlayHost.Content, view) || _actionOverlayResult is not { } result) return false;
+        CompleteOverlay(result, null);
+        return true;
+    }
+
     public bool TryDismissActionOverlay()
     {
         if (!_actionCoversDetail && RequestCloseTrackDetail()) return true;
@@ -450,7 +466,10 @@ public sealed partial class PlayerView
         _actionMenuCard.Content = null;
         _actionInput?.Dispose();
         _actionInput = null;
+        var closed = _customOverlayClosed;
+        _customOverlayClosed = null;
         SyncUiFrames();
         result.TrySetResult(choice);
+        closed?.Invoke();
     }
 }

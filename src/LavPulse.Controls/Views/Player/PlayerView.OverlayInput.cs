@@ -10,21 +10,13 @@ public sealed partial class PlayerView
         _actionOverlayResult = result;
         _actionCoversDetail = _closeTrackDetail is not null;
         _actionOverlayHost.ZIndex = _actionCoversDetail ? 120 : 100;
-        _actionInput = _actionCoversDetail ? BlockOverlayInput(_trackDetailHost) : BlockOverlayInput(_body, _panelHost, _informationHost);
+        _actionInput = BlockOverlayInput(_actionCoversDetail ? _trackDetailHost : _workspace);
         _actionOverlayHost.Content = content;
         _actionOverlayHost.IsVisible = true;
         SyncUiFrames();
     }
 
-    private static IDisposable BlockOverlayInput(params VisualElement[] elements)
-    {
-        var states = new Action[elements.Length];
-        for (int i = 0; i < elements.Length; i++)
-            states[i] = BlockOverlayElement(elements[i]);
-        return new OverlayInputLease(states);
-    }
-
-    private static Action BlockOverlayElement(VisualElement element)
+    private static IDisposable BlockOverlayInput(VisualElement element)
     {
         bool transparent = element.InputTransparent;
         element.InputTransparent = true;
@@ -37,34 +29,54 @@ public sealed partial class PlayerView
             group.DescendantFocusability = global::Android.Views.DescendantFocusability.BlockDescendants;
             group.ImportantForAccessibility = global::Android.Views.ImportantForAccessibility.NoHideDescendants;
             focus?.ClearFocus();
-            return () =>
+            return new OverlayInputLease(() =>
             {
                 element.InputTransparent = transparent;
                 if (!ReferenceEquals(group, element.Handler?.PlatformView)) return;
                 group.DescendantFocusability = descendants;
                 group.ImportantForAccessibility = accessibility;
                 if (focus is { IsAttachedToWindow: true, IsShown: true }) focus.RequestFocus();
-            };
+            });
         }
+#endif
+#if WINDOWS
+        var host = element.Handler?.PlatformView as global::Microsoft.UI.Xaml.UIElement;
+        var focus = host?.XamlRoot is { } root
+            ? global::Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) as global::Microsoft.UI.Xaml.UIElement : null;
+        if (host is null || !ContainsFocus(host, focus)) focus = null;
 #endif
         bool enabled = element.IsEnabled;
         element.IsEnabled = false;
-        return () =>
+        return new OverlayInputLease(() =>
         {
             element.IsEnabled = enabled;
             element.InputTransparent = transparent;
-        };
+#if WINDOWS
+            if (focus?.XamlRoot is not null && ReferenceEquals(host, element.Handler?.PlatformView))
+                focus.Focus(global::Microsoft.UI.Xaml.FocusState.Programmatic);
+#endif
+        });
     }
 
-    private sealed class OverlayInputLease(Action[] states) : IDisposable
+#if WINDOWS
+    private static bool ContainsFocus(global::Microsoft.UI.Xaml.UIElement host, global::Microsoft.UI.Xaml.UIElement? focus)
     {
-        private Action[]? _states = states;
+        for (global::Microsoft.UI.Xaml.DependencyObject? node = focus; node is not null;
+             node = global::Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+            if (ReferenceEquals(host, node)) return true;
+        return false;
+    }
+#endif
+
+    private sealed class OverlayInputLease(Action restore) : IDisposable
+    {
+        private Action? _restore = restore;
 
         public void Dispose()
         {
-            if (_states is not { } current) return;
-            _states = null;
-            for (int i = current.Length - 1; i >= 0; i--) current[i]();
+            var restore = _restore;
+            _restore = null;
+            restore?.Invoke();
         }
     }
 }

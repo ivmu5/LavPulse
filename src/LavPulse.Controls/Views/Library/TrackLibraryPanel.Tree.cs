@@ -8,22 +8,50 @@ public sealed partial class TrackLibraryPanel
     private readonly Dictionary<string, TrackFolder> _listings = new(StringComparer.Ordinal);
     private readonly TrackMetadataCache _metadataCache = new();
     private TreeRow? _selected;
+    private SavedFolders? _savedFolders;
+    private double? _restoreFolderOffset;
 
-    private async Task OpenLibraryAsync() => await ShowRootAsync(await _openLibrary(), local: true);
+    private sealed record SavedFolders(string[] Expanded, TreeRow? Selection, double ScrollY, string? Query);
+
+    private async Task OpenLibraryAsync()
+    {
+        await ShowRootAsync(await _openLibrary(), local: true, restore: _savedFolders);
+        _savedFolders = null;
+    }
 
     private async Task PickAsync()
     {
         if (await _pickFolder() is not { } root) return;
-        await ShowRootAsync(root, local: false);
+        await OpenImportRootAsync(root);
         _token.ThrowIfCancellationRequested();
         ImportFolderOpened?.Invoke();
     }
 
-    private async Task ShowRootAsync(TrackFolderSource root, bool local, bool preservePosition = false)
+    private async Task OpenImportRootAsync(TrackFolderSource root)
+    {
+        var saved = _local ? new SavedFolders([.. _expanded], _selected, _tree.ScrollY,
+#if LAVPULSE_NEXT_SHARED_UI
+            _listQuery.QueryText
+#else
+            null
+#endif
+            ) : _savedFolders;
+        await ShowRootAsync(root, local: false);
+        _savedFolders = saved;
+    }
+
+    private async Task ShowRootAsync(TrackFolderSource root, bool local, bool preservePosition = false, SavedFolders? restore = null)
     {
         var listing = await root.ReadAsync(_token);
         _token.ThrowIfCancellationRequested();
-        var previous = preservePosition ? _selected : null;
+        var previous = restore?.Selection ?? (preservePosition ? _selected : null);
+        _restoreFolderOffset = restore?.ScrollY;
+        if (restore is not null)
+        {
+            _expanded.Clear();
+            _expanded.UnionWith(restore.Expanded);
+            preservePosition = true;
+        }
         _listings.Clear();
         _listings.Add(root.Id, listing);
         if (preservePosition)
@@ -53,12 +81,32 @@ public sealed partial class TrackLibraryPanel
         if (row.Expanded) _rows.AddRange(ExpandedRows(row, listing));
         _selected = RestoreSelection(previous) ?? row;
         _selected.Selected = true;
-        if (preservePosition) KeepScrollOffset(_rows.Count);
+        if (preservePosition && restore is null) KeepScrollOffset(_rows.Count);
+#if LAVPULSE_NEXT_SHARED_UI
+        if (restore is not null || !local) _listQuery.RestoreQueryText(restore?.Query);
+#endif
         PublishTree();
         _ = ReadFolderSizesAsync(root, listing);
         _heading.Text = local ? "Медиатека" : "Импорт папки";
         _message.Text = listing is { Files.Count: 0, Children.Count: 0 } ? "Нет аудиофайлов MP3." : "";
         if (!preservePosition && _tree.ScrollY > 0) await _tree.ScrollToAsync(0, 0, animated: false);
+    }
+
+    private void RestoreFolderScroll()
+    {
+        if (_restoreFolderOffset is not { } offset) return;
+        _restoreFolderOffset = null;
+        var root = _rows.FirstOrDefault();
+        _tree.Dispatcher.Dispatch(async () =>
+        {
+            if (_closed || !_local || !ReferenceEquals(root, _rows.FirstOrDefault())) return;
+            double y = TrackListLayout.RestoreScrollOffset(offset, _tree.ContentHeight, _tree.Height);
+            if (_tree.ScrollY != y)
+            {
+                try { await _tree.ScrollToAsync(0, y, animated: false); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            }
+        });
     }
 
     private async Task ReadExpandedAsync(TrackFolder listing)

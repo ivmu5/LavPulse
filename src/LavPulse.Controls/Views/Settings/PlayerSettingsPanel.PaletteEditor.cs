@@ -5,19 +5,30 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerSettingsPanel
 {
     public event Action<bool>? PaletteEditingChanged;
+    private PaletteEditor? _paletteEditor;
 
     public bool TryOpenPaletteEditor()
     {
-        if (_paletteEditorHost.IsVisible) return false;
-        _paletteEditorHost.Content = new PaletteEditor(_settings, colors =>
+        if (_paletteEditor is not null) return false;
+        var player = PlayerView.FindPlayerFor(this);
+        var editor = new PaletteEditor(_settings, colors =>
         {
             _settings = _settings with { Palette = PlayerPalette.Custom, CustomColors = colors };
             _previewAppearance?.Invoke(_settings);
             TryClosePaletteEditor();
             ShowSection(_activeSection, commit: false);
-        }, () => TryClosePaletteEditor());
-        _settingsLayout.IsEnabled = false;
-        _paletteEditorHost.IsVisible = true;
+        }, () => TryClosePaletteEditor(), useLocalBackdrop: player is null);
+        if (player is not null)
+        {
+            if (!player.TryShowCustomActionOverlay(editor, PaletteEditorClosed)) return false;
+        }
+        else
+        {
+            _paletteEditorHost.Content = editor;
+            _settingsLayout.IsEnabled = false;
+            _paletteEditorHost.IsVisible = true;
+        }
+        _paletteEditor = editor;
         PaletteEditingChanged?.Invoke(true);
         return true;
     }
@@ -25,12 +36,19 @@ public sealed partial class PlayerSettingsPanel
     /// <summary>Dismisses the palette editor first when the platform's Back action is used.</summary>
     public bool TryClosePaletteEditor()
     {
-        if (!_paletteEditorHost.IsVisible) return false;
+        if (_paletteEditor is not { } editor) return false;
+        if (PlayerView.FindPlayerFor(this) is { } player && player.TryCloseCustomActionOverlay(editor)) return true;
+        PaletteEditorClosed();
+        return true;
+    }
+
+    private void PaletteEditorClosed()
+    {
+        _paletteEditor = null;
         _paletteEditorHost.IsVisible = false;
         _paletteEditorHost.Content = null;
         _settingsLayout.IsEnabled = true;
         PaletteEditingChanged?.Invoke(false);
-        return true;
     }
 
     private sealed class PaletteEditor : ContentView
@@ -61,7 +79,7 @@ public sealed partial class PlayerSettingsPanel
         private Role _role;
         private bool _updatingInputs;
 
-        public PaletteEditor(PlayerSettings settings, Action<PlayerColors> apply, Action dismiss)
+        public PaletteEditor(PlayerSettings settings, Action<PlayerColors> apply, Action dismiss, bool useLocalBackdrop)
         {
             _colors = settings.CustomColors;
             _appearance = settings with { Palette = PlayerPalette.Custom };
@@ -164,7 +182,7 @@ public sealed partial class PlayerSettingsPanel
                 Padding = 16,
                 Children = { dialog }
             };
-            MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
+            if (useLocalBackdrop) MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
             bool split = false;
             overlay.SizeChanged += (_, _) =>
             {

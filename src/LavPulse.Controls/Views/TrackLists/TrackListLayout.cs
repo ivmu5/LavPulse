@@ -104,6 +104,13 @@ internal static class TrackListLayout
     public static double CollapseAnchor(int index, double viewport) =>
         (double)Math.Max(0, index - PinnedCapacity(viewport)) * Stride;
 
+    public static double RestoreScrollOffset(double saved, double content, double viewport)
+    {
+        if (!double.IsFinite(saved) || saved <= 0) return 0;
+        if (!double.IsFinite(content) || !double.IsFinite(viewport) || content <= 0 || viewport <= 0) return saved;
+        return Math.Min(saved, Math.Max(0, content - viewport));
+    }
+
     /// <summary>Builds parent indexes for a flattened pre-order tree.</summary>
     public static int[] ParentIndexes(IReadOnlyList<int> depths)
     {

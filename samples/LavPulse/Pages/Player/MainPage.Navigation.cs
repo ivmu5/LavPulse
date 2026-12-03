@@ -11,32 +11,24 @@ public sealed partial class MainPage
 
     internal bool TryDismissOverlay() => _view.TryDismissActionOverlay()
 #if LAVPULSE_NEXT_SHARED_UI
-        || _view.TryClearFocusedListSearch()
+        || _view.TryUnfocusListSearch()
 #endif
         ;
 
     protected override void OnDisappearing()
     {
         _view.TryDismissActionOverlay();
-        _view.TryCloseQueueEditor();
-        if (_view.Panel is TrackLibraryPanel library) library.ResetEditing();
-        _forwardNavigation.Clear();
         base.OnDisappearing();
     }
 
-    internal bool TryNavigateBack()
+    internal bool TryNavigateBack() => !_closed &&
+        WorkspaceBackNavigation.TryBack(TryDismissOverlay, _view.TryNavigateInformationBack, TryNavigatePanelBack);
+
+    private bool TryNavigatePanelBack()
     {
-        if (_closed) return false;
-        if (_view.TryDismissActionOverlay()) return true;
-        if (_view.IsInformationPageOpen)
-        {
-            CloseInformationPage();
-            return true;
-        }
         ++_informationRequest;
         if (_view.Panel is null) return _view.TryNavigateQueueBack();
-        if (_view.Panel is TrackLibraryPanel library && (library.TryCloseEditing() || library.TryReturnToSavedLibrary()))
-            return true;
+        if (_view.Panel is TrackLibraryPanel library && library.TryNavigateBack()) return true;
         if (_view.Panel is PlayerSettingsPanel settings && settings.TryClosePaletteEditor()) return true;
         ClosePanel();
         return true;

@@ -83,6 +83,7 @@ internal static partial class Program
             CheckQueueClear();
             CheckQueueViewport();
             CheckTrackListLayout();
+            CheckWorkspaceNavigationAndDrafts();
             CheckQueueMarqueeMotion();
             await CheckManualScanControlsAsync();
             await CheckInterruptedQueueAnalysis();

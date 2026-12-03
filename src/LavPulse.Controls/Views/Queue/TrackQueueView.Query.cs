@@ -11,7 +11,7 @@ internal sealed partial class TrackQueueView
     private IReadOnlyList<TrackFile> _visibleTracks = [];
     private readonly Dictionary<TrackFile, int> _actualIndexes = new(ReferenceEqualityComparer.Instance);
     internal Func<TrackFile, TrackDisplayMetadata?>? SearchMetadata { get; set; }
-    internal bool TryClearFocusedSearch() => ActiveQuery.TryClearFocused();
+    internal bool TryUnfocusSearch() => ActiveQuery.TryUnfocus();
 
     private void AddQueryBars()
     {

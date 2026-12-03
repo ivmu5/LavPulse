@@ -13,7 +13,8 @@ public sealed partial class MainPage
     private View CreateDiagnosticSettings()
     {
         var diagnostic = _diagnostics;
-        var level = SharedUi.Button(DiagnosticLevels[(int)diagnostic.Options.Level] + " ▾");
+        var level = SharedUi.Button("Уровень · " + DiagnosticLevels[(int)diagnostic.Options.Level] + " ▾");
+        var panel = new VerticalStackLayout { Spacing = 8 };
         var collection = SharedUi.Button("Категории сбора ▾");
         var retention = SharedUi.Button($"Хранить {diagnostic.Options.RetentionDays} дн. ▾");
         var limit = SharedUi.Button($"Лимит {diagnostic.Options.MaxMiB} МиБ ▾");
@@ -61,7 +62,7 @@ public sealed partial class MainPage
                 new ActionMenuOption(i.ToString(), name, Selected: i == (int)diagnostic.Options.Level)).ToArray());
             if (!int.TryParse(choice, out int index)) return;
             ChangeDiagnosticOptions(diagnostic.Options with { Level = (DiagnosticLevel)index });
-            level.Text = DiagnosticLevels[index] + " ▾";
+            level.Text = "Уровень · " + DiagnosticLevels[index] + " ▾";
             RefreshCaptureControls();
         };
         collection.Clicked += async (_, _) =>
@@ -164,7 +165,7 @@ public sealed partial class MainPage
         openArchive.Clicked += async (_, _) => await RunAsync(async () =>
         {
             if (await ReadSavedDiagnosticArchiveAsync() is { } preview)
-                await _view.NotifyActionAsync("Сохранённый отчёт", preview);
+                ShowDetails("Сохранённый отчёт", preview);
         });
         clear.Clicked += async (_, _) => await ClearAsync(categories);
         clearAll.Clicked += async (_, _) => await ClearAsync(DiagnosticCategory.All);
@@ -192,23 +193,32 @@ public sealed partial class MainPage
             status.Text = await SaveDiagnosticArchiveAsync(selection, reports, includeAudio) ?? "Экспорт отменён.";
         });
 
-        var panel = new VerticalStackLayout
+        panel.Add(level);
+        panel.Add(status);
+        panel.Add(Pair(history, errors));
+        panel.Add(openArchive);
+        panel.Add(new MixerDisclosure("Сбор и хранение", () => Group(collection, Pair(retention, limit))));
+        panel.Add(new MixerDisclosure("Запись сценария", () =>
+            Group(Pair(duration, captureSize), Pair(beginCapture, stopCapture), note, Pair(marker, problem)),
+            expanded: diagnostic.ActiveCaptureId.HasValue));
+        panel.Add(new MixerDisclosure("Фильтры и содержимое отчёта", () =>
+            Group(exportCategories, start, end, captures, operation, trackQuery, track,
+                Option(trackIds, "Идентификаторы треков в журнале"), Option(notes, "Включить комментарии"),
+                Option(analysis, "Добавить исследовательские отчёты треков"), Option(audio, "Экспортировать вместе с аудио"))));
+        panel.Add(export);
+        panel.Add(new MixerDisclosure("Очистка журнала", () => Group(clear, clearAll)));
+        status.IsVisible = false;
+        status.PropertyChanged += (_, args) =>
         {
-            Spacing = 8,
-            Children =
-            {
-                SharedUi.Text("Журнал работы приложения", bold: true), level, collection, retention, limit, status, history, errors, openArchive,
-                SharedUi.Text("Запись сценария", bold: true), duration, captureSize, beginCapture, stopCapture, note, marker, problem,
-                SharedUi.Text("Фильтры просмотра и экспорта", bold: true), exportCategories, start, end, captures, operation,
-                trackQuery, track, Option(trackIds, "Идентификаторы треков в журнале"),
-                Option(notes, "Включить комментарии"), Option(analysis, "Добавить исследовательские отчёты треков"),
-                Option(audio, "Экспортировать вместе с аудио"), export, clear, clearAll
-            }
+            if (args.PropertyName == nameof(Label.Text)) status.IsVisible = !string.IsNullOrWhiteSpace(status.Text);
         };
+        foreach (var button in new[] { level, history, errors, openArchive, retention, limit, beginCapture, stopCapture, marker, problem })
+            button.LineBreakMode = LineBreakMode.WordWrap;
         var captureTimer = Dispatcher.CreateTimer();
         captureTimer.Interval = TimeSpan.FromSeconds(1);
         captureTimer.Tick += (_, _) =>
         {
+            if (!_windowVisible || _view.Panel is not PlayerSettingsPanel) return;
             if (stopCapture.IsEnabled && diagnostic.ActiveCaptureId is null && !busy)
                 status.Text = "Запись завершена. Её можно просмотреть или экспортировать.";
             RefreshCaptureControls();
@@ -221,6 +231,28 @@ public sealed partial class MainPage
         panel.Unloaded += (_, _) => captureTimer.Stop();
         RefreshCaptureControls();
         return panel;
+
+        static VerticalStackLayout Group(params View[] children)
+        {
+            var group = new VerticalStackLayout { Spacing = 6 };
+            foreach (var child in children) group.Add(child);
+            return group;
+        }
+
+        static Grid Pair(View first, View second)
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 6 };
+            row.Add(first);
+            row.Add(second, 1);
+            return row;
+        }
+
+        void ShowDetails(string title, string text)
+        {
+            if (_closed || !panel.IsLoaded || _view.Panel is not PlayerSettingsPanel) return;
+            _view.ShowInformationTextPage(title, text, CloseInformationPage);
+            InformationPageOpened();
+        }
 
         void RefreshCaptureControls()
         {
@@ -258,7 +290,7 @@ public sealed partial class MainPage
             string message = summary.Recent.Length == 0 ? "За выбранный период событий нет." :
                 string.Join("\n", summary.Recent.Select(e => $"{e.Utc.ToLocalTime():dd.MM HH:mm:ss} · {e.Event}" +
                     (e.Value is { } value ? $" · {value:0.##}" : "") + (e.Detail is { } detail ? $" · {detail}" : "")));
-            await _view.NotifyActionAsync(errorsOnly ? "История ошибок" : "Последние события", message);
+            ShowDetails(errorsOnly ? "История ошибок" : "Последние события", message);
         });
 
         Task RefreshAsync(bool trim) => RunAsync(async () =>

@@ -17,14 +17,15 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
     public string Value => string.Concat(_tokens.Select((t, i) => _gaps[i] + t)) + _gaps[^1];
     public event Action<string>? Changed;
 
-    public InlineTokenEditor(string label, string value, IEnumerable<string> suggestions, string? initial = null)
+    public InlineTokenEditor(string label, string value, IEnumerable<string> suggestions, string? initial = null,
+        bool showPreview = true)
     {
         _initial = initial ?? value;
         Spacing = 5;
         Children.Add(MixerStyle.Label(label, 12, MixerColor.Muted));
         _preview = MixerStyle.Label("", 18, bold: true);
         _preview.LineBreakMode = LineBreakMode.WordWrap;
-        Children.Add(_preview);
+        if (showPreview) Children.Add(_preview);
         if (!string.IsNullOrEmpty(value)) { _tokens.Add(value); _gaps.Add(""); _active = 1; }
         var field = new Border();
         MixerStyle.StyleCard(field, new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _line });

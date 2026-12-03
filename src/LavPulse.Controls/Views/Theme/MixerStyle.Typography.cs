@@ -1,3 +1,5 @@
+using Microsoft.Maui.Layouts;
+
 namespace Laveyana.LavPulse.Controls;
 
 internal enum MixerTextRole
@@ -35,5 +37,19 @@ internal static partial class MixerStyle
         button.FontSize = PhoneFont(13, 12);
         button.LineBreakMode = LineBreakMode.WordWrap;
         button.FontAutoScalingEnabled = true;
+    }
+
+    internal static FlexLayout ActionRow(params View[] actions)
+    {
+        var row = new FlexLayout
+        {
+            Wrap = FlexWrap.Wrap, AlignItems = FlexAlignItems.Center, AlignContent = FlexAlignContent.Start
+        };
+        foreach (var action in actions)
+        {
+            action.Margin = new Thickness(0, 0, 6, 6);
+            row.Children.Add(action);
+        }
+        return row;
     }
 }

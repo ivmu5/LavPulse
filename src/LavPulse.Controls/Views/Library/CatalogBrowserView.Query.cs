@@ -12,7 +12,7 @@ internal sealed partial class CatalogBrowserView
 
     private sealed record CatalogQueryRow(CatalogTreeNode Node, int Index, int Depth, int Parent);
 
-    private void AddCatalogueQueries(bool profileMode)
+    private View CreateCatalogueQueries(bool profileMode, View? action)
     {
         var builder = new UiListQueryBuilder<CatalogQueryRow>()
             .SearchBy("title", item => item.Node.Title)
@@ -24,9 +24,9 @@ internal sealed partial class CatalogBrowserView
             .SortBy("size", item => item.Node.File?.SizeBytes);
         _listQuery = new(profileMode ? "artist-recordings" : "music-catalog", builder,
             [("title", "Название"), ("artist", "Исполнитель"), ("file", "Имя файла")],
-            [("title", "Название"), ("artist", "Исполнитель"), ("file", "Имя файла"), ("size", "Размер файла")]);
+            [("title", "Название"), ("artist", "Исполнитель"), ("file", "Имя файла"), ("size", "Размер файла")], action);
         _listQuery.Results += ApplyCatalogueQuery;
-        this.Add(_listQuery, row: 1);
+        return _listQuery;
     }
 
     private void QueryCatalogue(CatalogTreeNode[] roots)
@@ -60,6 +60,6 @@ internal sealed partial class CatalogBrowserView
             TrackListLayout.ParentIndexes(visible.Select(row => row.Depth).ToArray()));
     }
 
-    internal bool TryClearFocusedSearch() => _listQuery.TryClearFocused();
+    internal bool TryUnfocusSearch() => _listQuery.TryUnfocus();
 }
 #endif
