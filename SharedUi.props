@@ -4,5 +4,7 @@
     <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">0.26.12.1</LaveyanaMauiUiVersion>
     <UseSharedLaveyanaUi Condition="'$(UseSharedLaveyanaUi)' == ''">true</UseSharedLaveyanaUi>
     <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVEYANA_SHARED_UI</DefineConstants>
+    <!-- Source builds can test the APIs prepared for the next coordinated UI package version. -->
+    <DefineConstants Condition="'$(EnableSharedListQueries)' == 'true'">$(DefineConstants);LAVPULSE_NEXT_SHARED_UI</DefineConstants>
   </PropertyGroup>
 </Project>

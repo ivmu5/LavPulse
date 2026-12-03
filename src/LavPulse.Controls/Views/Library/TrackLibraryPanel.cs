@@ -65,7 +65,12 @@ public sealed partial class TrackLibraryPanel : ContentView
         if (!_editing || _busy || _checkedRows.Count == 0 || SelectionActionRequested is not { } execute)
             return Task.CompletedTask;
         // Keep tree order, not checkbox click order, for playback and batch imports.
+#if LAVPULSE_NEXT_SHARED_UI
+        var selections = (_searchForest is { } forest ? _rows.Concat(forest).Distinct() : _rows)
+            .Where(_checkedRows.Contains).Select(SelectionFor).ToArray();
+#else
         var selections = _rows.Where(_checkedRows.Contains).Select(SelectionFor).ToArray();
+#endif
         return RunAsync(async () =>
         {
             await execute(selections, action);
@@ -148,7 +153,11 @@ public sealed partial class TrackLibraryPanel : ContentView
         // Editing belongs to the list, independent of the global library actions.
         _editToolbar = new ListEditToolbar(true, () => SetEditing(false), ExecuteSelectionActionAsync);
         _edit.HorizontalOptions = LayoutOptions.End;
+#if LAVPULSE_NEXT_SHARED_UI
+        var actions = new VerticalStackLayout { Spacing = 5, Children = { CreateLibraryQueryBar(), _editToolbar } };
+#else
         var actions = new Grid { Children = { _edit, _editToolbar } };
+#endif
 
         _message.MaxLines = 2;
         _message.LineBreakMode = LineBreakMode.TailTruncation;
@@ -392,6 +401,9 @@ public sealed partial class TrackLibraryPanel : ContentView
         _catalogModeButton.IsEnabled = !_busy && !_editing;
         _catalogModeButton.Text = _catalogMode ? "Папки" : "Композиции";
         _pick.IsVisible = _scanBatch is null && !_catalogMode;
+#if LAVPULSE_NEXT_SHARED_UI
+        _listQuery.IsVisible = _scanBatch is null && !_catalogMode;
+#endif
         _edit.IsVisible = !_catalogMode && _scanBatch is null && _local && _selected is not null && !_editing;
         _back.Text = _editing ? "Готово" : "Назад";
         _back.IsEnabled = !_busy;

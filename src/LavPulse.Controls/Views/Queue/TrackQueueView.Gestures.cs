@@ -175,7 +175,11 @@ internal sealed partial class TrackQueueView
     }
 
     private bool CanEditRows => !_selectionActionRunning && !_showRecommendations && !_queue.InputTransparent && _rowAnimationsEnabled;
-    private bool CanDragRows => IsEditing && !_deletingTracks && CanEditRows;
+    private bool CanDragRows => IsEditing && !_deletingTracks && CanEditRows
+#if LAVPULSE_NEXT_SHARED_UI
+        && !ActiveQuery.IsProjected
+#endif
+        ;
     private bool CanSwipe => CanEditRows && !_deletingTracks && _dragging is null;
 
     private void OnWindowDeactivated(object? sender, EventArgs args) => DismissDeleteAction();
