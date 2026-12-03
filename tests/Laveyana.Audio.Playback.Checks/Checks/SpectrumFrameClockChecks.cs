@@ -29,6 +29,7 @@ internal static class SpectrumFrameClockChecks
             guarded.TryAdvance(1.003,30,out _),
             "Automatic cadence retained an obsolete FPS deadline.");
         CheckMotionCadence();
+        CheckDeckOverviewMotion();
         CheckLongRunningCadence();
         CheckFrameHistogram();
         CheckWaveformDynamics();
@@ -73,6 +74,16 @@ internal static class SpectrumFrameClockChecks
             }
             Require(previous == 1 && frames >= rate, "The transition did not finish at the selected display cadence.");
         }
+    }
+
+    private static void CheckDeckOverviewMotion()
+    {
+        Require(PlayerMotion.DeckOverview(0) == (0d, 0d) && PlayerMotion.DeckOverview(1) == (1d, 1d),
+            "Deck overview motion lost its resting endpoints.");
+        var (wave, controls) = PlayerMotion.DeckOverview(.9);
+        Require(wave == 1 && controls is > 0 and < 1, "Controls must hide while the overview is still open.");
+        (wave, controls) = PlayerMotion.DeckOverview(.4);
+        Require(wave is > 0 and < 1 && controls == 0, "The overview must reopen before its controls.");
     }
 
     private static void CheckLongRunningCadence()

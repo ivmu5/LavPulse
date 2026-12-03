@@ -66,6 +66,7 @@ internal static partial class Program
         {
             CheckNativeOutputCounter();
             CheckRenderMetrics();
+            CheckPlaybackUiDiagnostics(directory);
             CheckRenderTimeline();
             CheckSystemAudioFileNames();
             await CheckImportMetadataAsync(directory);

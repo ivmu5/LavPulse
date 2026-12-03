@@ -60,6 +60,8 @@ public sealed partial class PlayerView
 
     private void SyncUiFrames()
     {
+        UpdateOverlayBackdropTarget();
+        if (_uiFramesSuspended && BackdropNeedsFrames) FinishOverlayBackdrop();
         if (_uiFramesSuspended && (_detailMotion is not null || _storageChart?.NeedsFrames == true || _feedbackMenu?.NeedsFrames == true))
             FinishDetailFrames();
 #if LAVPULSE_NEXT_SHARED_UI
@@ -67,7 +69,7 @@ public sealed partial class PlayerView
 #else
         const bool notificationFrames = false;
 #endif
-        bool needed = !_uiFramesSuspended && (notificationFrames || _overlayReveal is not null || _detailMotion is not null || _storageChart?.NeedsFrames == true ||
+        bool needed = !_uiFramesSuspended && (BackdropNeedsFrames || notificationFrames || _overlayReveal is not null || _detailMotion is not null || _storageChart?.NeedsFrames == true ||
             _feedbackMenu?.NeedsFrames == true || (Panel switch
         {
             TrackLibraryPanel library => library.NeedsScanFrames,
@@ -87,13 +89,17 @@ public sealed partial class PlayerView
         try { DrawUiFrameCore(time); }
         catch (Exception ex)
         {
-            TraceDeckTransition("display callback failed: " + ex);
+            PlaybackUiDiagnostics.RecordFailure("Deck", "display callback failed: " + ex);
+#if ANDROID
+            global::Android.Util.Log.Error("LavPulse.Deck", "Display callback failed: " + ex);
+#endif
             throw;
         }
     }
 
     private void DrawUiFrameCore(double time)
     {
+        AdvanceOverlayBackdrop(time);
 #if LAVPULSE_NEXT_SHARED_UI
         _notificationHost?.AdvanceDisplayFrame(time);
 #endif

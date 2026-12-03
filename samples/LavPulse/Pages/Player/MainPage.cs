@@ -100,6 +100,7 @@ public sealed partial class MainPage : ContentPage
         _view.QueueActionsRequested = ShowQueueActionsAsync;
         _view.OperationNoticeChanged += OnOperationNoticeChanged;
         _view.TrackDetailsRequested = ReadTrackDetailsAsync;
+        _view.TrackInformationRequested = file => RunListActionAsync(() => ShowTrackInfoAsync(file));
         _view.ArtistRequested = OpenArtistAsync;
         _view.ConfigureTrackCardDetails(CurrentArtistCredits, CurrentStorageSummaryAsync, CurrentTrackInfoAsync, CurrentTrackMenuAsync);
         _view.QueueSelectionActionRequested = ExecuteQueueSelectionActionAsync;
@@ -130,7 +131,7 @@ public sealed partial class MainPage : ContentPage
             }
             catch (Exception ex)
             {
-                global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.Record("Position", ex.ToString());
+                global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.RecordFailure("Position", ex.ToString());
 #if ANDROID
                 global::Android.Util.Log.Error("LavPulse.Deck", "Position update failed: " + ex);
 #endif

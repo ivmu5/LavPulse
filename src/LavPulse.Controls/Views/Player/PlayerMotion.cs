@@ -16,6 +16,12 @@ internal static class PlayerMotion
         return 1 - (1-t) * (1-t) * (1-t);
     }
 
+    public static (double Wave, double Controls) DeckOverview(double openness)
+    {
+        const double wavePhase = .68;
+        return (Ease(openness / wavePhase), Ease((openness - wavePhase) / (1 - wavePhase)));
+    }
+
     public static double Ease(double progress)
     {
         double t = Math.Clamp(progress, 0, 1);
