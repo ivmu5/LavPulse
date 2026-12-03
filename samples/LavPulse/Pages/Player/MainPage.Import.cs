@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Laveyana.LavPulse.Controls;
 using Laveyana.LavPulse.Tracks;
+using Laveyana.LavPulse.Diagnostics;
 using Laveyana.Audio.Playback;
 
 namespace Laveyana.LavPulse;
@@ -76,6 +77,10 @@ public sealed partial class MainPage
                             if (await _library.InspectImportMetadataAsync(local, token) is { } proposal)
                             {
                                 var draft = TrackCatalogText.Parse(proposal.Suggested);
+                                if (proposal.HasConflict && _diagnostics.IsEnabled(DiagnosticCategory.Catalog))
+                                    _diagnostics.Record(DiagnosticCategory.Catalog, "metadata.conflict",
+                                        track: DiagnosticTrackKey(local), value: proposal.TitleConflict ? 1 : 0,
+                                        secondary: proposal.ArtistConflict ? 1 : 0);
                                 if (proposal.HasConflict || TrackCatalogText.AmbiguousCredits(proposal.Suggested.Artist) ||
                                     TrackCatalogText.AmbiguousCredits(proposal.Parsed.Artist))
                                     conflicts.Add((canonical, new TrackEditorRequest(proposal, draft) { File = canonical }));
@@ -129,7 +134,14 @@ public sealed partial class MainPage
                         {
                             var edits = choices.Select((choice, i) => (conflicts[i].File, choice)).ToArray();
                             await _library.SaveCatalogEditsAsync(edits, token);
-                            foreach (var edit in edits) changedMetadata.Add(edit.File.LocalPath!);
+                            foreach (var edit in edits)
+                            {
+                                changedMetadata.Add(edit.File.LocalPath!);
+                                if (_diagnostics.IsEnabled(DiagnosticCategory.Catalog))
+                                    _diagnostics.Record(DiagnosticCategory.Catalog, "metadata.reviewed",
+                                        track: DiagnosticTrackKey(edit.File), value: edit.Item2.Artists.Length,
+                                        secondary: edit.Item2.Versions.Length);
+                            }
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
                         { metadataErrors += conflicts.Count; Debug.WriteLine(ex); }

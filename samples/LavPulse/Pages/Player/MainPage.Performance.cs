@@ -19,6 +19,8 @@ public sealed partial class MainPage
     private void StartPerformanceRun(bool detailed, int seconds)
     {
         StopPerformanceRun();
+        _diagnosticFrames = false;
+        _view.StopFrameMeasurement();
         if (detailed) _view.StartFrameMeasurement();
         _performance = new(detailed, seconds, ReadPerformanceCounters, () => _playback.PcmPrefetch);
         _playback.SetRenderMetrics(_performance.Audio);
@@ -32,6 +34,7 @@ public sealed partial class MainPage
         run.Frames = run.Detailed ? ReadPerformanceCounters() : default;
         if (run.Detailed) run.FrameTimings = _view.FrameTimingMeasurement;
         run.Stop();
+        UpdateDiagnosticInstrumentation();
     }
 
     private FrameCounters ReadPerformanceCounters()

@@ -1,5 +1,6 @@
 using Laveyana.LavPulse.AudioOutput;
 using Laveyana.Audio.Playback;
+using Laveyana.LavPulse.Diagnostics;
 
 namespace Laveyana.LavPulse;
 
@@ -27,6 +28,8 @@ public sealed partial class MainPage
         _positions.Start();
         if (_windowVisible) _view.StartPlaybackVisuals(() => _playback.Spectrum);
         _view.Status.Text = "";
+        if (_diagnostics.IsEnabled(DiagnosticCategory.Audio))
+            _diagnostics.Record(DiagnosticCategory.Audio, "playback.started", track: DiagnosticTrackKey(_library.Find(current.Track)));
         _worker = _playback.RunAsync(new PlatformAudioOutput(), _settings.FadeInMilliseconds, stop.Token);
         UpdateQueue();
         try
@@ -39,10 +42,12 @@ public sealed partial class MainPage
         }
         catch (Exception ex)
         {
+            RecordDiagnosticFailure("audio.output", ex);
             if (!_closed) _view.Status.Text = $"Ошибка воспроизведения. {ex.Message}";
         }
         finally
         {
+            _diagnostics.Record(DiagnosticCategory.Audio, "playback.stopped");
             _worker = null;
             _stop = null;
             _pausing = false;
@@ -66,6 +71,7 @@ public sealed partial class MainPage
         // Reconcile the queue before redrawing, so a track change in the background never replays its animation.
         if (visible) UpdatePositions(snapshot);
         _windowVisible = visible;
+        _diagnostics.Record(DiagnosticCategory.System, visible ? "window.foreground" : "window.background");
         PublishActiveOperations(visible);
         UpdateQueueAnalysis();
         UpdatePositionRefreshInterval();
@@ -116,6 +122,14 @@ public sealed partial class MainPage
     /// <summary>Advances queue and media state, updating the player view only while it is visible.</summary>
     private void UpdatePositions(QueueSnapshot snapshot)
     {
+        if (snapshot.Incoming is { } preview && !ReferenceEquals(_shownIncoming, preview.Track) &&
+            (_diagnostics.IsEnabled(DiagnosticCategory.Audio) || _diagnostics.IsEnabled(DiagnosticCategory.Interface)))
+        {
+            _diagnosticTransition = Guid.NewGuid();
+            _diagnostics.Record(DiagnosticCategory.Audio, "deck.incoming", _diagnosticTransition,
+                DiagnosticTrackKey(_library.Find(preview.Track)), preview.Position);
+        }
+
         UpdateDecks(snapshot);
         UpdateSystemPlayback(snapshot.Current);
         if (snapshot.Current is not { } current)
@@ -126,6 +140,9 @@ public sealed partial class MainPage
         if (!ReferenceEquals(current.Track, _shownCurrent))
         {
             bool animate = IsPlayerVisible && ReferenceEquals(_shownIncoming, current.Track);
+            if (_diagnostics.IsEnabled(DiagnosticCategory.Audio))
+                _diagnostics.Record(DiagnosticCategory.Audio, "deck.current", _diagnosticTransition,
+                    DiagnosticTrackKey(_library.Find(current.Track)), current.Position);
             _shownIncoming = null;
             _shownCurrent = current.Track;
             SetSelection(null, null);

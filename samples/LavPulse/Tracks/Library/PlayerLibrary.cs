@@ -160,6 +160,8 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         finally { _analysisSlots.Release(scan: true); }
     }
 
+    internal event Action<TrackFile, TrackWaveform, TrackAnalysisRun>? AnalysisCompleted;
+
     public Task<bool> ScanLibraryTrackAsync(TrackFile file, bool replaceAnalysis, CancellationToken token) =>
         TrackLibraryWork(() => ScanAsync(file, replaceAnalysis, token));
 
@@ -215,6 +217,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
             await store.SaveAnalysisAsync(file, analysis.Waveform, analysis.Info, null, token, replaceAnalysis, run)
                 .ConfigureAwait(false);
+            AnalysisCompleted?.Invoke(file, analysis.Waveform, run);
             return true;
         }
         finally

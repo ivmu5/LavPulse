@@ -4,7 +4,10 @@ using System.Text;
 
 namespace Laveyana.LavPulse.Controls;
 
-/// <summary>Opt-in playback transition events and a bounded Windows failure log.</summary>
+/// <summary>A player event published on its caller's thread.</summary>
+public readonly record struct PlaybackUiEvent(string Area, string? Message = null, double? Measurement = null, Exception? Failure = null);
+
+/// <summary>Local diagnostic events, opt-in playback tracing and a bounded Windows failure log.</summary>
 public static class PlaybackUiDiagnostics
 {
     internal const int MaximumLogBytes = 512 * 1024;
@@ -15,12 +18,34 @@ public static class PlaybackUiDiagnostics
         "LavPulse", "Diagnostics", "playback-ui.log");
 #endif
 
+    /// <summary>Subscribers should return promptly and perform storage work on a worker.</summary>
+    public static event Action<PlaybackUiEvent>? Captured;
+    internal static bool HasCaptureSubscribers => Captured is not null;
+
+    private static void Publish(PlaybackUiEvent entry)
+    {
+        try { Captured?.Invoke(entry); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("LavPulse diagnostic subscriber failed: " + ex.Message); }
+    }
+
+    public static void Measure(string area, string message, double milliseconds) =>
+        Publish(new(area, message, milliseconds));
+
+    public static void RecordFailure(string area, Exception failure)
+    {
+        // Preserve the typed exception for the bounded continuous journal.
+        Publish(new(area, Failure: failure));
+        // Preserve the independent fatal failure fallback and opt-in event source.
+        RecordFailure(area, failure.ToString());
+    }
+
     public static bool IsTracingEnabled => Events.Log.IsEnabled(EventLevel.Informational, EventKeywords.None);
 
     public static void Record(string area, string message)
     {
         System.Diagnostics.Debug.WriteLine($"LavPulse.{area}: {message}");
         if (IsTracingEnabled) Events.Log.Transition(area, message);
+        Publish(new(area, message));
     }
 
     public static void RecordFailure(string area, string message)

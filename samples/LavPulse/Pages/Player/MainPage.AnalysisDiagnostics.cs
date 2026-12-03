@@ -4,6 +4,7 @@ using System.Reflection;
 using Laveyana.Audio.Playback;
 using Laveyana.LavPulse.Controls;
 using Laveyana.LavPulse.Tracks;
+using Laveyana.LavPulse.Diagnostics;
 using Microsoft.Maui.ApplicationModel.DataTransfer;
 
 namespace Laveyana.LavPulse;
@@ -105,6 +106,9 @@ public sealed partial class MainPage
                 await _reports.AddFeedbackAsync(id, track.Name, track.Title, track.Artist,
                     feedback with { SnapshotId = snapshotId }, snapshot, CancellationToken.None);
             });
+            if (_diagnostics.IsEnabled(DiagnosticCategory.Analysis))
+                _diagnostics.Record(DiagnosticCategory.Analysis, "analysis.feedback", track: DiagnosticTrackKey(_library.Find(track)),
+                    value: feedback.Frame, secondary: feedback.Positive ? 1 : -1);
             if (!_closed) NotifyStatus("Диагностика", feedback.Positive ? "Положительная оценка сохранена." : "Ошибка анализа добавлена в отчёт.");
         }
         catch (Exception ex) { if (!_closed) NotifyStatus("Ошибка отчёта", "Не удалось сохранить оценку: " + ex.Message); }

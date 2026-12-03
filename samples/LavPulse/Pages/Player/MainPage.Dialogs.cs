@@ -49,7 +49,7 @@ public sealed partial class MainPage
 #if WINDOWS
                 , openDefaultApps: WinUI.WindowsFileAssociation.OpenDefaultAppsAsync
 #endif
-                , performanceReport: CreatePerformanceView));
+                , performanceReport: CreatePerformanceView, diagnostics: CreateDiagnosticSettings));
         if (settings is null) return false;
         settings.ExportCompactReport = audio => ExportReportZipAsync(audio, compact: true);
         settings.ExportAnnotationsReport = () => ExportReportZipAsync(includeAudio: false, compact: false, annotationsOnly: true);

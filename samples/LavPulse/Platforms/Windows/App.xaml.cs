@@ -18,7 +18,12 @@ public partial class App : MauiWinUIApplication
         // WinUI exceptions can bypass the managed debugger's normal break path.
         // Observe them without marking the exception handled.
         UnhandledException += (_, args) =>
-            global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.RecordFailure("WinUI", args.Message + Environment.NewLine + args.Exception);
+        {
+            if (args.Exception is { } failure)
+                global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.RecordFailure("WinUI", failure);
+            else
+                global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.RecordFailure("WinUI", args.Message);
+        };
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.RecordFailure("AppDomain", $"terminating={args.IsTerminating} {args.ExceptionObject}");
         global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.Record("Startup",

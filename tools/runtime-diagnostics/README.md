@@ -45,6 +45,8 @@ The `LavPulse.Deck` tag records incoming deck preparation, binding, animation sc
 
 ## Unexpected Windows process exit during a deck transition
 
+In Settings → Diagnostics, export Interface, Audio and Errors around the time of the failure. Research mode records the first waveform and cursor draw milestones. Managed exception records contain the exception type and HRESULT. The continuous journal is separate from the bounded legacy Windows failure log and opt-in EventSource described below. A native fail-fast may terminate before the current batch is stored.
+
 Windows persists managed failures to `%LOCALAPPDATA%\LavPulse\Diagnostics\playback-ui.log` with one rotated file. New files are limited to 512 KiB each. Unhandled WinUI and AppDomain exceptions are observed without setting `Handled`. Native fail-fast can bypass managed handlers.
 
 Startup, deck and artwork binding, and first waveform/cursor draws are emitted through the opt-in `LavPulse-PlaybackUI` event provider. Normal transition events perform no file writes inside LavPulse. Start the collector before changing tracks and stop it after the incident.

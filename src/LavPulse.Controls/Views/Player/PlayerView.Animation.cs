@@ -89,7 +89,7 @@ public sealed partial class PlayerView
         try { DrawUiFrameCore(time); }
         catch (Exception ex)
         {
-            PlaybackUiDiagnostics.RecordFailure("Deck", "display callback failed: " + ex);
+            PlaybackUiDiagnostics.RecordFailure("display.callback", ex);
 #if ANDROID
             global::Android.Util.Log.Error("LavPulse.Deck", "Display callback failed: " + ex);
 #endif
