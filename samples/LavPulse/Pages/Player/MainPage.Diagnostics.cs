@@ -232,8 +232,14 @@ public sealed partial class MainPage
             _lastSpectrumDraws = frame.Draws;
             _lastDrawTicks = frame.DrawTicks;
             int fpsLimit = (int)_settings.SpectrumFrameRate;
+            double refresh = 0;
+            try { refresh = DeviceDisplay.Current.MainDisplayInfo.RefreshRate; }
+            catch (NotSupportedException) { }
+            double target = DiagnosticAnomalies.FrameTarget(refresh, fpsLimit);
             var metrics = FrameMetrics(updates);
             metrics["targetLimitFps"] = fpsLimit;
+            if (double.IsFinite(refresh) && refresh > 0) metrics["displayRefreshHz"] = refresh;
+            if (target > 0) metrics["targetFps"] = target;
             metrics["spectrumDraws"] = draws;
             if (draws > 0) metrics["spectrumMeanDrawMs"] = drawMs / draws;
             if (fps.HasValue) metrics["managedUpdatesFps"] = fps.Value;
@@ -244,8 +250,8 @@ public sealed partial class MainPage
             _diagnostics.Record(DiagnosticCategory.Interface, "window.size", value: _view.Width, secondary: _view.Height,
                 detail: _view.Width > _view.Height ? "landscape" : "portrait");
             if (_diagnosticAnomalies.FrameRate(fps ?? double.NaN,
-                    _worker is not null && _settings.ShowSpectrum && IsPlayerVisible ? fpsLimit : 0, now) is { } change)
-                RecordDiagnosticAnomaly(DiagnosticCategory.Interface, change, _diagnosticTransition, track, fps, fpsLimit);
+                    _worker is not null && _settings.ShowSpectrum && IsPlayerVisible ? target : 0, now) is { } change)
+                RecordDiagnosticAnomaly(DiagnosticCategory.Interface, change, _diagnosticTransition, track, fps, target);
         }
         if (collectAudio && _performance is not { Running: true })
         {

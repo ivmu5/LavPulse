@@ -5,7 +5,7 @@ namespace Laveyana.LavPulse.Diagnostics;
 internal sealed class DiagnosticAnomalies
 {
     private readonly Dictionary<string, (long Start, int Count)> _failures = [];
-    private double _previousFps;
+    private double _previousFps, _frameTarget;
     private int _lowFrameWindows, _risingMemoryWindows;
     private long _previousMemory, _memoryBaseline, _lastDrop, _lastGrowth;
 
@@ -27,7 +27,14 @@ internal sealed class DiagnosticAnomalies
 
     internal string? FrameRate(double observed, double target, long now)
     {
-        if (target <= 0 || !double.IsFinite(observed)) { _previousFps = 0; _lowFrameWindows = 0; return null; }
+        bool available = target > 0 && double.IsFinite(observed);
+        if (!available || Math.Abs(target - _frameTarget) > 1)
+        {
+            _previousFps = 0;
+            _lowFrameWindows = 0;
+        }
+        _frameTarget = target;
+        if (!available) return null;
         bool sudden = _previousFps >= .8 * target && observed < .6 * _previousFps;
         _previousFps = observed;
         _lowFrameWindows = observed < .75 * target ? Math.Min(3, _lowFrameWindows + 1) : 0;
@@ -35,6 +42,13 @@ internal sealed class DiagnosticAnomalies
             return null;
         _lastDrop = now;
         return sudden ? "frames.sudden-drop" : "frames.sustained-low";
+    }
+
+    internal static double FrameTarget(double displayRefresh, int requestedLimit)
+    {
+        if (double.IsFinite(displayRefresh) && displayRefresh > 0)
+            return requestedLimit > 0 ? Math.Min(displayRefresh, requestedLimit) : displayRefresh;
+        return Math.Max(0, requestedLimit);
     }
 
     internal bool MemoryGrowth(long bytes, long now)

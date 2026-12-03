@@ -163,7 +163,7 @@ internal sealed partial class DiagnosticSession
             trackEvidence is not null, trackEvidence is not null && includesOriginalAudio,
             records, warnings, errors, anomalies, new()
             {
-                ["elapsedTicks"] = "monotonic ticks since the application session started; divide by clockFrequency",
+                ["elapsedTicks"] = "monotonic ticks since the application session started. Divide by clockFrequency",
                 ["utc"] = "UTC wall clock", ["*Ms"] = "milliseconds", ["*Bytes"] = "bytes",
                 ["*Frames"] = "PCM sample frames at the event's sampleRateHz", ["*Fps"] = "updates per second",
                 ["*Bpm"] = "beats per minute", ["*Seconds"] = "seconds"

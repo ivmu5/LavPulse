@@ -193,10 +193,17 @@ internal static partial class Program
     {
         var detector = new DiagnosticAnomalies();
         long tick = Stopwatch.Frequency;
+        Require(DiagnosticAnomalies.FrameTarget(60, 120) == 60 &&
+            DiagnosticAnomalies.FrameTarget(120, 0) == 120 && DiagnosticAnomalies.FrameTarget(0, 30) == 30,
+            "The detector must use the achievable cadence on Auto and on low-refresh devices.");
         Require(!detector.RepeatedFailure("io", tick) && !detector.RepeatedFailure("io", 2 * tick) &&
             detector.RepeatedFailure("io", 3 * tick) && !detector.RepeatedFailure("io", 4 * tick), "Error burst detection is unstable.");
         Require(detector.FrameRate(120, 120, tick) is null && detector.FrameRate(45, 120, 11 * tick) == "frames.sudden-drop" &&
             detector.FrameRate(50, 0, 12 * tick) is null, "A frame budget observation was misclassified.");
+        var movedDisplay = new DiagnosticAnomalies();
+        movedDisplay.FrameRate(120, 120, tick);
+        Require(movedDisplay.FrameRate(60, 60, 11 * tick) is null,
+            "Changing to a 60 Hz display must not be reported as a dropped-frame anomaly.");
         const long mib = 1048576;
         Require(!detector.MemoryGrowth(100 * mib, tick) && !detector.MemoryGrowth(121 * mib, 31 * tick) &&
             !detector.MemoryGrowth(142 * mib, 61 * tick) && detector.MemoryGrowth(170 * mib, 91 * tick),
