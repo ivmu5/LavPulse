@@ -85,6 +85,7 @@ internal sealed partial class TrackQueueView : Grid
             }
             if (!_rowAnimationsEnabled) return;
             ScheduleQueuePosition();
+            ArmQueueReturn();
             SyncRowClock();
         };
         Unloaded += (_, _) =>
@@ -424,6 +425,7 @@ internal sealed partial class TrackQueueView : Grid
         DismissDeleteAction();
         if (show) CloseEditor();
         _showRecommendations = show;
+        if (show) StopQueueReturn();
         _queueScroll.IsVisible = !show;
         _recommendations.IsVisible = show;
 #if LAVPULSE_NEXT_SHARED_UI
@@ -434,6 +436,7 @@ internal sealed partial class TrackQueueView : Grid
         {
             _queueScroll.Refresh(force: true);
             ScheduleQueuePosition();
+            ArmQueueReturn();
         }
         else
         {
@@ -587,6 +590,7 @@ internal sealed partial class TrackQueueView : Grid
         EditingChanged?.Invoke(editing);
         UpdateQueueViewport();
         _queueScroll.Refresh(force: true);
+        ArmQueueReturn();
     }
 
     private int IndexOf(TrackFile file)
