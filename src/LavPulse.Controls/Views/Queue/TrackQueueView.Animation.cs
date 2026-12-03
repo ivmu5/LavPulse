@@ -258,6 +258,7 @@ internal sealed partial class TrackQueueView
     public void Reset()
     {
         _rowAnimationsEnabled = false;
+        StopQueueReturn();
         // A temporary unload or loss of visibility is not an editor navigation action.
         DismissDeleteAction();
         EndDrag();
@@ -270,6 +271,7 @@ internal sealed partial class TrackQueueView
     {
         _rowAnimationsEnabled = true;
         ScheduleQueuePosition();
+        ArmQueueReturn();
         SyncRowClock();
     }
 
