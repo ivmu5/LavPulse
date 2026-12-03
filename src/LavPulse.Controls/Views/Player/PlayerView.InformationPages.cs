@@ -6,7 +6,7 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerView
 {
     private readonly Grid _informationHost = new() { IsVisible = false, IsClippedToBounds = true };
-    private (TaskCompletionSource<string?> Result, ContentView Host)? _pausedTrackEditor;
+    private TaskCompletionSource<string?>? _trackEditorResult;
     private InformationPage? CurrentInformationPage => _informationHost.Children.LastOrDefault() as InformationPage;
 
     /// <summary>Requests a full track information page from the application.</summary>
@@ -20,6 +20,7 @@ public sealed partial class PlayerView
     {
         if (CurrentInformationPage is not { } page) return false;
         CloseTrackDetail();
+        TryDismissActionOverlay();
         if (page.Chart is { } chart)
         {
             chart.AnimationChanged -= SyncUiFrames;
@@ -27,7 +28,6 @@ public sealed partial class PlayerView
             chart.ReleaseGraphics();
             if (ReferenceEquals(_storageChart, chart)) _storageChart = null;
         }
-        page.OnClosed?.Invoke();
         _informationHost.Remove(page);
         if (CurrentInformationPage is { } previous) previous.IsVisible = true;
         else
@@ -35,39 +35,21 @@ public sealed partial class PlayerView
             _informationHost.IsVisible = false;
             _panelHost.IsVisible = _panelHost.Content is not null;
             _body.IsVisible = !_panelHost.IsVisible;
-            if (_pausedTrackEditor is { } editor)
-            {
-                _pausedTrackEditor = null;
-                this.Remove(_actionOverlayHost);
-                _actionOverlayHost = editor.Host;
-                if (!editor.Result.Task.IsCompleted && editor.Host.Content is { } content)
-                    PresentActionOverlay(editor.Result, content);
-            }
+
         }
         SectionTitleChanged?.Invoke();
         SyncUiFrames();
+        page.OnClosed?.Invoke();
         return true;
     }
 
     private void PushInformationPage(InformationPage page)
     {
         CloseTrackDetail();
+        TryDismissActionOverlay();
         if (CurrentInformationPage is { } previous) previous.IsVisible = false;
         else
         {
-            if (HasTrackEditor && _actionOverlayResult is { } editing)
-            {
-                // Preserve the attached editor, including the native scroll and text state.
-                _pausedTrackEditor = (editing, _actionOverlayHost);
-                _actionOverlayResult = null;
-                _actionOverlayHost.IsVisible = false;
-                _actionOverlayHost = new ContentView { IsVisible = false, ZIndex = 100 };
-                this.Add(_actionOverlayHost);
-                _actionInput?.Dispose();
-                _actionInput = null;
-                _actionCoversDetail = false;
-            }
-            else TryDismissActionOverlay();
             _body.IsVisible = _panelHost.IsVisible = false;
             _informationHost.IsVisible = true;
         }
@@ -207,9 +189,16 @@ public sealed partial class PlayerView
         public StorageChartView? Chart { get; init; }
         public Action? OnClosed { get; init; }
 
-        public InformationPage(string title, View content, Action close)
+        public InformationPage(string title, View content, Action close, bool centered = false)
         {
             Title = title;
+            if (centered)
+            {
+                HorizontalOptions = LayoutOptions.Center;
+                VerticalOptions = LayoutOptions.Center;
+                MaximumWidthRequest = AdaptivePanelLayout.MaximumWidth;
+                MaximumHeightRequest = 780;
+            }
             Padding = new Thickness(12, 12, 12, 8);
 #if WINDOWS
             Padding = new Thickness(16, 12 + WindowsWindowChrome.ContentInset, 16, 8);
