@@ -1,10 +1,11 @@
 <Project>
   <PropertyGroup>
     <!-- Keep the app, platform packages and portable regression checks on the same version. -->
-    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">0.26.12.1</LaveyanaMauiUiVersion>
+    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">0.26.12.2</LaveyanaMauiUiVersion>
     <UseSharedLaveyanaUi Condition="'$(UseSharedLaveyanaUi)' == ''">true</UseSharedLaveyanaUi>
     <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVEYANA_SHARED_UI</DefineConstants>
-    <!-- Source builds can test the APIs prepared for the next coordinated UI package version. -->
+    <!-- List search and sorting are available in the published 0.26.12.2 packages. Keep an explicit opt-out for regression checks. -->
+    <EnableSharedListQueries Condition="'$(EnableSharedListQueries)' == '' and '$(UseSharedLaveyanaUi)' == 'true'">true</EnableSharedListQueries>
     <DefineConstants Condition="'$(EnableSharedListQueries)' == 'true'">$(DefineConstants);LAVPULSE_NEXT_SHARED_UI</DefineConstants>
   </PropertyGroup>
 </Project>
