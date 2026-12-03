@@ -13,7 +13,8 @@ internal sealed partial class CatalogBrowserView : Grid
     private readonly Func<ArtistCreditDraft, Task>? _openArtist;
     private readonly TrackListView<VisibleRow, CatalogRow> _list;
     private readonly HashSet<Guid> _expanded = [];
-    private readonly Picker _mode = new();
+    private readonly Button _mode = MixerStyle.Button("Композиции ▾");
+    private int _modeIndex;
     private readonly Label _status = MixerStyle.Label("", 12, MixerColor.Muted);
     private CatalogTreeNode[] _roots = [];
     public bool IsBusy { get; private set; }
@@ -33,9 +34,7 @@ internal sealed partial class CatalogBrowserView : Grid
         RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)];
 #endif
         RowSpacing = 6;
-        foreach (var text in new[] { "Композиции", "Все треки", "Исполнители" }) _mode.Items.Add(text);
-        MixerStyle.UseColor(_mode, Picker.TextColorProperty, MixerColor.Text);
-        _mode.SelectedIndex = 0;
+        string[] modes = ["Композиции", "Все треки", "Исполнители"];
         _list = new TrackListView<VisibleRow, CatalogRow>(() => new CatalogRow(this), (row, item, _) => row.Bind(item), row => row.Bind(null));
         this.Add(_mode);
 #if LAVPULSE_NEXT_SHARED_UI
@@ -46,7 +45,15 @@ internal sealed partial class CatalogBrowserView : Grid
         this.Add(_list, row: 1);
         this.Add(_status, row: 2);
 #endif
-        _mode.SelectedIndexChanged += (_, _) => Publish();
+        _mode.Clicked += async (_, _) =>
+        {
+            var choice = await PlayerView.ChooseDropdownAsync(_mode, "Вид каталога",
+                modes.Select((mode, i) => new ActionMenuOption(i.ToString(), mode, Selected: i == _modeIndex)).ToArray());
+            if (!int.TryParse(choice, out int index) || index == _modeIndex || _token.IsCancellationRequested) return;
+            _modeIndex = index;
+            _mode.Text = modes[index] + " ▾";
+            Publish();
+        };
     }
 
     private int _reloadGeneration;
@@ -86,8 +93,8 @@ internal sealed partial class CatalogBrowserView : Grid
     {
         if (_token.IsCancellationRequested) return;
         var roots = _roots;
-        if (_mode.SelectedIndex == 1) roots = FlattenFiles();
-        if (_mode.SelectedIndex == 2)
+        if (_modeIndex == 1) roots = FlattenFiles();
+        if (_modeIndex == 2)
         {
             var all = FlattenFiles();
             roots = all.SelectMany(n => n.Credits.Select(a => (Artist: a, Node: n)))
@@ -180,8 +187,8 @@ internal sealed partial class CatalogBrowserView : Grid
         {
             if (_owner.IsBusy || _row is not { } row) return;
             if (row.Node.File is not null && _owner._menu is { } menu)
-                await _owner.ExecuteAsync(row, menu, true);
-            else if (_owner._mode.SelectedIndex == 2 && row.Depth == 0 && row.Node.Id != Guid.Empty &&
+                await _owner.ExecuteAsync(row, menu, !_owner._readOnly);
+            else if (_owner._modeIndex == 2 && row.Depth == 0 && row.Node.Id != Guid.Empty &&
                 _owner._openArtist is { } open)
                 await open(new(row.Node.Title, ArtistId: row.Node.Id));
         }
@@ -193,13 +200,15 @@ internal sealed partial class CatalogBrowserView : Grid
             var node = row.Node;
             Margin = new Thickness(Math.Min(row.Depth, MixerStyle.IsPhone ? 4 : 8) * 12, 0, 0, 0);
             _title.Text = node.Title;
-            _detail.Text = (node.Artist ?? "") + (node.File is null && _owner._mode.SelectedIndex == 0 ? " · Без оригинального аудио" : "") +
+            _detail.Text = (node.Artist ?? "") + (node.File is null && _owner._modeIndex == 0 ? " · Без оригинального аудио" : "") +
                 (node.Children.Length > 0 ? $" · {node.Children.Length} версий" : "");
             _expand.Text = node.Children.Length == 0 ? "·" : row.Expanded ? "⌄" : "›";
             _expand.IsEnabled = node.Children.Length > 0;
             _play.IsVisible = _add.IsVisible = _edit.IsVisible = !_owner._readOnly && node.File is not null;
-            _menuButton.IsVisible = !_owner._readOnly && (node.File is not null && _owner._menu is not null ||
-                _owner._mode.SelectedIndex == 2 && row.Depth == 0 && node.Id != Guid.Empty && _owner._openArtist is not null);
+            _menuButton.IsVisible = node.File is not null && _owner._menu is not null ||
+                _owner._modeIndex == 2 && row.Depth == 0 && node.Id != Guid.Empty && _owner._openArtist is not null;
+            _menuButton.Text = _owner._readOnly ? "Открыть" : "⋯";
+            _menuButton.WidthRequest = _owner._readOnly ? 82 : 34;
             MixerStyle.UseColor(this, BackgroundColorProperty, MixerColor.Card);
         }
     }

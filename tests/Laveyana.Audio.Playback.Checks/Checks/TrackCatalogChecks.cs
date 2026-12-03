@@ -53,6 +53,13 @@ internal static partial class Program
             bandProfile.Compositions[0].Id == virtualRoot.Id, "Artist profile lost the recording hierarchy.");
         var nested = next.Recordings.Single(r => r.ParentId == remixId);
         Require(nested.Id != remixId && next.Recordings.Length == 4, "Nested version or unrelated composition incorrectly grouped.");
+        var (recording, related) = await store.ReadRecordingDetailsAsync(variant, default);
+        Require(recording is { Title: "Song" } && related.Length == 2 &&
+            related.Any(row => row.File?.LocalPath == remix.LocalPath) &&
+            related.Any(row => row.File?.LocalPath == original.LocalPath) &&
+            related.All(row => row.File?.LocalPath != independent.LocalPath),
+            "Recording info must find the nested version family without linking another artist's song.");
+
         var tree = await store.ReadCatalogTreeAsync(default);
         var work = tree.Single(t => t.Id == virtualRoot.Id);
         Require(work.File is not null && work.Children.Single().Children.Single().Id == nested.Id,
