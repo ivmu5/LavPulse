@@ -74,7 +74,8 @@ public sealed partial class PlayerView
     // An independent overlay preserves the editor's draft and native text controls.
     // Back closes the detail first; never wait on the editor's own completion.
     internal async Task ShowTrackDetailAsync(View content, string heading, CancellationToken token,
-        double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false, View? feedbackTrigger = null)
+        double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false, View? feedbackTrigger = null,
+        bool dismissOutside = false)
     {
         if (_closeTrackDetail is not null || token.IsCancellationRequested) return;
         bool radial = content is AnalysisFeedbackMenu;
@@ -98,10 +99,12 @@ public sealed partial class PlayerView
             MixerStyle.StyleCard(card, layout);
             MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
         }
-        var overlay = new Grid { Padding = radial ? new Thickness(0) : new Thickness(10) };
-        if (radial || anchor.HasValue)
+        // For dropdowns, let the scrim reach the window edges even if anchoring failed.
+        var overlay = new Grid { Padding = radial || dismissOutside ? new Thickness(0) : new Thickness(10) };
+        if (dismissOutside && !radial) card.Margin = new Thickness(10);
+        if (radial || anchor.HasValue || dismissOutside)
         {
-            var outside = new BoxView { Color = Colors.Transparent };
+            var outside = new BoxView { Color = Color.FromRgba(0, 0, 0, 1) };
             var dismiss = new TapGestureRecognizer();
             dismiss.Tapped += (_, _) => RequestCloseTrackDetail();
             outside.GestureRecognizers.Add(dismiss);
