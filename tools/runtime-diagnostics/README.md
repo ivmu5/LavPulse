@@ -45,13 +45,12 @@ The `LavPulse.Deck` tag records incoming deck preparation, binding, animation sc
 
 ## Unexpected Windows process exit during a deck transition
 
-The low-frequency transition log is written to `%LOCALAPPDATA%\LavPulse\Diagnostics\playback-ui.log` (the resolved application-local path may be redirected by Windows packaging). It retains the current and previous 512 KiB log files. It records startup, deck/cover binding, first waveform/cursor drawing, and unhandled WinUI and AppDomain exceptions without suppressing them. A native fail-fast may bypass all managed handlers.
+In Settings → Diagnostics, export Interface, Audio and Errors around the time of the failure. Research mode records the first waveform and cursor draw milestones. Managed exception records contain the exception type and HRESULT. A native fail-fast can leave a partial last line or terminate before the current batch is stored.
 
-Immediately after reproducing the exit, collect the Windows Application event log and the transition log:
+Check the Windows Application log around the same timestamp.
 
 ```powershell
 Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000,1001,1026;StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction SilentlyContinue | Format-List TimeCreated,Id,ProviderName,Message
-Get-Content "$env:LOCALAPPDATA\LavPulse\Diagnostics\playback-ui.log" -Tail 100
 ```
 
 In Visual Studio, enable native code debugging for the Windows launch profile and configure Win32/C++ exception breaks if managed debugging does not stop. Use the faulting module and exception code before making further changes. Do not remove library data or PCM files as a crash diagnostic. Review logs before sharing.

@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
+    <Compile Include="../../samples/LavPulse/Diagnostics/DiagnosticSession*.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Queue/PlaybackQueue.cs" Link="PlaybackQueue.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Import/TrackFolderReader.cs" Link="TrackFolderReader.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Import/SystemAudioFileName.cs" Link="SystemAudioFileName.cs" />

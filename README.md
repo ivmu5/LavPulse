@@ -130,6 +130,8 @@ The 56-band master spectrum uses a 4096-frame FFT with a 1024-frame hop. Frequen
 
 ## Diagnostics
 
+Settings → Diagnostics manages a local event journal. Basic collection starts enabled. Extended adds aggregate frame and render timings. Research includes waveform milestones and alternate tempo candidates. Choose categories, set a storage limit and retention period, clear events, or export a ZIP for a date range, session, operation or the current track. The export preview estimates uncompressed size. Track identifiers are opt-in.
+
 Performance sessions in Settings → Reports offer a bounded timeline at 1, 5, 15 or 60 seconds. Expanded collection includes actual master-spectrum Draw calls, recent PCM counters and process memory. Export to JSON or ZIP, or copy JSON. [Runtime diagnostics](docs/local-runtime-diagnostics.md)
 
 Use the deck's Rhythm button to tap beats manually, and mark problematic or strong-rhythm intervals with comments. The deck can display a locally adapted grid when user taps and audio onsets agree. Playback and automix use the original analysis. Settings → Diagnostic reports can export ZIP or clear reports. The optional “Export with audio” checkbox is off by default; all numerical diagnostics are retained in either mode. The separate annotation export includes raw taps, comments and saved summaries without decoding tracks. Full ZIP export includes a fresh numerical analysis trace: waveforms, onsets, tempo evidence, predicted/confirmed beats, section attempts, local keys, downbeats, loudness and energy/structure CSVs.

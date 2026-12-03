@@ -79,7 +79,7 @@ public sealed partial class PlayerView
         try { DrawUiFrameCore(time); }
         catch (Exception ex)
         {
-            TraceDeckTransition("display callback failed: " + ex);
+            PlaybackUiDiagnostics.RecordFailure("display.callback", ex);
             throw;
         }
     }

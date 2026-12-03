@@ -70,6 +70,7 @@ internal static partial class Program
             CheckSystemAudioFileNames();
             await CheckImportMetadataAsync(directory);
             await CheckTrackCatalogAsync(directory);
+            await CheckContinuousDiagnosticsAsync(directory);
             CheckQueuePreservesOrderOnDirectSelection();
             CheckQueueChangesDuringPreparation();
             CheckQueueClear();

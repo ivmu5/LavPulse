@@ -200,6 +200,7 @@ public sealed partial class PlayerView
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.ActionMenu");
 #endif
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
         var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool compact = choices.Count > 0;
         bool dropdown = dropdownAnchor is { } r && double.IsFinite(r.X) && double.IsFinite(r.Y) &&
@@ -304,6 +305,7 @@ public sealed partial class PlayerView
             card.TranslationY = y;
             if (revealed) return;
             revealed = true;
+            PlaybackUiDiagnostics.Measure("overlay.ready", "anchored", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             bool upward = dropdown ? y + card.Height <= dropdownAnchor!.Value.Top :
                 y + card.Height <= point.Y;
             _overlayReveal = new OverlayRevealMotion(card, layout, upward);
@@ -314,6 +316,8 @@ public sealed partial class PlayerView
         _placeActionMenu = Place;
         PresentActionOverlay(result, overlay);
         Place();
+        if (!anchored)
+            PlaybackUiDiagnostics.Measure("overlay.ready", "centered", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return result.Task;
     }
 

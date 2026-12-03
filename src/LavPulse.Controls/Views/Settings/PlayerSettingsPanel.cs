@@ -4,11 +4,7 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerSettingsPanel : ContentView
 {
     private readonly Action<PlayerSettings>? _previewAppearance;
-#if WINDOWS
-    private const int SectionCount = 9;
-#else
-    private const int SectionCount = 8;
-#endif
+    private const int SectionCount = 10;
     private readonly ContentView[] _sectionHosts = new ContentView[SectionCount];
     private readonly Button[] _sectionButtons = new Button[SectionCount];
     private readonly IReadOnlyList<LibraryStorageOption> _storageOptions;
@@ -19,6 +15,7 @@ public sealed partial class PlayerSettingsPanel : ContentView
     private readonly Func<Task<string>>? _clearReports;
     private readonly Func<Task<string?>>? _openDefaultApps;
     private readonly Func<View>? _performanceReport;
+    private readonly Func<View>? _diagnostics;
     private readonly List<NumericSettingInput> _visibleNumbers = [];
     private readonly Grid _settingsLayout;
     private readonly ContentView _wideSectionHost = new();
@@ -38,7 +35,7 @@ public sealed partial class PlayerSettingsPanel : ContentView
         Func<Task<string>>? reportSummary = null,
         Func<Task<string>>? clearReports = null,
         string? appVersion = null,
-        Func<Task<string?>>? openDefaultApps = null, Func<View>? performanceReport = null)
+        Func<Task<string?>>? openDefaultApps = null, Func<View>? performanceReport = null, Func<View>? diagnostics = null)
     {
         _settings = settings;
         _exportReportZip = exportReportZip;
@@ -46,6 +43,7 @@ public sealed partial class PlayerSettingsPanel : ContentView
         _clearReports = clearReports;
         _openDefaultApps = openDefaultApps;
         _performanceReport = performanceReport;
+        _diagnostics = diagnostics;
         _storageOptions = storageOptions ?? [];
         _pickStorageFolder = pickStorageFolder;
         _previewAppearance = previewAppearance;
@@ -70,14 +68,14 @@ public sealed partial class PlayerSettingsPanel : ContentView
         _detailScroll.Content = _wideSectionHost;
         var detail = _detailScroll;
         string[] names = ["Воспроизведение", "Деки и волны", "Темы и цвета", "Интерфейс и FPS", "Мастер-спектр",
-            "Анализ треков", "Хранилище", "Отчёты"
-#if WINDOWS
-            , "Уведомления"
-#endif
-            ];
+            "Анализ треков", "Хранилище", "Отчёты", "Диагностика", "Уведомления"];
         for (int index = 0; index < names.Length; index++)
         {
             int section = index;
+            if (section == 8 && _diagnostics is null) continue;
+#if !WINDOWS
+            if (section == 9) continue;
+#endif
             string? group = index switch
             {
                 0 => "Плеер",
@@ -238,16 +236,18 @@ public sealed partial class PlayerSettingsPanel : ContentView
             4 => CreateSpectrumSection(),
             5 => CreateAnalysisSection(),
             6 => CreateStorageSection(),
+            8 => _diagnostics?.Invoke(),
 #if WINDOWS
-            8 => CreateNotificationSection(),
+            9 => CreateNotificationSection(),
 #endif
             _ => CreateReportSection()
         };
         for (int section = 0; section < _sectionButtons.Length; section++)
         {
             bool selected = section == index;
-            MixerStyle.UseColor(_sectionButtons[section], BackgroundColorProperty, selected ? MixerColor.Selected : MixerColor.Button);
-            _sectionButtons[section].FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None;
+            if (_sectionButtons[section] is not { } button) continue;
+            MixerStyle.UseColor(button, BackgroundColorProperty, selected ? MixerColor.Selected : MixerColor.Button);
+            button.FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None;
         }
         _loading = false;
         if (_wide) _ = ScrollSectionToStartAsync();

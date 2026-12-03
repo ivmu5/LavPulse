@@ -107,7 +107,11 @@ public sealed partial class MainPage
             finally
             {
                 try { await _library.CloseAsync(); }
-                finally { _lifetime.Dispose(); }
+                finally
+                {
+                    try { await CloseDiagnosticsAsync(); }
+                    finally { _lifetime.Dispose(); }
+                }
             }
         }
     }

@@ -67,6 +67,7 @@ public sealed partial class MainPage : ContentPage
         var preparation = new TrackPreparation(_trackStore.PcmDirectory);
 #endif
         _library = new PlayerLibrary(preparation, _trackStore, _lifetime.Token);
+        InitializeDiagnostics();
         _trackStore.TrackStorageChanged += OnTrackStorageChanged;
         if (AppLibraryStorage.StartupError is { } storageError)
             _view.Status.Text = $"Хранилище: {storageError}";
@@ -126,10 +127,11 @@ public sealed partial class MainPage : ContentPage
             {
                 UpdatePositions();
                 ProcessSystemTrackRequests();
+                SamplePlaybackDiagnostics();
             }
             catch (Exception ex)
             {
-                global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.Record("Position", ex.ToString());
+                global::Laveyana.LavPulse.Controls.PlaybackUiDiagnostics.RecordFailure("position.update", ex);
 #if ANDROID
                 global::Android.Util.Log.Error("LavPulse.Deck", "Position update failed: " + ex);
 #endif

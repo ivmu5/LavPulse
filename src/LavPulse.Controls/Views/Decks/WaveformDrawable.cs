@@ -108,7 +108,7 @@ internal sealed class WaveformDrawable : IDrawable
             _traceFirstWave = false;
             PlaybackUiDiagnostics.Record("Waveform", $"first draw begin detailed={Detailed} frames={waveform.TotalFrames} points={waveform.Points.Count} framesPerPoint={waveform.FramesPerPoint}");
             try { DrawCore(canvas, bounds); }
-            catch (Exception ex) { PlaybackUiDiagnostics.Record("Waveform", ex.ToString()); throw; }
+            catch (Exception ex) { PlaybackUiDiagnostics.RecordFailure("waveform.draw", ex); throw; }
             PlaybackUiDiagnostics.Record("Waveform", $"first draw end detailed={Detailed}");
             return;
         }
@@ -434,7 +434,7 @@ internal sealed class WaveformDrawable : IDrawable
                 waveform._traceFirstCursor = false;
                 PlaybackUiDiagnostics.Record("Waveform", $"first cursor begin detailed={waveform.Detailed}");
                 try { waveform.DrawCursor(canvas, bounds); }
-                catch (Exception ex) { PlaybackUiDiagnostics.Record("Waveform", ex.ToString()); throw; }
+                catch (Exception ex) { PlaybackUiDiagnostics.RecordFailure("waveform.draw", ex); throw; }
                 PlaybackUiDiagnostics.Record("Waveform", $"first cursor end detailed={waveform.Detailed}");
                 return;
             }
