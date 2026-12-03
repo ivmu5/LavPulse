@@ -21,7 +21,11 @@ internal sealed partial class TrackQueueView
     private bool CanFollowTrack => _dragging is null && (IsEditing
         ? QueueViewport.CanFollow(_lastEditorInteraction, Stopwatch.GetTimestamp()) : PlayerQueueIdle);
 
+#if LAVPULSE_NEXT_SHARED_UI
+    private double TrackRowsHeight => TrackListLayout.RowsHeight(_visibleTracks.Count);
+#else
     private double TrackRowsHeight => TrackListLayout.RowsHeight(_tracks.Count);
+#endif
 
     private void OnQueueScrolled(object? sender, ScrolledEventArgs args)
     {

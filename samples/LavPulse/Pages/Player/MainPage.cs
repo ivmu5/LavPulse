@@ -98,6 +98,10 @@ public sealed partial class MainPage : ContentPage
         _view.QueueMoveRequested += async (from, to, after) => await MoveQueueAsync(from, to, after);
         _view.QueueRemoveRequested += async file => await RemoveQueueTrackAsync(file);
         _view.QueueActionsRequested = ShowQueueActionsAsync;
+#if LAVPULSE_NEXT_SHARED_UI
+        _view.ConfigureQueueSearch(file => _library.GetDisplayMetadata(file) ??
+            (_library.GetMetadata(file) is { } tags ? new TrackDisplayMetadata(tags.Title, tags.Artist) : null));
+#endif
         _view.TrackDetailsRequested = ReadTrackDetailsAsync;
         _view.ArtistRequested = OpenArtistAsync;
         _view.ConfigureTrackCardDetails(CurrentArtistCredits, CurrentStorageSummaryAsync, CurrentTrackInfoAsync, CurrentTrackMenuAsync);

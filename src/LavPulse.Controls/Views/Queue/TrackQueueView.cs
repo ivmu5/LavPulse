@@ -137,6 +137,9 @@ internal sealed partial class TrackQueueView : Grid
             Spacing = 7,
             Children = { _feedSelector, _editorHeader, _editorHint, _queueScroll, _recommendations }
         };
+#if LAVPULSE_NEXT_SHARED_UI
+        AddQueryBars();
+#endif
         _editorHeader.SizeChanged += (_, _) => UpdateQueueViewport();
         _editorHint.SizeChanged += (_, _) => UpdateQueueViewport();
         _feedSelector.SizeChanged += (_, _) => UpdateQueueViewport();
@@ -344,6 +347,9 @@ internal sealed partial class TrackQueueView : Grid
             ? (_editorHeader.IsVisible ? Math.Max(_wideEditor ? 20 : 44, _editorHeader.Height) + _queue.Spacing : 0)
                 + (_editorHint.IsVisible ? Math.Max(16, _editorHint.Height) + _queue.Spacing : 0)
             : Math.Max(0, _feedSelector.Height);
+#if LAVPULSE_NEXT_SHARED_UI
+        if (ActiveQuery.IsVisible) header += Math.Max(42, ActiveQuery.Height) + _queue.Spacing;
+#endif
         double footer = IsEditing && !_doneOnRail ? Math.Max(44, _editorDone.Height) : 0;
         double available = Height > 0 ? Math.Max(0, Height - header - footer - _queue.Spacing) : ViewportHeight;
         double maximum = IsEditing ? available : Math.Min(available, ViewportHeight);
@@ -420,6 +426,9 @@ internal sealed partial class TrackQueueView : Grid
         _showRecommendations = show;
         _queueScroll.IsVisible = !show;
         _recommendations.IsVisible = show;
+#if LAVPULSE_NEXT_SHARED_UI
+        UpdateQueryBars();
+#endif
         SetTabColors();
         if (!show)
         {
@@ -453,6 +462,9 @@ internal sealed partial class TrackQueueView : Grid
     {
         if (!ReferenceEquals(_currentTrack, current))
             _followingTrack = current is not null && ((_switchingViewport && IsEditing) || CanFollowTrack);
+#if LAVPULSE_NEXT_SHARED_UI
+        bool sourceChanged = !ReferenceEquals(_tracks, tracks);
+#endif
         _tracks = tracks;
         _checkedTracks.RemoveWhere(file => !tracks.Contains(file));
         UpdateEditorActions();
@@ -460,8 +472,12 @@ internal sealed partial class TrackQueueView : Grid
         _currentTrack = current;
         _playedCount = playedCount;
         _readRow = read;
-        UpdateQueueViewport();
+#if LAVPULSE_NEXT_SHARED_UI
+        UpdateSearchSource(_tracks, sourceChanged);
+#else
         _queueScroll.SetItems(_tracks, "Очередь пуста");
+#endif
+        UpdateQueueViewport();
     }
 
     private void BindRow(QueueTrackRow row, TrackFile file, int index)
@@ -469,8 +485,13 @@ internal sealed partial class TrackQueueView : Grid
         row.Bind(file, index);
         row.SetEditorActions(IsEditing, false);
         row.SetSelectionMark(IsEditing, _checkedTracks.Contains(file));
+#if LAVPULSE_NEXT_SHARED_UI
+        int queueIndex = _actualIndexes.GetValueOrDefault(file, index);
+#else
+        int queueIndex = index;
+#endif
         if (_readRow is { } read)
-            row.Show(read(file), ReferenceEquals(file, _currentTrack), index < _playedCount, _theme);
+            row.Show(read(file), ReferenceEquals(file, _currentTrack), queueIndex < _playedCount, _theme);
     }
 
     private void ReleaseRow(QueueTrackRow row)
@@ -560,6 +581,9 @@ internal sealed partial class TrackQueueView : Grid
         Grid.SetColumnSpan(_right, editing ? 3 : 1);
         if (editing) _right.Margin = new Thickness(0);
         else UpdatePlaybackColumns();
+#if LAVPULSE_NEXT_SHARED_UI
+        UpdateQueryBars();
+#endif
         EditingChanged?.Invoke(editing);
         UpdateQueueViewport();
         _queueScroll.Refresh(force: true);
@@ -567,9 +591,14 @@ internal sealed partial class TrackQueueView : Grid
 
     private int IndexOf(TrackFile file)
     {
-        for (int i = 0; i < _tracks.Count; i++)
+#if LAVPULSE_NEXT_SHARED_UI
+        var rows = _visibleTracks;
+#else
+        var rows = _tracks;
+#endif
+        for (int i = 0; i < rows.Count; i++)
         {
-            if (ReferenceEquals(_tracks[i], file)) return i;
+            if (ReferenceEquals(rows[i], file)) return i;
         }
         return -1;
     }

@@ -40,6 +40,9 @@ public sealed partial class TrackLibraryPanel
         }
 
         _token.ThrowIfCancellationRequested();
+#if LAVPULSE_NEXT_SHARED_UI
+        ResetSearchForest();
+#endif
         ResetFolderSizes();
         _metadataCache.Clear();
         _rows.Clear();
@@ -80,6 +83,17 @@ public sealed partial class TrackLibraryPanel
 
     private async Task SelectAsync(TreeRow row)
     {
+#if LAVPULSE_NEXT_SHARED_UI
+        if (_listQuery.IsFiltered)
+        {
+            if (_selected is { } prior && prior != row) { prior.Selected = false; prior.Refresh(); }
+            _selected = row;
+            row.Selected = true;
+            row.Refresh();
+            _message.Text = "";
+            return;
+        }
+#endif
         bool collapsePinned = row.File is null && row.Expanded && _tree.IsPinned(row);
         if (row.File is null)
         {

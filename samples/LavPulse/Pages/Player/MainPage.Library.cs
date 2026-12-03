@@ -17,6 +17,9 @@ public sealed partial class MainPage
             RemoveLibrarySelectionAsync, ClosePanel, _lifetime.Token,
             _trackStore.ReadTrackStorageSizeAsync, _settings.ScanReturnSeconds));
         if (library is null) return false;
+#if LAVPULSE_NEXT_SHARED_UI
+        library.ConfigureSearchMetadata(_library.GetDisplayMetadata);
+#endif
 #if WINDOWS
         library.BackgroundScanRequested = StartLibraryNotificationScan;
 #endif

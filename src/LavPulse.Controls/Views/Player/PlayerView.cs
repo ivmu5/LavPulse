@@ -449,6 +449,12 @@ public sealed partial class PlayerView : Grid
         if (themeChanged) ThemeChanged?.Invoke(theme);
     }
 
+#if LAVPULSE_NEXT_SHARED_UI
+    public void ConfigureQueueSearch(Func<TrackFile, TrackDisplayMetadata?> metadata) => _queue.SearchMetadata = metadata;
+    public bool TryClearFocusedListSearch() => Panel is TrackLibraryPanel library
+        ? library.TryClearFocusedSearch() : Panel is null && _queue.TryClearFocusedSearch();
+#endif
+
     public void ShowQueue(IReadOnlyList<TrackFile> tracks, TrackFile? current, TrackFile? next, int playedCount, Func<TrackFile, QueueTrackItem> read)
         => ShowQueue(tracks, current, playedCount, read);
 

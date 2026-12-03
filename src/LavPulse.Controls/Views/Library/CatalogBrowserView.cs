@@ -3,7 +3,7 @@ using Laveyana.Audio.Playback;
 
 namespace Laveyana.LavPulse.Controls;
 
-internal sealed class CatalogBrowserView : Grid
+internal sealed partial class CatalogBrowserView : Grid
 {
     private readonly Func<CancellationToken, Task<CatalogTreeNode[]>> _load;
     private readonly Func<TrackFile, Task> _edit, _add, _play;
@@ -27,13 +27,25 @@ internal sealed class CatalogBrowserView : Grid
     {
         _load = load; _edit = edit; _add = add; _play = play; _token = token;
         _readOnly = readOnly; _mode.IsVisible = !profileMode; _menu = menu; _openArtist = openArtist;
+#if LAVPULSE_NEXT_SHARED_UI
+        RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)];
+#else
         RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)];
+#endif
         RowSpacing = 6;
         foreach (var text in new[] { "Композиции", "Все треки", "Исполнители" }) _mode.Items.Add(text);
         MixerStyle.UseColor(_mode, Picker.TextColorProperty, MixerColor.Text);
         _mode.SelectedIndex = 0;
         _list = new TrackListView<VisibleRow, CatalogRow>(() => new CatalogRow(this), (row, item, _) => row.Bind(item), row => row.Bind(null));
-        this.Add(_mode); this.Add(_list, row: 1); this.Add(_status, row: 2);
+        this.Add(_mode);
+#if LAVPULSE_NEXT_SHARED_UI
+        AddCatalogueQueries(profileMode);
+        this.Add(_list, row: 2);
+        this.Add(_status, row: 3);
+#else
+        this.Add(_list, row: 1);
+        this.Add(_status, row: 2);
+#endif
         _mode.SelectedIndexChanged += (_, _) => Publish();
     }
 
@@ -53,6 +65,9 @@ internal sealed class CatalogBrowserView : Grid
     {
         _reloadGeneration++;
         _roots = []; _expanded.Clear(); _list.SetItems([]);
+#if LAVPULSE_NEXT_SHARED_UI
+        QueryCatalogue([]);
+#endif
     }
 
     private CatalogTreeNode[] FlattenFiles()
@@ -82,6 +97,9 @@ internal sealed class CatalogBrowserView : Grid
             var unknown = all.Where(n => n.Credits.Length == 0).ToArray();
             if (unknown.Length > 0) roots = [.. roots, new(Guid.Empty, "Неизвестный исполнитель", null, null, unknown)];
         }
+#if LAVPULSE_NEXT_SHARED_UI
+        QueryCatalogue(roots);
+#else
         var rows = new List<VisibleRow>();
         var parents = new List<int>();
         var work = new Stack<(CatalogTreeNode Node, int Depth, int Parent)>();
@@ -95,12 +113,16 @@ internal sealed class CatalogBrowserView : Grid
                 foreach (var child in item.Node.Children.Reverse()) work.Push((child, item.Depth + 1, index));
         }
         _list.SetItems(rows, "Нет треков", parents.ToArray());
+#endif
         _status.Text = $"{roots.Length} групп · {FlattenFiles().Length} аудиозаписей";
     }
 
     private void Toggle(VisibleRow row)
     {
         if (IsBusy || row.Node.Children.Length == 0) return;
+#if LAVPULSE_NEXT_SHARED_UI
+        if (_listQuery.IsFiltered) return;
+#endif
         if (!_expanded.Add(row.Node.Id)) _expanded.Remove(row.Node.Id);
         Publish();
     }
