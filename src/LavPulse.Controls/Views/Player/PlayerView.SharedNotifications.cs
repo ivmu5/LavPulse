@@ -73,7 +73,11 @@ public sealed partial class PlayerView
             ExpandDetails = "Развернуть уведомление",
             CollapseDetails = "Свернуть уведомление"
         };
-#if WINDOWS
+#if LAVPULSE_NEXT_SHARED_UI && WINDOWS
+        _notificationHost = new UiNotificationHost(this, style, () => WindowsWindowChrome.ContentInset, SyncUiFrames);
+#elif LAVPULSE_NEXT_SHARED_UI
+        _notificationHost = new UiNotificationHost(this, style, null, SyncUiFrames);
+#elif WINDOWS
         _notificationHost = new UiNotificationHost(this, style, () => WindowsWindowChrome.ContentInset);
 #else
         _notificationHost = new UiNotificationHost(this, style);

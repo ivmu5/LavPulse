@@ -51,6 +51,9 @@ public sealed partial class PlayerView
     public void RestartDisplayClock()
     {
         _uiFramesSuspended = false;
+#if LAVPULSE_NEXT_SHARED_UI
+        _notificationHost?.PauseDisplayFrames(false);
+#endif
         SyncUiFrames();
         Spectrum.RestartDisplayClock();
     }
@@ -59,7 +62,12 @@ public sealed partial class PlayerView
     {
         if (_uiFramesSuspended && (_detailMotion is not null || _storageChart?.NeedsFrames == true || _feedbackMenu?.NeedsFrames == true))
             FinishDetailFrames();
-        bool needed = !_uiFramesSuspended && (_overlayReveal is not null || _detailMotion is not null || _storageChart?.NeedsFrames == true ||
+#if LAVPULSE_NEXT_SHARED_UI
+        bool notificationFrames = _notificationHost?.NeedsDisplayFrames == true;
+#else
+        const bool notificationFrames = false;
+#endif
+        bool needed = !_uiFramesSuspended && (notificationFrames || _overlayReveal is not null || _detailMotion is not null || _storageChart?.NeedsFrames == true ||
             _feedbackMenu?.NeedsFrames == true || (Panel switch
         {
             TrackLibraryPanel library => library.NeedsScanFrames,
@@ -86,6 +94,9 @@ public sealed partial class PlayerView
 
     private void DrawUiFrameCore(double time)
     {
+#if LAVPULSE_NEXT_SHARED_UI
+        _notificationHost?.AdvanceDisplayFrame(time);
+#endif
         AdvanceOverlayReveal(time);
         AdvanceDetailFrames(time);
         if (Panel is TrackLibraryPanel library)
@@ -321,6 +332,9 @@ public sealed partial class PlayerView
     {
         CancelPreviousHold();
         _uiFramesSuspended = true;
+#if LAVPULSE_NEXT_SHARED_UI
+        _notificationHost?.PauseDisplayFrames(true);
+#endif
         FinishOverlayReveal();
         FinishDetailFrames();
         Spectrum.Stop();
