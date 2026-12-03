@@ -107,7 +107,6 @@ public sealed partial class PlayerView
             outside.GestureRecognizers.Add(dismiss);
             overlay.Add(outside);
         }
-        if (!radial) MixerStyle.UseColor(overlay, BackgroundColorProperty, MixerColor.Scrim);
         overlay.Add(card);
         bool positioned = false;
         void SyncFeedbackAnchor(object? sender, EventArgs args)
@@ -218,6 +217,7 @@ public sealed partial class PlayerView
                 input = _actionOverlayResult is null ? BlockOverlayInput(_body, _panelHost, _informationHost) : BlockOverlayInput(_actionOverlayHost);
             _trackDetailHost.Content = overlay;
             _trackDetailHost.IsVisible = true;
+            SyncUiFrames();
             if (radial) SyncFeedbackAnchor(overlay, EventArgs.Empty);
         }
         try { await done.Task.WaitAsync(token); }
