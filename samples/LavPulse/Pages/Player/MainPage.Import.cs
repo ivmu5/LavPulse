@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Laveyana.LavPulse.Controls;
 using Laveyana.LavPulse.Tracks;
 using Laveyana.LavPulse.Diagnostics;
 using Laveyana.Audio.Playback;
@@ -20,7 +21,17 @@ public sealed partial class MainPage
         bool alreadyLocal = false, bool addToQueue = true)
     {
         if (_closed) return ([], 0);
-        var token = _lifetime.Token;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var token = cancel.Token;
+        PlayerNotification? notice = null;
+        NotificationAction[]? actions = null;
+        if (!alreadyLocal && files.Count != 0)
+        {
+            RequestOperationNotificationAccess();
+            notice = _view.ShowNotification("Импорт музыки", $"Подготовка {files.Count} файлов…", running: true, category: "import");
+            actions = [new("Остановить", cancel.Cancel)];
+            notice.Update("Подготовка импорта…", actions: actions);
+        }
         var requested = new List<TrackFile>();
         int updated = 0;
         try
@@ -34,18 +45,27 @@ public sealed partial class MainPage
             int metadataErrors = 0;
             int pending = 0;
             long lastCheckpoint = Stopwatch.GetTimestamp();
+            long lastNotice = 0;
+            int visited = 0, failedCopies = 0;
             try
             {
                 foreach (var item in files)
                 {
                     token.ThrowIfCancellationRequested();
                     var file = item.File;
+                    if (notice is not null && (lastNotice == 0 || Stopwatch.GetElapsedTime(lastNotice) >= TimeSpan.FromMilliseconds(200)))
+                    {
+                        lastNotice = Stopwatch.GetTimestamp();
+                        notice.Update($"Обработано {visited} / {files.Count} файлов", visited / (double)files.Count);
+                    }
+                    visited++;
                     if (!TrackFile.IsSupportedAudio(file.Name)) continue;
                     TrackFile local;
                     try { local = alreadyLocal ? file : await Task.Run(() => _trackStore.CopyAsync(file, token), token); }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _view.Status.Text = $"Не удалось сохранить {file.Name}. {ex.Message}";
+                        failedCopies++;
                         continue;
                     }
                     if (_closed) break;
@@ -103,9 +123,11 @@ public sealed partial class MainPage
                 }
                 if (conflicts.Count > 0 && !_closed)
                 {
+                    notice?.Update("Требуется подтвердить метаданные.", .98, actions, waiting: true);
                     var choices = await _view.ReviewTrackCatalogAsync(conflicts.Select(x => x.Request).ToArray(),
                         await _trackStore.ReadParentOptionsAsync(token),
                         (await _trackStore.ReadCatalogAsync(token)).Artists, token);
+                    notice?.Update("Сохранение каталога…", .99, actions);
                     if (choices is not null)
                     {
                         try
@@ -149,6 +171,11 @@ public sealed partial class MainPage
                 finally { _importGate.Release(); }
             }
 
+            if (!_closed)
+                notice?.Complete("Импорт завершён", $"Доступно треков: {requested.Count} · Добавлено: {updated}" +
+                    (failedCopies + metadataErrors == 0 ? "" : $" · Ошибок: {failedCopies + metadataErrors}"),
+                    outcome: requested.Count == 0 && failedCopies > 0 ? OperationOutcome.Failed : OperationOutcome.Succeeded);
+
             Task FlushAsync()
             {
                 pending = 0;
@@ -163,7 +190,16 @@ public sealed partial class MainPage
                 return save;
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (!_closed) notice?.Complete("Импорт остановлен", $"Обработано треков: {requested.Count}.",
+                outcome: OperationOutcome.Cancelled);
+        }
+        catch (Exception ex)
+        {
+            if (!_closed) notice?.Complete("Ошибка импорта", ex.Message, outcome: OperationOutcome.Failed);
+            throw;
+        }
         return (requested, updated);
     }
 

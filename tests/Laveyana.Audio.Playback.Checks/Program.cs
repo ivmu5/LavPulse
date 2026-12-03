@@ -72,6 +72,7 @@ internal static partial class Program
             await CheckImportMetadataAsync(directory);
             await CheckTrackCatalogAsync(directory);
             await CheckContinuousDiagnosticsAsync(directory);
+            CheckOperationNotifications();
             CheckQueuePreservesOrderOnDirectSelection();
             CheckQueueChangesDuringPreparation();
             CheckQueueClear();

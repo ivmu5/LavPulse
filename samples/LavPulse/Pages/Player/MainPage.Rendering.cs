@@ -72,6 +72,7 @@ public sealed partial class MainPage
         if (visible) UpdatePositions(snapshot);
         _windowVisible = visible;
         _diagnostics.Record(DiagnosticCategory.System, visible ? "window.foreground" : "window.background");
+        PublishActiveOperations(visible);
         UpdateQueueAnalysis();
         UpdatePositionRefreshInterval();
         UpdateSpectrumAnalysis();

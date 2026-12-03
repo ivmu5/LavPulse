@@ -73,9 +73,6 @@ public sealed partial class PlayerSettingsPanel : ContentView
         {
             int section = index;
             if (section == 8 && _diagnostics is null) continue;
-#if !WINDOWS
-            if (section == 9) continue;
-#endif
             string? group = index switch
             {
                 0 => "Плеер",
@@ -237,9 +234,7 @@ public sealed partial class PlayerSettingsPanel : ContentView
             5 => CreateAnalysisSection(),
             6 => CreateStorageSection(),
             8 => _diagnostics?.Invoke(),
-#if WINDOWS
             9 => CreateNotificationSection(),
-#endif
             _ => CreateReportSection()
         };
         for (int section = 0; section < _sectionButtons.Length; section++)
