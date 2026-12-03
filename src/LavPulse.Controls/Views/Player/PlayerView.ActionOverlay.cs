@@ -439,13 +439,6 @@ public sealed partial class PlayerView
 
     private void CompleteOverlay(TaskCompletionSource<string?> result, string? choice)
     {
-        if (_pausedTrackEditor is { } editor && ReferenceEquals(editor.Result, result))
-        {
-            _pausedTrackEditor = null;
-            this.Remove(editor.Host);
-            result.TrySetResult(choice);
-            return;
-        }
         if (!ReferenceEquals(_actionOverlayResult, result)) return;
         if (!_actionCoversDetail) CloseTrackDetail();
         _actionOverlayResult = null;
