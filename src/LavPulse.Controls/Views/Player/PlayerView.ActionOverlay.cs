@@ -12,7 +12,8 @@ public sealed partial class PlayerView
     private TaskCompletionSource<string?>? _actionOverlayResult;
     private OverlayRevealMotion? _overlayReveal;
     private readonly Grid _actionMenuChrome = new() { SafeAreaEdges = SafeAreaEdges.All };
-    private readonly BoxView _actionMenuScrim = new() { Color = Colors.Transparent };
+    // A nonzero alpha keeps the entire scrim hit-testable on native hosts.
+    private readonly BoxView _actionMenuScrim = new() { Color = Color.FromRgba(0, 0, 0, 1) };
     private readonly Border _actionMenuCard = new();
     private Action? _placeActionMenu;
     private bool _dismissMenuOutside;
@@ -135,6 +136,7 @@ public sealed partial class PlayerView
         string? selected = null;
         void Select(ActionMenuOption choice)
         {
+            if (selected is not null || _detailMotion?.IsClosing == true) return;
             selected = choice.Value;
             RequestCloseTrackDetail();
         }
@@ -172,7 +174,7 @@ public sealed partial class PlayerView
             };
         }
         double height = Math.Min(420, 62 + 46 * choices.Count);
-        await ShowTrackDetailAsync(panel, title, CancellationToken.None, 320, height, anchor);
+        await ShowTrackDetailAsync(panel, title, CancellationToken.None, 320, height, anchor, dismissOutside: true);
         return selected;
     }
 
@@ -321,7 +323,8 @@ public sealed partial class PlayerView
         card.Padding = compact ? new Thickness(7, 6) : new Thickness(15, 13);
         card.Content = layout;
         var overlay = _actionMenuChrome;
-        overlay.Padding = anchored ? new Thickness(0) : new Thickness(16);
+        // Keep the outside hit target full-window, including the edge of a centered menu.
+        overlay.Padding = new Thickness(0);
         _dismissMenuOutside = compact;
         bool revealed = false;
         void Place()
@@ -402,6 +405,8 @@ public sealed partial class PlayerView
         {
             _card = card;
             card.AnchorY = upward ? 1 : 0;
+            // Placement is complete: accept the first press even while revealing.
+            card.InputTransparent = false;
             Apply(0);
         }
 

@@ -144,45 +144,117 @@ internal sealed class TrackListQueryBar<T> : ContentView
 
     private async Task ChooseSortAsync()
     {
-        var choices = new List<ActionMenuOption> { new("original", "Исходный порядок", Selected: _options.SortBy is null) };
-        choices.AddRange(_sorts.Select(sort => new ActionMenuOption(sort.Key, sort.Caption, Selected: sort.Key == _options.SortBy)));
-        choices.Add(new("reverse", _options.Descending ? "По убыванию · изменить" : "По возрастанию · изменить"));
-        if (await PlayerView.ChooseDropdownAsync(_sort, "Сортировка списка", choices) is not { } choice) return;
-        _options = choice == "reverse" ? _options with { Descending = !_options.Descending } :
-            _options with { SortBy = choice == "original" ? null : choice };
-        Save();
+        if (PlayerView.FindPlayerFor(_sort) is not { } player) return;
+        _query.Unfocus();
+        var body = new VerticalStackLayout { Spacing = 6 };
+        var repaint = new List<Action>();
+        void Apply(UiListQueryOptions options)
+        {
+            _options = options;
+            Save();
+            foreach (var update in repaint) update();
+        }
+
+        body.Add(SettingsHeading("Сортировать по"));
+        body.Add(SettingsOption("Исходный порядок", () => _options.SortBy is null,
+            () => Apply(_options with { SortBy = null }), repaint));
+        foreach (var sort in _sorts)
+            body.Add(SettingsOption(sort.Caption, () => _options.SortBy == sort.Key,
+                () => Apply(_options with { SortBy = sort.Key }), repaint));
+
+        body.Add(SettingsHeading("Направление"));
+        var direction = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 6 };
+        var ascending = SettingsOption("↑ Возрастание", () => !_options.Descending,
+            () => Apply(_options with { Descending = false }), repaint);
+        var descending = SettingsOption("↓ Убывание", () => _options.Descending,
+            () => Apply(_options with { Descending = true }), repaint);
+        direction.Add(ascending); direction.Add(descending, 1);
+        body.Add(direction);
+        repaint.Add(() => direction.IsEnabled = _options.SortBy is not null);
+        body.Add(MixerStyle.RoleLabel("Меняется отображение списка, а не порядок воспроизведения очереди.", MixerTextRole.Hint));
+        var reset = MixerStyle.Button("Сбросить сортировку");
+        reset.Clicked += (_, _) => Apply(_options with { SortBy = null, Descending = false });
+        body.Add(reset);
+        foreach (var update in repaint) update();
+        await player.ShowListSettingsAsync(_sort, new ScrollView { Content = body }, "Сортировка", Math.Min(650, 200 + 44 * (_sorts.Length + 1)));
     }
 
     private async Task ChooseSearchAsync()
     {
-        var search = _options.Search;
-        string[] labels = ["Вхождение", "Начало слова", "Полное совпадение", "Все слова", "Хотя бы одно слово"];
-        var choices = new List<ActionMenuOption>
+        if (PlayerView.FindPlayerFor(_search) is not { } player) return;
+        _query.Unfocus();
+        var body = new VerticalStackLayout { Spacing = 6 };
+        var repaint = new List<Action>();
+        void Apply(UiSearchOptions search)
         {
-            new("all", "Все поля", Selected: search.Fields is null),
-            new("case", "Учитывать регистр", Selected: search.MatchCase),
-            new("accents", "Игнорировать диакритику", Selected: search.IgnoreDiacritics)
-        };
-        choices.AddRange(labels.Select((label, index) => new ActionMenuOption("match:" + index, label, Selected: (int)search.Match == index)));
-        choices.AddRange(_fields.Select(field => new ActionMenuOption(field.Key, field.Caption,
-            Selected: search.Fields is null || search.Fields.Contains(field.Key))));
-        if (await PlayerView.ChooseDropdownAsync(_search, "Настройки поиска", choices) is not { } choice) return;
-
-        if (choice.StartsWith("match:", StringComparison.Ordinal) && int.TryParse(choice.AsSpan(6), out int match))
-            search = search with { Match = (UiSearchMatch)match };
-        else
-        {
-            var selected = search.Fields?.ToHashSet(StringComparer.Ordinal) ?? _fields.Select(field => field.Key).ToHashSet(StringComparer.Ordinal);
-            search = choice switch
-            {
-                "all" => search with { Fields = null },
-                "case" => search with { MatchCase = !search.MatchCase },
-                "accents" => search with { IgnoreDiacritics = !search.IgnoreDiacritics },
-                _ => search with { Fields = selected.Contains(choice) ? selected.Where(field => field != choice).ToArray() : [.. selected, choice] }
-            };
+            _options = _options with { Search = search };
+            Save();
+            foreach (var update in repaint) update();
         }
-        _options = _options with { Search = search };
-        Save();
+
+        bool Includes(string key) => _options.Search.Fields is null || _options.Search.Fields.Contains(key);
+        void ToggleField(string key)
+        {
+            var selected = _fields.Select(field => field.Key).Where(Includes).ToHashSet(StringComparer.Ordinal);
+            if (!selected.Add(key)) selected.Remove(key);
+            // Keep at least one field enabled so a non-empty query can match.
+            if (selected.Count == 0) return;
+            Apply(_options.Search with { Fields = selected.Count == _fields.Length ? null : selected.ToArray() });
+        }
+
+        body.Add(SettingsHeading("Искать в полях"));
+        body.Add(SettingsOption("Все поля", () => _fields.All(field => Includes(field.Key)),
+            () => Apply(_options.Search with { Fields = null }), repaint, multiple: true));
+        foreach (var field in _fields)
+        {
+            var button = SettingsOption(field.Caption, () => Includes(field.Key), () => ToggleField(field.Key), repaint, multiple: true);
+            repaint.Add(() => button.IsEnabled = !Includes(field.Key) || _fields.Count(item => Includes(item.Key)) > 1);
+            body.Add(button);
+        }
+
+        body.Add(SettingsHeading("Тип совпадения"));
+        string[] labels = ["Вхождение текста", "Начало слова", "Полное совпадение", "Все слова", "Любое слово"];
+        string[] hints = ["Часть текста в любом месте поля", "Совпадение с началом слова", "Значение поля целиком", "Все слова запроса должны присутствовать", "Достаточно одного слова запроса"];
+        for (int i = 0; i < labels.Length; i++)
+        {
+            var mode = (UiSearchMatch)i;
+            body.Add(SettingsOption(labels[i], () => _options.Search.Match == mode,
+                () => Apply(_options.Search with { Match = mode }), repaint));
+            body.Add(MixerStyle.RoleLabel(hints[i], MixerTextRole.Hint));
+        }
+
+        body.Add(SettingsHeading("Дополнительные параметры"));
+        body.Add(SettingsOption("Учитывать регистр", () => _options.Search.MatchCase,
+            () => Apply(_options.Search with { MatchCase = !_options.Search.MatchCase }), repaint, multiple: true));
+        body.Add(SettingsOption("Игнорировать диакритику", () => _options.Search.IgnoreDiacritics,
+            () => Apply(_options.Search with { IgnoreDiacritics = !_options.Search.IgnoreDiacritics }), repaint, multiple: true));
+        body.Add(MixerStyle.RoleLabel("Например, café и cafe будут совпадать.", MixerTextRole.Hint));
+        var reset = MixerStyle.Button("Восстановить настройки");
+        reset.Clicked += (_, _) => Apply(new UiSearchOptions());
+        body.Add(reset);
+        foreach (var update in repaint) update();
+        await player.ShowListSettingsAsync(_search, new ScrollView { Content = body }, "Настройки поиска", 740);
+    }
+
+    private static Label SettingsHeading(string title) => MixerStyle.RoleLabel(title, MixerTextRole.MenuHeading);
+
+    private static Button SettingsOption(string label, Func<bool> selected, Action apply, List<Action> repaint, bool multiple = false)
+    {
+        var button = MixerStyle.Button("");
+        MixerStyle.StyleMenuOption(button);
+        MixerStyle.UseReadableButtonText(button);
+        button.HorizontalOptions = LayoutOptions.Fill;
+        button.MinimumHeightRequest = 44;
+        void Update()
+        {
+            bool active = selected();
+            button.Text = (multiple ? active ? "☑  " : "☐  " : active ? "●  " : "○  ") + label;
+            MixerStyle.UseColor(button, BackgroundColorProperty, active ? MixerColor.Selected : MixerColor.Button);
+            SemanticProperties.SetDescription(button, label + (active ? " (выбрано)" : " (не выбрано)"));
+        }
+        repaint.Add(Update);
+        button.Clicked += (_, _) => apply();
+        return button;
     }
 
     private void Save()
