@@ -4,8 +4,17 @@ namespace Laveyana.LavPulse.Controls;
 
 internal static class QueueViewport
 {
+    private static readonly TimeSpan FollowDelay = TimeSpan.FromSeconds(10);
+
+    internal static TimeSpan RemainingFollowDelay(long? lastInteraction, long now)
+    {
+        if (lastInteraction is null) return TimeSpan.Zero;
+        var remaining = FollowDelay - Stopwatch.GetElapsedTime(lastInteraction.Value, now);
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+    }
+
     internal static bool CanFollow(long? lastInteraction, long now) =>
-        lastInteraction is null || Stopwatch.GetElapsedTime(lastInteraction.Value, now) >= TimeSpan.FromSeconds(10);
+        RemainingFollowDelay(lastInteraction, now) == TimeSpan.Zero;
 
 #if LAVEYANA_SHARED_UI
     internal static double EndPadding(double viewport, double rowHeight) =>
