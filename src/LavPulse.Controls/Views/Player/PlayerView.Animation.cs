@@ -57,6 +57,7 @@ public sealed partial class PlayerView
 
     private void SyncUiFrames()
     {
+        UpdateOverlayBackdropTarget();
         if (_uiFramesSuspended && BackdropNeedsFrames) FinishOverlayBackdrop();
         if (_uiFramesSuspended && (_detailMotion is not null || _storageChart?.NeedsFrames == true || _feedbackMenu?.NeedsFrames == true))
             FinishDetailFrames();

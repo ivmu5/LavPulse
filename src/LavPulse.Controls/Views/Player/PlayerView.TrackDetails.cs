@@ -191,7 +191,6 @@ public sealed partial class PlayerView
             }
             _trackDetailHost.IsVisible = false; _trackDetailHost.Content = null;
             input?.Dispose();
-            UpdateOverlayBackdrop();
             SyncUiFrames();
             done.TrySetResult(true);
         }
@@ -217,7 +216,7 @@ public sealed partial class PlayerView
                 input = _actionOverlayResult is null ? BlockOverlayInput(_body, _panelHost) : BlockOverlayInput(_actionOverlayHost);
             _trackDetailHost.Content = overlay;
             _trackDetailHost.IsVisible = true;
-            UpdateOverlayBackdrop();
+            SyncUiFrames();
             if (radial) SyncFeedbackAnchor(overlay, EventArgs.Empty);
         }
         try { await done.Task.WaitAsync(token); }

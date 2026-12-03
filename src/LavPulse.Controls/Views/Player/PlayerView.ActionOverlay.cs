@@ -31,11 +31,7 @@ public sealed partial class PlayerView
         }
     }
 
-    private void UpdateOverlayBackdrop()
-    {
-        _overlayBackdrop.SetOpen(HasActionOverlay);
-        SyncUiFrames();
-    }
+    private void UpdateOverlayBackdropTarget() => _overlayBackdrop.SetOpen(HasActionOverlay);
 
     private void AdvanceOverlayBackdrop(double time) => _overlayBackdrop.Advance(time);
     private void FinishOverlayBackdrop() => _overlayBackdrop.Finish();
@@ -53,11 +49,11 @@ public sealed partial class PlayerView
         {
             if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
             _backdropOpacity = Math.Clamp(value, 0, 1);
-            UpdateOverlayBackdrop();
+            SyncUiFrames();
         }
     }
 
-    private void UpdateOverlayBackdrop()
+    private void UpdateOverlayBackdropTarget()
     {
         double target = HasActionOverlay ? _backdropOpacity : 0;
         if (target == _backdropTarget) return;
@@ -65,7 +61,6 @@ public sealed partial class PlayerView
         _backdropFrom = _overlayBackdrop.Opacity;
         _backdropStart = null;
         _backdropAnimating = _backdropFrom != target;
-        SyncUiFrames();
     }
 
     private void AdvanceOverlayBackdrop(double time)
@@ -446,7 +441,6 @@ public sealed partial class PlayerView
         _actionMenuCard.Content = null;
         _actionInput?.Dispose();
         _actionInput = null;
-        UpdateOverlayBackdrop();
         SyncUiFrames();
         result.TrySetResult(choice);
     }
