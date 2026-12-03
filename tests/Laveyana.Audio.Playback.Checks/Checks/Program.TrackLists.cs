@@ -12,6 +12,15 @@ internal static partial class Program
             !QueueViewport.CanFollow(last, last + 9 * Stopwatch.Frequency) &&
             QueueViewport.CanFollow(last, last + 10 * Stopwatch.Frequency),
             "Queue follow must respect the full idle interval.");
+        Require(QueueViewport.RemainingFollowDelay(last, last) == TimeSpan.FromSeconds(10) &&
+            QueueViewport.RemainingFollowDelay(last, last + 9 * Stopwatch.Frequency) == TimeSpan.FromSeconds(1) &&
+            QueueViewport.RemainingFollowDelay(last, last + 10 * Stopwatch.Frequency) == TimeSpan.Zero &&
+            QueueViewport.RemainingFollowDelay(last, last + 30 * Stopwatch.Frequency) == TimeSpan.Zero &&
+            QueueViewport.RemainingFollowDelay(null, last) == TimeSpan.Zero,
+            "The idle return timer must expire independently of track transitions.");
+        long renewed = last + 9 * Stopwatch.Frequency;
+        Require(QueueViewport.RemainingFollowDelay(renewed, last + 10 * Stopwatch.Frequency) == TimeSpan.FromSeconds(9),
+            "A later interaction must postpone the return.");
 
         const int rowHeight = TrackListLayout.RowHeight;
         const int stride = TrackListLayout.Stride;
