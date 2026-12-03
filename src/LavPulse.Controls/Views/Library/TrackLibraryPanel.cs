@@ -10,7 +10,6 @@ public sealed record TrackLibrarySelection(IReadOnlyList<TrackFolderSource> Fold
 public sealed partial class TrackLibraryPanel : ContentView
 {
     private bool _editing;
-#if WINDOWS
     public Action<TrackLibrarySelection, bool>? BackgroundScanRequested { get; set; }
 
     public void RefreshCompletedAnalysis(string path)
@@ -21,7 +20,6 @@ public sealed partial class TrackLibraryPanel : ContentView
             if (row.File?.LocalPath == path) row.RefreshMetadata();
         RefreshTrackStorageSize(path);
     }
-#endif
     public void RefreshImportedMetadata(IEnumerable<string> paths)
     {
         if (_closed || !_local) return;

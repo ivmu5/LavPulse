@@ -149,10 +149,8 @@ public sealed partial class MainPage
                 };
 #endif
             _view.ApplyAppearance(settings);
-#if WINDOWS
             _view.SetNotificationPosition(settings.NotificationPosition);
             _view.SetNotificationTimeouts(_settings.PinnedNotificationSeconds, _settings.TransientNotificationSeconds);
-#endif
             BackgroundColor = _view.BackgroundColor;
 #if ANDROID
             if (Window?.Handler?.PlatformView is MainActivity activity)

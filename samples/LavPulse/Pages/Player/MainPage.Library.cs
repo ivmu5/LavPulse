@@ -20,9 +20,7 @@ public sealed partial class MainPage
 #if LAVPULSE_NEXT_SHARED_UI
         library.ConfigureSearchMetadata(_library.GetDisplayMetadata);
 #endif
-#if WINDOWS
         library.BackgroundScanRequested = StartLibraryNotificationScan;
-#endif
         library.ConfigureListActions(_settings,ShowLibraryActionsAsync,ExecuteLibrarySwipeAsync);
         library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
         library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,

@@ -82,9 +82,7 @@ public sealed partial class PlayerView : Grid
         InitializeActionMenu();
         this.Add(_actionOverlayHost);
         this.Add(_trackDetailHost);
-#if WINDOWS
         InitializeNotifications();
-#endif
         Unloaded += (_, _) =>
         {
             CloseTrackDetail();
