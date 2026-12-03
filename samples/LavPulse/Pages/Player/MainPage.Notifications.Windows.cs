@@ -7,6 +7,9 @@ namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
+    private Task _reportExportWorker = Task.CompletedTask;
+    private bool _reportExportInProgress;
+
     private async Task<string?> ExportWindowsReportAsync(IReadOnlyList<TrackIssueReport> reports, string suggested, bool includeAudio, bool compact, bool annotationsOnly)
     {
         if (_closed || _pickerOpen || _reportExportInProgress)
