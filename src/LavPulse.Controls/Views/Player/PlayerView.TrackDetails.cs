@@ -13,8 +13,7 @@ public sealed partial class PlayerView
     private AnalysisFeedbackMenu? _feedbackMenu;
     public Func<TrackFile, CancellationToken, Task<TrackEditorDetails>>? TrackDetailsRequested { get; set; }
     public Func<ArtistCreditDraft, Task>? ArtistRequested { get; set; }
-    public bool HasTrackEditor => _pausedTrackEditor is not null ||
-        _actionOverlayResult is not null && !ReferenceEquals(_actionOverlayHost.Content, _actionMenuChrome);
+    public bool HasTrackEditor => _trackEditorResult is not null;
     public void ConfigureTrackCardDetails(Func<CachedTrack, ArtistCreditDraft[]?> credits,
         Func<CachedTrack, Task<(long? Audio, long? Data)>> storage, Func<CachedTrack, Task> info, Func<CachedTrack, Task> menu) =>
         _queue.ConfigureTrackCardDetails(credits, storage, info, menu);
@@ -440,7 +439,7 @@ public sealed partial class PlayerView
             try { await browser.ReloadAsync(); }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         };
-        PushInformationPage(new("Исполнитель", layout, close)
+        PushInformationPage(new("Исполнитель", layout, close, centered: true)
         {
             OnClosed = () => { lifetime.Cancel(); lifetime.Dispose(); }
         });
