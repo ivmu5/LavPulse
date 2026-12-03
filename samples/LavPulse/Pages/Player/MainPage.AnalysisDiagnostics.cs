@@ -56,11 +56,25 @@ public sealed partial class MainPage
             int count = await Task.Run(() => _reports.AppendBeatTapAsync(id, track.Name, track.Title, track.Artist,
                 analysis, tap, CancellationToken.None, track.Waveform));
             var saved = await _reports.ReadTrackAsync(id, CancellationToken.None);
+            if (_diagnostics.IsEnabled(Diagnostics.DiagnosticCategory.Analysis, Diagnostics.DiagnosticLevel.Research))
+            {
+                var metrics = new Dictionary<string, double>
+                {
+                    ["audioFrames"] = tap.Frame, ["sampleRateHz"] = PlaybackFormat.SampleRate,
+                    ["visualDelayMs"] = tap.VisualDelayMilliseconds, ["timingToleranceMs"] = tap.TimingToleranceMilliseconds
+                };
+                if (tap.NearestBeatFrame is { } beat) metrics["offsetFromBeatFrames"] = tap.Frame - beat;
+                if (tap.NearestTransientFrame is { } onset) metrics["offsetFromOnsetFrames"] = tap.Frame - onset;
+                if (tap.LocalBpm is { } bpm) metrics["localBpm"] = bpm;
+                _diagnostics.Record(Diagnostics.DiagnosticCategory.Analysis, "rhythm.tap", tap.PassId,
+                    DiagnosticTextId(id), level: Diagnostics.DiagnosticLevel.Research, metrics: metrics);
+            }
             if (!_closed && saved is not null) ShowAdaptiveGrid(track, saved);
             if (!_closed && count == 1) NotifyStatus("Диагностика", $"«{track.Title}» добавлен в отчёт.");
         }
         catch (Exception ex)
         {
+            RecordDiagnosticFailure("rhythm.tap-save", ex);
             if (_tapAnalysisReports.TryGetValue(track, out var task) && task.IsFaulted)
                 _tapAnalysisReports.Remove(track);
             if (!_closed)
@@ -69,6 +83,8 @@ public sealed partial class MainPage
             }
         }
     }
+
+    private static string? DiagnosticTextId(string id) => Diagnostics.DiagnosticText.IsTrackId(id.AsSpan()) ? id : null;
 
     private void RecordAnalysisFeedback(CachedTrack track, TrackBeatGrid? displayedGrid, TrackAnalysisFeedback feedback)
     {

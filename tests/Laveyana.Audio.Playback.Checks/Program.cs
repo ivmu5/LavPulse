@@ -42,6 +42,11 @@ internal static partial class Program
 
     private static async Task Main(string[] args)
     {
+        if (args is ["--diagnostics-benchmark"])
+        {
+            await RunDiagnosticBenchmarkAsync();
+            return;
+        }
         if (args is ["--rhythm-sequence-infer", var weights, var features, var activations])
         {
             try { RhythmTemporalReplay.Run(weights, features, activations); }

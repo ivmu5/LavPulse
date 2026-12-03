@@ -1,13 +1,14 @@
 using Laveyana.LavPulse.Controls;
 using Laveyana.LavPulse.Diagnostics;
-using Microsoft.Maui.ApplicationModel.DataTransfer;
+using Laveyana.LavPulse.Tracks;
 using SharedUi = Laveyana.Maui.UI.Controls.Ui;
 
 namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
-    private static readonly string[] DiagnosticLevels = ["Отключена", "Базовая", "Расширенная", "Исследовательская"];
+    private static readonly string[] DiagnosticLevels =
+        ["Отключена", "Минимальная", "Стандартная", "Расширенная", "Исследовательская"];
 
     private View CreateDiagnosticSettings()
     {
@@ -21,22 +22,37 @@ public sealed partial class MainPage
         var clearAll = SharedUi.Button("Очистить весь журнал");
         var export = SharedUi.Button("Подготовить ZIP", primary: true);
         var history = SharedUi.Button("Последние события");
+        var errors = SharedUi.Button("История ошибок");
+        var openArchive = SharedUi.Button("Открыть сохранённый отчёт");
+        var captures = SharedUi.Button("Все сессии ▾");
         var status = SharedUi.Text("");
         status.LineBreakMode = LineBreakMode.WordWrap;
         var start = new Entry { Placeholder = "С даты (ГГГГ-ММ-ДД)" };
         var end = new Entry { Placeholder = "По дату (ГГГГ-ММ-ДД)" };
-        var session = new Entry { Placeholder = "ID сессии, если нужен" };
         var operation = new Entry { Placeholder = "ID операции, если нужен" };
-        var track = SharedUi.Button("Все треки ▾");
+        var trackQuery = new Entry { Placeholder = "Имя трека или ID", MaxLength = 128 };
+        var track = SharedUi.Button("Выбрать треки ▾");
         var trackIds = new CheckBox();
-        var includeIds = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 6 };
-        var trackIdLabel = SharedUi.Text("Включить идентификаторы треков");
-        trackIdLabel.VerticalOptions = LayoutOptions.Center;
-        includeIds.Add(trackIds);
-        includeIds.Add(trackIdLabel, 1);
-        SemanticProperties.SetDescription(trackIds, trackIdLabel.Text);
+        var notes = new CheckBox();
+        var analysis = new CheckBox();
+        var audio = new CheckBox { IsEnabled = false };
+        analysis.CheckedChanged += (_, args) =>
+        {
+            audio.IsEnabled = args.Value;
+            if (!args.Value) audio.IsChecked = false;
+        };
+
+        var duration = SharedUi.Button("До 15 мин. ▾");
+        var captureSize = SharedUi.Button($"До {Math.Min(4, diagnostic.Options.MaxMiB)} МиБ ▾");
+        var beginCapture = SharedUi.Button("Начать запись");
+        var stopCapture = SharedUi.Button("Завершить запись");
+        var marker = SharedUi.Button("Поставить отметку");
+        var problem = SharedUi.Button("Отметить проблему");
+        var note = new Entry { Placeholder = "Комментарий к отметке", MaxLength = 512 };
+        int captureMinutes = 15, captureMiB = Math.Min(4, diagnostic.Options.MaxMiB);
+        Guid? selectedSession = null, selectedCapture = null;
         var categories = DiagnosticCategory.All;
-        string? selectedTrack = null;
+        var selectedTracks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool busy = false;
 
         level.Clicked += async (_, _) =>
@@ -46,12 +62,12 @@ public sealed partial class MainPage
             if (!int.TryParse(choice, out int index)) return;
             ChangeDiagnosticOptions(diagnostic.Options with { Level = (DiagnosticLevel)index });
             level.Text = DiagnosticLevels[index] + " ▾";
+            RefreshCaptureControls();
         };
         collection.Clicked += async (_, _) =>
         {
-            var option = diagnostic.Options;
-            if (await ChooseDiagnosticCategoriesAsync(collection, "Категории сбора", option.Categories) is { } selected)
-                ChangeDiagnosticOptions(option with { Categories = selected });
+            if (await ChooseDiagnosticCategoriesAsync(collection, "Категории сбора", diagnostic.Options.Categories) is { } selected)
+                ChangeDiagnosticOptions(diagnostic.Options with { Categories = selected });
         };
         exportCategories.Clicked += async (_, _) =>
         {
@@ -72,26 +88,83 @@ public sealed partial class MainPage
             if (!size.HasValue) return;
             ChangeDiagnosticOptions(diagnostic.Options with { MaxMiB = size.Value });
             limit.Text = $"Лимит {size} МиБ ▾";
+            captureMiB = Math.Min(captureMiB, size.Value);
+            captureSize.Text = $"До {captureMiB} МиБ ▾";
             await RefreshAsync(trim: true);
         };
-        track.Clicked += async (_, _) =>
+        duration.Clicked += async (_, _) =>
         {
-            string? current = _shownCurrent is { } playing ? DiagnosticTrackKey(_library.Find(playing)) : null;
-            var choices = new List<ActionMenuOption> { new("all", "Все треки", Selected: selectedTrack is null) };
-            if (current is not null) choices.Add(new(current, "Текущий трек", Selected: selectedTrack == current));
-            var selected = await PlayerView.ChooseDropdownAsync(track, "Трек", choices);
-            if (selected is null) return;
-            selectedTrack = selected == "all" ? null : selected;
-            track.Text = selectedTrack is null ? "Все треки ▾" : "Выбранный трек ▾";
+            if (await ChooseNumberAsync(duration, "Время записи", [1, 5, 15, 30, 60, 120], captureMinutes, "мин.") is not { } minutes) return;
+            captureMinutes = minutes;
+            duration.Text = $"До {minutes} мин. ▾";
         };
-        history.Clicked += async (_, _) => await RunAsync(async () =>
+        captureSize.Clicked += async (_, _) =>
         {
-            var selection = Selection();
-            var summary = await Task.Run(() => diagnostic.InspectAsync(selection, _lifetime.Token));
-            string message = summary.Recent.Length == 0 ? "За выбранный период событий нет." :
-                string.Join("\n", summary.Recent.Select(e => $"{e.Utc.ToLocalTime():dd.MM HH:mm:ss} · {e.Event}" +
-                    (e.Value is { } value ? $" · {value:0.##}" : "") + (e.Detail is { } detail ? $" · {detail}" : "")));
-            await _view.NotifyActionAsync("Последние события", message);
+            int[] sizes = [1, 4, 16, 32, 64, 128];
+            if (await ChooseNumberAsync(captureSize, "Объём записи", sizes.Where(x => x <= diagnostic.Options.MaxMiB).ToArray(),
+                captureMiB, "МиБ") is not { } size) return;
+            captureMiB = size;
+            captureSize.Text = $"До {size} МиБ ▾";
+        };
+        beginCapture.Clicked += (_, _) =>
+        {
+            if (diagnostic.StartCapture(TimeSpan.FromMinutes(captureMinutes), captureMiB) is not { } id) return;
+            status.Text = "Запись началась.";
+            selectedSession = diagnostic.Id;
+            selectedCapture = id;
+            captures.Text = "Выбранная запись ▾";
+            RecordDiagnosticState("capture.started");
+            RefreshCaptureControls();
+        };
+        stopCapture.Clicked += (_, _) =>
+        {
+            if (diagnostic.ActiveCaptureId is not null) RecordDiagnosticState("capture.stopped");
+            diagnostic.StopCapture();
+            status.Text = "Запись завершена. Её можно просмотреть или экспортировать.";
+            RefreshCaptureControls();
+        };
+        marker.Clicked += (_, _) => Mark(problem: false);
+        problem.Clicked += (_, _) => Mark(problem: true);
+        captures.Clicked += async (_, _) => await RunAsync(async () =>
+        {
+            var items = await Task.Run(() => diagnostic.ListSessionsAsync(_lifetime.Token));
+            var choices = new List<ActionMenuOption> { new("all", "Все сессии", Selected: selectedSession is null) };
+            foreach (var item in items.Take(32))
+            {
+                bool active = item.Capture.HasValue ? item.Capture == diagnostic.ActiveCaptureId : item.Session == diagnostic.Id;
+                string label = $"{(item.Capture.HasValue ? "Запись" : "Приложение")} · {item.StartedUtc.ToLocalTime():dd.MM HH:mm:ss}";
+                if (active) label += " · идёт";
+                else if (!item.Ended) label += " · конец отсутствует";
+                choices.Add(new((item.Capture ?? item.Session).ToString("N"), label,
+                    Selected: item.Session == selectedSession && item.Capture == selectedCapture));
+            }
+            string? choice = await PlayerView.ChooseDropdownAsync(captures, "Сессия или запись", choices);
+            if (choice is null) return;
+            var selected = items.FirstOrDefault(item => (item.Capture ?? item.Session).ToString("N") == choice);
+            (selectedSession, selectedCapture) = (selected?.Session, selected?.Capture);
+            captures.Text = selected is null ? "Все сессии ▾" : selected.Capture.HasValue ? "Выбранная запись ▾" : "Выбранная сессия ▾";
+        });
+        track.Clicked += async (_, _) => await RunAsync(async () =>
+        {
+            string query = trackQuery.Text?.Trim() ?? "";
+            var available = await Task.Run(() => _trackStore.DiagnosticTracks(query, 32), _lifetime.Token);
+            var choices = new List<ActionMenuOption> { new("all", "Все треки", Selected: selectedTracks.Count == 0) };
+            var names = new Dictionary<string, string>(selectedTracks, StringComparer.OrdinalIgnoreCase);
+            foreach (var item in available) names.TryAdd(item.Id, item.Name);
+            foreach (var item in names)
+                choices.Add(new(item.Key, item.Value, Selected: selectedTracks.ContainsKey(item.Key)));
+            string? selected = await PlayerView.ChooseDropdownAsync(track, "Треки · нажмите для выбора или снятия", choices);
+            if (selected == "all") selectedTracks.Clear();
+            else if (selected is not null && names.TryGetValue(selected, out string? name) && !selectedTracks.Remove(selected))
+                selectedTracks.Add(selected, name);
+            track.Text = selectedTracks.Count == 0 ? "Выбрать треки ▾" : $"Выбрано треков: {selectedTracks.Count} ▾";
+        });
+        history.Clicked += async (_, _) => await ShowHistoryAsync(errorsOnly: false);
+        errors.Clicked += async (_, _) => await ShowHistoryAsync(errorsOnly: true);
+        openArchive.Clicked += async (_, _) => await RunAsync(async () =>
+        {
+            if (await ReadSavedDiagnosticArchiveAsync() is { } preview)
+                await _view.NotifyActionAsync("Сохранённый отчёт", preview);
         });
         clear.Clicked += async (_, _) => await ClearAsync(categories);
         clearAll.Clicked += async (_, _) => await ClearAsync(DiagnosticCategory.All);
@@ -99,16 +172,24 @@ public sealed partial class MainPage
         {
             var selection = Selection();
             var preview = await Task.Run(() => diagnostic.InspectAsync(selection, _lifetime.Token));
-            if (preview.Events == 0)
+            TrackIssueReport[] reports = analysis.IsChecked ? await ReadDiagnosticReportTracksAsync(selectedTracks, selection.IncludeComments) : [];
+            if (preview.Events == 0 && reports.Length == 0)
             {
-                status.Text = "По заданным условиям событий нет.";
+                status.Text = "По заданным условиям событий и отчётов нет.";
                 return;
             }
-            string description = string.Join(", ", DiagnosticSession.Categories.Where(value => (selection.Categories & value) != 0)
-                .Select(DiagnosticCategoryName));
-            bool confirmed = await _view.ConfirmActionAsync("Экспорт диагностики",
-                $"{description}\nСобытий: {preview.Events:N0}\nДо сжатия: {preview.SelectedBytes / 1024d:F1} КиБ", "Сохранить ZIP");
-            if (confirmed) status.Text = await SaveDiagnosticArchiveAsync(selection) ?? "Экспорт отменён.";
+            string description = $"Событий: {preview.Events:N0}\nЖурнал до сжатия: ≈ {preview.SelectedBytes / 1024d:F1} КиБ";
+            if (reports.Length > 0) description += $"\nИсследовательские данные {reports.Length} треков включают их названия и ID.";
+            bool includeAudio = audio.IsChecked && reports.Length > 0;
+            if (includeAudio)
+            {
+                long audioBytes = await Task.Run(() => reports.Sum(report => new FileInfo(_trackStore.ReportAudioPath(report.Id)).Length), _lifetime.Token);
+                description += $"\nОригинальное аудио: {audioBytes / 1048576d:F1} МиБ.";
+            }
+            if (!await _view.ConfirmActionAsync("Экспорт диагностики", description, "Сохранить ZIP")) return;
+            if (includeAudio && !await _view.ConfirmActionAsync("Включить оригинальное аудио?",
+                "Архив будет содержать копии исходных аудиофайлов выбранных треков.", "Включить аудио")) return;
+            status.Text = await SaveDiagnosticArchiveAsync(selection, reports, includeAudio) ?? "Экспорт отменён.";
         });
 
         var panel = new VerticalStackLayout
@@ -116,27 +197,75 @@ public sealed partial class MainPage
             Spacing = 8,
             Children =
             {
-                SharedUi.Text("Журнал работы приложения", bold: true), level, collection, retention, limit, status, history,
-                SharedUi.Text("Фильтры просмотра и экспорта", bold: true), exportCategories, start, end, session, operation, track,
-                includeIds, export, clear, clearAll
+                SharedUi.Text("Журнал работы приложения", bold: true), level, collection, retention, limit, status, history, errors, openArchive,
+                SharedUi.Text("Запись сценария", bold: true), duration, captureSize, beginCapture, stopCapture, note, marker, problem,
+                SharedUi.Text("Фильтры просмотра и экспорта", bold: true), exportCategories, start, end, captures, operation,
+                trackQuery, track, Option(trackIds, "Идентификаторы треков в журнале"),
+                Option(notes, "Включить комментарии"), Option(analysis, "Добавить исследовательские отчёты треков"),
+                Option(audio, "Экспортировать вместе с аудио"), export, clear, clearAll
             }
         };
-        panel.Loaded += async (_, _) => await RefreshAsync(trim: false);
+        var captureTimer = Dispatcher.CreateTimer();
+        captureTimer.Interval = TimeSpan.FromSeconds(1);
+        captureTimer.Tick += (_, _) =>
+        {
+            if (stopCapture.IsEnabled && diagnostic.ActiveCaptureId is null && !busy)
+                status.Text = "Запись завершена. Её можно просмотреть или экспортировать.";
+            RefreshCaptureControls();
+        };
+        panel.Loaded += async (_, _) =>
+        {
+            captureTimer.Start();
+            await RefreshAsync(trim: false);
+        };
+        panel.Unloaded += (_, _) => captureTimer.Stop();
+        RefreshCaptureControls();
         return panel;
+
+        void RefreshCaptureControls()
+        {
+            bool active = diagnostic.ActiveCaptureId.HasValue;
+            beginCapture.IsEnabled = !active && diagnostic.Options.Level != DiagnosticLevel.Off;
+            stopCapture.IsEnabled = marker.IsEnabled = problem.IsEnabled = active;
+        }
+
+        void Mark(bool problem)
+        {
+            if (diagnostic.MarkCapture(problem, note.Text))
+            {
+                if (problem) RecordDiagnosticState("capture.problem");
+                note.Text = "";
+                status.Text = problem ? "Момент проблемы отмечен." : "Отметка сохранена.";
+            }
+            RefreshCaptureControls();
+        }
 
         DiagnosticSelection Selection()
         {
             var since = ReadDate(start.Text, endOfDay: false);
             var until = ReadDate(end.Text, endOfDay: true);
             if (since.HasValue && until.HasValue && since > until) throw new FormatException("Дата начала позже даты окончания.");
-            return new(categories, since, until, ParseDiagnosticId(session.Text), ParseDiagnosticId(operation.Text), selectedTrack, trackIds.IsChecked);
+            return new(categories, since, until, selectedSession, ParseDiagnosticId(operation.Text), IncludeTrackIds: trackIds.IsChecked,
+                Capture: selectedCapture, IncludeComments: notes.IsChecked,
+                Tracks: selectedTracks.Count == 0 ? null : selectedTracks.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
         }
+
+        Task ShowHistoryAsync(bool errorsOnly) => RunAsync(async () =>
+        {
+            var selection = Selection();
+            if (errorsOnly) selection = selection with { Categories = DiagnosticCategory.Error, ErrorsOnly = true };
+            var summary = await Task.Run(() => diagnostic.InspectAsync(selection, _lifetime.Token));
+            string message = summary.Recent.Length == 0 ? "За выбранный период событий нет." :
+                string.Join("\n", summary.Recent.Select(e => $"{e.Utc.ToLocalTime():dd.MM HH:mm:ss} · {e.Event}" +
+                    (e.Value is { } value ? $" · {value:0.##}" : "") + (e.Detail is { } detail ? $" · {detail}" : "")));
+            await _view.NotifyActionAsync(errorsOnly ? "История ошибок" : "Последние события", message);
+        });
 
         Task RefreshAsync(bool trim) => RunAsync(async () =>
         {
             if (trim) await Task.Run(() => diagnostic.ApplyStorageLimitsAsync(_lifetime.Token));
             var summary = await Task.Run(() => diagnostic.InspectAsync(new(DiagnosticCategory.None), _lifetime.Token));
-            status.Text = $"Журнал: {summary.StoredBytes / 1048576d:F2} МиБ\nСессия: {diagnostic.Id:N}\n" +
+            status.Text = $"Журнал: {summary.StoredBytes / 1048576d:F2} МиБ\n" +
                 $"Начало: {diagnostic.StartedUtc.ToLocalTime():g} · Отброшено записей: {diagnostic.DroppedRecords:N0}";
         });
 
@@ -154,9 +283,25 @@ public sealed partial class MainPage
             busy = true;
             try { await action(); }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-            catch (Exception ex) { if (!_closed) status.Text = ex.Message; }
-            finally { busy = false; }
+            catch (FormatException ex) { if (!_closed) status.Text = ex.Message; }
+            catch (Exception ex)
+            {
+                RecordDiagnosticFailure("diagnostics.settings", ex);
+                if (!_closed) status.Text = "Не удалось выполнить операцию. " + ex.GetType().Name;
+            }
+            finally { busy = false; if (!_closed) RefreshCaptureControls(); }
         }
+    }
+
+    private static Grid Option(CheckBox checkbox, string caption)
+    {
+        var grid = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 6 };
+        var label = SharedUi.Text(caption);
+        label.VerticalOptions = LayoutOptions.Center;
+        grid.Add(checkbox);
+        grid.Add(label, 1);
+        SemanticProperties.SetDescription(checkbox, caption);
+        return grid;
     }
 
     private static Guid? ParseDiagnosticId(string? text) => string.IsNullOrWhiteSpace(text) ? null :
@@ -202,44 +347,4 @@ public sealed partial class MainPage
         DiagnosticCategory.Catalog => "Каталог и метаданные",
         _ => category.ToString()
     };
-
-    private async Task<string?> SaveDiagnosticArchiveAsync(DiagnosticSelection selection)
-    {
-        var token = _lifetime.Token;
-        string name = $"LavPulse_Diagnostics_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
-        string temporary = Path.Combine(FileSystem.CacheDirectory, Guid.NewGuid().ToString("N") + ".zip");
-        bool sharedWithSystem = false;
-        try
-        {
-            await Task.Run(() => _diagnostics.ExportAsync(temporary, selection, token), token);
-#if WINDOWS
-            if (Window?.Handler?.PlatformView is not Microsoft.UI.Xaml.Window native) return null;
-            var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(name) };
-            picker.FileTypeChoices.Add("ZIP", new List<string> { ".zip" });
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(native));
-            var file = await picker.PickSaveFileAsync();
-            if (file is null) return null;
-            await Task.Run(() => File.Copy(temporary, file.Path, overwrite: true), token);
-#elif ANDROID
-            if (Window?.Handler?.PlatformView is not MainActivity activity) return null;
-            var uri = await activity.PickReportDocumentAsync(name, token);
-            if (uri is null) return null;
-            await using var target = Android.App.Application.Context.ContentResolver?.OpenOutputStream(uri, "w")
-                ?? throw new IOException("Не удалось открыть выбранный файл.");
-            await using var source = File.OpenRead(temporary);
-            await source.CopyToAsync(target, token);
-#else
-            await Share.Default.RequestAsync(new ShareFileRequest("Сохранить журнал диагностики", new ShareFile(temporary) { ContentType = "application/zip" }));
-            sharedWithSystem = true;
-#endif
-            return sharedWithSystem ? "Архив передан в меню экспорта." : "Архив диагностики сохранён.";
-        }
-        finally
-        {
-            if (!sharedWithSystem)
-            {
-                try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            }
-        }
-    }
 }

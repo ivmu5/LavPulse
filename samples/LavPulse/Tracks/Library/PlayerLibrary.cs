@@ -161,6 +161,14 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     }
 
     internal event Action<TrackFile, TrackWaveform, TrackAnalysisRun>? AnalysisCompleted;
+    internal event Action<TrackFile, Exception>? AnalysisFailed;
+    internal event Action<TrackFile, double, bool>? AnalysisResourceWait;
+
+    internal (int Prepared, int Analyzing, int BackgroundWork) DiagnosticWorkCounts()
+    {
+        lock (_cacheGate)
+            return (_prepared.Count, _analyzing.Count, _libraryWork.Count);
+    }
 
     public Task<bool> ScanLibraryTrackAsync(TrackFile file, bool replaceAnalysis, CancellationToken token) =>
         TrackLibraryWork(() => ScanAsync(file, replaceAnalysis, token));
@@ -201,13 +209,19 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
         token = linked.Token;
+        long waiting = System.Diagnostics.Stopwatch.GetTimestamp();
         using var gate = await _trackGates.AcquireAsync(file, token).ConfigureAwait(false);
         bool slot = false, helper = false, scanning = false;
         try
         {
-            if (!replaceAnalysis && store.HasAnalysis(file)) return false;
+            if (!replaceAnalysis && store.HasAnalysis(file))
+            {
+                AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, true);
+                return false;
+            }
             await _analysisSlots.AcquireAsync(scan: true, token).ConfigureAwait(false);
             slot = true;
+            AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, false);
             helper = preferParallel && _analysisSlots.TryAcquireHelper(Environment.ProcessorCount);
             lock (_cacheGate) _analyzing[file] = _analyzing.GetValueOrDefault(file) + 1;
             scanning = true;
@@ -219,6 +233,11 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 .ConfigureAwait(false);
             AnalysisCompleted?.Invoke(file, analysis.Waveform, run);
             return true;
+        }
+        catch (Exception ex)
+        {
+            AnalysisFailed?.Invoke(file, ex);
+            throw;
         }
         finally
         {
@@ -263,6 +282,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             System.Diagnostics.Debug.WriteLine(ex);
         }
 
+        long waiting = System.Diagnostics.Stopwatch.GetTimestamp();
         using var gate = await _trackGates.AcquireAsync(file, token).ConfigureAwait(false);
         await ReadStoredDisplayMetadataAsync(file, token).ConfigureAwait(false);
         var analysis = await store.ReadAnalysisAsync(file, token).ConfigureAwait(false);
@@ -272,6 +292,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             var cached = new CachedTrack(file.Name, pcm, analysis.Waveform, tags, analysis.AudioInfo);
             PublishDecodedMetadata(cached, file);
             store.ClaimRestoredPcm(file);
+            AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, true);
             return cached;
         }
 
@@ -280,6 +301,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         bool helper = false;
         try
         {
+            AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, false);
             helper = analysis is null && _analysisSlots.TryAcquireHelper(Environment.ProcessorCount);
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             var savedWaveform = analysis?.Waveform;
@@ -288,9 +310,11 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             try
             {
                 bool reused = savedWaveform is not null && ReferenceEquals(track.Waveform, savedWaveform);
+                var run = reused ? null : TrackAnalysisRun.Capture(track.Waveform, "Playback preparation", helper,
+                    System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
                 await store.SaveAnalysisAsync(file, track.Waveform, track.AudioInfo, track.Path, token,
-                    run: reused ? null : TrackAnalysisRun.Capture(track.Waveform, "Playback preparation", helper,
-                        System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString()), reuseAnalysis: reused).ConfigureAwait(false);
+                    run: run, reuseAnalysis: reused).ConfigureAwait(false);
+                if (run is not null) AnalysisCompleted?.Invoke(file, track.Waveform, run);
             }
             catch
             {
@@ -300,6 +324,11 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             PublishDecodedMetadata(track, file);
             store.ClaimRestoredPcm(file);
             return track;
+        }
+        catch (Exception ex)
+        {
+            AnalysisFailed?.Invoke(file, ex);
+            throw;
         }
         finally
         {

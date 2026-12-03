@@ -136,7 +136,7 @@ The 56-band master spectrum uses a 4096-frame FFT with a 1024-frame hop. Frequen
 
 Shared in-app notifications cover music import, library analysis and report export. The operation retains its identity when the app is hidden. Android uses a dedicated notification channel, Windows uses Windows App SDK notifications and Apple platforms use local notifications for work the system allows to finish. Returning to the app clears the corresponding system entries.
 
-Settings → Diagnostics manages a local event journal. Basic collection starts enabled. Extended adds aggregate frame and render timings. Research includes waveform milestones and alternate tempo candidates. Choose categories, set a storage limit and retention period, clear events, or export a ZIP for a date range, session, operation or the current track. The export preview estimates uncompressed size. Track identifiers are opt-in.
+Settings → Diagnostics manages the local event journal. Standard collection starts enabled. Choose Minimal, Standard, Extended or Research, or pause collection. Record a scenario with time and size limits, mark the problem, then filter the journal by session, dates, operation or tracks. ZIP exports include an inventory and checksums. Track identifiers, comments, research reports and original audio are explicit options. [Diagnostic reports and CLI](docs/diagnostic-reports.md)
 
 Performance sessions in Settings → Reports offer a bounded timeline at 1, 5, 15 or 60 seconds. Expanded collection includes actual master-spectrum Draw calls, recent PCM counters and process memory. Export to JSON or ZIP, or copy JSON. [Runtime diagnostics](docs/local-runtime-diagnostics.md)
 

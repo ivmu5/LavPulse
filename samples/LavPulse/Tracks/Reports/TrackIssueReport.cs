@@ -61,7 +61,7 @@ internal sealed record ManualBeatTap(long Frame, DateTimeOffset PressedAtUtc,
         };
     }
 
-    private static long? Nearest(long[]? frames, long frame)
+    internal static long? Nearest(long[]? frames, long frame)
     {
         if (frames is not { Length: > 0 }) return null;
         int index = Array.BinarySearch(frames, frame);

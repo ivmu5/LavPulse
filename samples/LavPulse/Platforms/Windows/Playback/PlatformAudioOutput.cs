@@ -7,6 +7,9 @@ namespace Laveyana.LavPulse.AudioOutput;
 
 internal sealed class PlatformAudioOutput : IAudioOutput
 {
+    internal const int DesiredLatencyMs = 240;
+    internal const int BufferCount = 4;
+
     /// <summary>Starts the selected Windows output path through WaveOut and waits for completion.</summary>
     public async Task PlayAsync(IAudioRenderSource source, CancellationToken token)
     {
@@ -16,8 +19,8 @@ internal sealed class PlatformAudioOutput : IAudioOutput
         {
             DeviceNumber = -1,
             // Give the audio writer enough queued PCM to survive Windows UI and COM spikes.
-            DesiredLatency = 240,
-            NumberOfBuffers = 4
+            DesiredLatency = DesiredLatencyMs,
+            NumberOfBuffers = BufferCount
         };
 
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
