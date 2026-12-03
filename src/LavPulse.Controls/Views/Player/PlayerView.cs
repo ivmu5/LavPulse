@@ -77,6 +77,7 @@ public sealed partial class PlayerView : Grid
         };
         _queue.LibraryRequested += () => LibraryRequested?.Invoke();
         this.Add(_panelHost);
+        this.Add(_informationHost);
         this.Add(_overlayBackdrop);
         InitializeActionMenu();
         this.Add(_actionOverlayHost);
@@ -84,7 +85,13 @@ public sealed partial class PlayerView : Grid
 #if WINDOWS
         InitializeNotifications();
 #endif
-        Unloaded += (_, _) => { CloseTrackDetail(); TryDismissActionOverlay(); };
+        Unloaded += (_, _) =>
+        {
+            CloseTrackDetail();
+            TryDismissActionOverlay();
+            while (TryCloseInformationPage()) { }
+            TryDismissActionOverlay();
+        };
 
         _queue.ShowCurrent(null);
         CurrentDeck.Show(null, false);
@@ -205,9 +212,10 @@ public sealed partial class PlayerView : Grid
     internal MixerTheme Theme { get; private set; } = MixerTheme.Default;
     internal event Action<MixerTheme>? ThemeChanged;
     public bool IsLightAppearance => Theme.IsLight;
-    public View? Panel => _panelHost.Content;
+    public View? Panel => CurrentInformationPage ?? _panelHost.Content;
     internal string SectionTitle => Panel switch
     {
+        InformationPage page => page.Title,
         TrackLibraryPanel => "Медиатека",
         PlayerSettingsPanel => "Настройки",
         EqualizerPanel => "Эквалайзер",

@@ -129,6 +129,36 @@ internal sealed partial class LocalTrackStore
         return TrackCatalog.Tree(snapshot, files).Concat(unindexed).OrderBy(n => n.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
+    internal async Task<(TrackCatalogDraft? Draft, CatalogTreeNode[] Related)> ReadRecordingDetailsAsync(
+        TrackFile file, CancellationToken token)
+    {
+        await ReadCatalogAsync(token).ConfigureAwait(false);
+        var index = Volatile.Read(ref _catalogIndex)!;
+        if (CatalogKey(file) is not { } key || !index.Media.TryGetValue(key, out var current)) return (null, []);
+        var draft = TrackCatalog.Draft(current, index.Artists);
+        var records = index.Snapshot.Recordings.ToDictionary(record => record.Id);
+        var root = current;
+        while (root.ParentId is { } parent && records.TryGetValue(parent, out var ancestor)) root = ancestor;
+        var childrenByParent = index.Snapshot.Recordings.Where(record => record.ParentId is not null)
+            .ToLookup(record => record.ParentId!.Value);
+        var family = new List<CatalogRecording>();
+        var pending = new Stack<CatalogRecording>();
+        pending.Push(root);
+        while (pending.TryPop(out var record))
+        {
+            token.ThrowIfCancellationRequested();
+            if (record.Id != current.Id && record.MediaKey is not null) family.Add(record);
+            foreach (var child in childrenByParent[record.Id]) pending.Push(child);
+        }
+        if (family.Count == 0) return (draft, []);
+        var files = CatalogFiles().Where(f => CatalogKey(f) is not null).ToDictionary(f => CatalogKey(f)!, StringComparer.Ordinal);
+        return (draft, family.Where(record => files.ContainsKey(record.MediaKey!)).Select(record =>
+        {
+            var display = TrackCatalog.Draft(record, index.Artists).Display;
+            return new CatalogTreeNode(record.Id, display.Title, display.Artist, files[record.MediaKey!], []);
+        }).OrderBy(record => record.Title, StringComparer.CurrentCultureIgnoreCase).ToArray());
+    }
+
     internal async Task<TrackParentOption[]> ReadParentOptionsAsync(CancellationToken token)
     {
         await ReadCatalogAsync(token).ConfigureAwait(false);

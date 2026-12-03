@@ -5,6 +5,7 @@ namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
+    private long _informationRequest;
     private async Task<TrackEditorDetails> ReadTrackDetailsAsync(TrackFile file, CancellationToken token)
     {
         string reportPath = Path.Combine(FileSystem.AppDataDirectory, "track-reports-v1.json");
@@ -25,14 +26,17 @@ public sealed partial class MainPage
     private Task OpenArtistAsync(ArtistCreditDraft credit) => RunListActionAsync(async () =>
     {
         if (_closed) return;
+        long request = ++_informationRequest;
+        var origin = _view.Panel;
         var token = _lifetime.Token;
-        var profile = await Task.Run(() => _trackStore.ReadArtistProfileAsync(credit, token), token);
-        if (_closed) return;
-        // An import/editor may own the import gate. Its nested profile is read-only.
         bool readOnly = _view.HasTrackEditor;
-        await _view.ShowArtistProfileAsync(profile, readOnly ? null : EditCatalogTrackAsync,
-            readOnly ? null : AddCatalogTrackAsync, readOnly ? null : PlayCatalogTrackAsync, token,
+        var profile = await Task.Run(() => _trackStore.ReadArtistProfileAsync(credit, token), token);
+        if (!IsCurrentInformationRequest(request, origin, readOnly)) return;
+        var ready = _view.ShowArtistProfilePageAsync(profile, readOnly ? null : EditCatalogTrackAsync,
+            readOnly ? null : AddCatalogTrackAsync, readOnly ? null : PlayCatalogTrackAsync, token, CloseInformationPage,
             readOnly ? null : ShowCatalogTrackActionsAsync);
+        InformationPageOpened();
+        await ready;
     });
 
     private async Task ShowTrackArtistsAsync(TrackFile file)
@@ -50,8 +54,52 @@ public sealed partial class MainPage
 
     private async Task ShowTrackInfoAsync(TrackFile file)
     {
-        var report = await ReadTrackDetailsAsync(file, _lifetime.Token);
-        if (!_closed) await _view.ShowStorageReportAsync(report.Storage, _lifetime.Token);
+        if (_closed) return;
+        long request = ++_informationRequest;
+        var origin = _view.Panel;
+        bool readOnly = _view.HasTrackEditor;
+        var token = _lifetime.Token;
+        var catalogTask = Task.Run(() => _trackStore.ReadRecordingDetailsAsync(file, token), token);
+        var detailsTask = ReadTrackDetailsAsync(file, token);
+        var tagsTask = _library.ReadMetadataAsync(file).WaitAsync(token);
+        var ratingsTask = file.LocalPath is { } path
+            ? Task.Run(() => _reports.ReadTrackAsync(Path.GetFileNameWithoutExtension(path), token), token)
+            : Task.FromResult<Tracks.TrackIssueReport?>(null);
+        await Task.WhenAll(catalogTask, detailsTask, tagsTask, ratingsTask);
+        if (!IsCurrentInformationRequest(request, origin, readOnly)) return;
+        var (draft, related) = await catalogTask;
+        var ratings = (await ratingsTask)?.Feedback ?? [];
+        int positive = ratings.Count(rating => rating.Positive);
+        _view.ShowRecordingPage(file, await tagsTask, draft, await detailsTask, positive, ratings.Length - positive,
+            CloseInformationPage, readOnly ? null : () => EditCatalogTrackAsync(file),
+            related.Length == 0 ? null : () => _view.ShowRelatedRecordingsPage(related,
+                item => RunListActionAsync(() => ShowTrackInfoAsync(item)), CloseInformationPage, token));
+        InformationPageOpened();
+    }
+
+    private bool IsCurrentInformationRequest(long request, View? origin, bool wasEditing) =>
+        !_closed && request == _informationRequest && ReferenceEquals(origin, _view.Panel) &&
+        wasEditing == _view.HasTrackEditor;
+
+    private void InformationPageOpened()
+    {
+        _view.SuspendPlayerAnimations();
+        UpdatePositionRefreshInterval();
+        UpdateSpectrumAnalysis();
+        RecordOpeningScreen();
+    }
+
+    private void CloseInformationPage()
+    {
+        ++_informationRequest;
+        if (!_view.TryCloseInformationPage()) return;
+        UpdatePositionRefreshInterval();
+        UpdateSpectrumAnalysis();
+        if (IsPlayerVisible)
+        {
+            RestorePlayer(_playback.PresentedSnapshot);
+            if (_worker is not null) _view.StartPlaybackVisuals(() => _playback.Spectrum);
+        }
     }
 
     private ArtistCreditDraft[]? CurrentArtistCredits(CachedTrack track) =>
