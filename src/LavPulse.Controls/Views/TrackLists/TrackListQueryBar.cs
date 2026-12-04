@@ -18,10 +18,12 @@ internal sealed class TrackListQueryBar<T> : ContentView
     private UiListQueryOptions _options;
     private CancellationTokenSource? _pending, _press;
     private bool _clearedByHold;
+    private bool _restoringQuery;
 
     public event Action<IReadOnlyList<T>>? Results;
     public bool IsProjected => IsFiltered || _options.SortBy is not null;
     public bool IsFiltered => !string.IsNullOrWhiteSpace(_options.Text);
+    internal string? QueryText => _query.Text;
 
     internal TrackListQueryBar(string key, UiListQueryBuilder<T> builder,
         (string Key, string Caption)[] fields, (string Key, string Caption)[] sorts, View? edit = null)
@@ -49,7 +51,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
         _query.TextChanged += (_, args) =>
         {
             _options = _options with { Text = args.NewTextValue };
-            Refresh(debounce: true);
+            if (!_restoringQuery) Refresh(debounce: true);
         };
         _query.Completed += (_, _) => Refresh();
         foreach (var button in new[] { _sort, _search })
@@ -84,11 +86,21 @@ internal sealed class TrackListQueryBar<T> : ContentView
         Refresh();
     }
 
-    internal bool TryClearFocused()
+    internal bool TryUnfocus()
     {
-        if (!_query.IsFocused || !IsFiltered) return false;
-        _query.Text = "";
+        if (!_query.IsFocused) return false;
+        _query.Unfocus();
         return true;
+    }
+
+    internal void Reapply() => Refresh();
+
+    // The owner sets the new source immediately after switching folders.
+    internal void RestoreQueryText(string? value)
+    {
+        _restoringQuery = true;
+        try { _query.Text = value; }
+        finally { _restoringQuery = false; }
     }
 
     private async void Refresh(bool debounce = false)

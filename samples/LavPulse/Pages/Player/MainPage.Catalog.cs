@@ -8,8 +8,18 @@ public sealed partial class MainPage
     private long _informationRequest;
     private async Task<TrackEditorDetails> ReadTrackDetailsAsync(TrackFile file, CancellationToken token)
     {
+        var storage = ReadTrackStorageReportAsync(file, token);
+        ReadOnlyMemory<byte> artwork = default;
+        try { artwork = (await _library.ReadMetadataAsync(file).WaitAsync(token)).Artwork; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { System.Diagnostics.Debug.WriteLine(ex); }
+        var report = await storage;
+        return new(artwork, report, report.LastAnalysis);
+    }
+
+    private Task<TrackStorageReport> ReadTrackStorageReportAsync(TrackFile file, CancellationToken token)
+    {
         string reportPath = Path.Combine(FileSystem.AppDataDirectory, "track-reports-v1.json");
-        var report = await Task.Run(async () =>
+        return Task.Run(async () =>
         {
             var storage = await _trackStore.ReadStorageReportAsync(file, token).ConfigureAwait(false);
             long shared = 0;
@@ -17,15 +27,12 @@ public sealed partial class MainPage
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             return storage with { SharedReportsBytes = shared };
         }, token);
-        ReadOnlyMemory<byte> artwork = default;
-        try { artwork = (await _library.ReadMetadataAsync(file).WaitAsync(token)).Artwork; }
-        catch (Exception ex) when (ex is not OperationCanceledException) { System.Diagnostics.Debug.WriteLine(ex); }
-        return new(artwork, report, report.LastAnalysis);
     }
 
     private Task OpenArtistAsync(ArtistCreditDraft credit) => RunListActionAsync(async () =>
     {
         if (_closed) return;
+        long start = StartPageMeasurement();
         long request = ++_informationRequest;
         var origin = _view.Panel;
         var token = _lifetime.Token;
@@ -37,6 +44,7 @@ public sealed partial class MainPage
             readOnly ? null : ShowCatalogTrackActionsAsync);
         InformationPageOpened();
         await ready;
+        RecordPageMeasurement(start, "Artist");
     });
 
     private async Task ShowTrackArtistsAsync(TrackFile file)
@@ -55,26 +63,43 @@ public sealed partial class MainPage
     private async Task ShowTrackInfoAsync(TrackFile file)
     {
         if (_closed) return;
+        long start = StartPageMeasurement();
         long request = ++_informationRequest;
         var origin = _view.Panel;
         bool readOnly = _view.HasTrackEditor;
         var token = _lifetime.Token;
         var catalogTask = Task.Run(() => _trackStore.ReadRecordingDetailsAsync(file, token), token);
-        var detailsTask = ReadTrackDetailsAsync(file, token);
+        var storageTask = ReadTrackStorageReportAsync(file, token);
         var tagsTask = _library.ReadMetadataAsync(file).WaitAsync(token);
         var ratingsTask = file.LocalPath is { } path
             ? Task.Run(() => _reports.ReadTrackAsync(Path.GetFileNameWithoutExtension(path), token), token)
             : Task.FromResult<Tracks.TrackIssueReport?>(null);
-        await Task.WhenAll(catalogTask, detailsTask, tagsTask, ratingsTask);
+        await Task.WhenAll(catalogTask, storageTask, tagsTask, ratingsTask);
         if (!IsCurrentInformationRequest(request, origin, readOnly)) return;
         var (draft, related) = await catalogTask;
         var ratings = (await ratingsTask)?.Feedback ?? [];
         int positive = ratings.Count(rating => rating.Positive);
-        _view.ShowRecordingPage(file, await tagsTask, draft, await detailsTask, positive, ratings.Length - positive,
-            CloseInformationPage, readOnly ? null : () => EditCatalogTrackAsync(file),
-            related.Length == 0 ? null : () => _view.ShowRelatedRecordingsPage(related,
-                item => RunListActionAsync(() => ShowTrackInfoAsync(item)), CloseInformationPage, token));
+        var metadata = await tagsTask;
+        var storage = await storageTask;
+        Action<TrackCatalogDraft?, Action?>? update = null;
+        update = _view.ShowRecordingPage(file, metadata, draft, new(metadata.Artwork, storage, storage.LastAnalysis), positive,
+            ratings.Length - positive, CloseInformationPage, readOnly ? null : () => RunListActionAsync(EditAndRefreshAsync),
+            OpenRelated(related),
+            play: readOnly ? null : () => RunListActionAsync(() => PlayCatalogTrackAsync(file)),
+            addToQueue: readOnly ? null : () => RunListActionAsync(() => AddCatalogTrackAsync(file)));
         InformationPageOpened();
+        RecordPageMeasurement(start, "Recording");
+
+        Action? OpenRelated(CatalogTreeNode[] recordings) => recordings.Length == 0 ? null : () =>
+            _view.ShowRelatedRecordingsPage(recordings,
+                item => RunListActionAsync(() => ShowTrackInfoAsync(item)), CloseInformationPage, token);
+
+        async Task EditAndRefreshAsync()
+        {
+            if (!await SaveTrackCatalogEditAsync(file)) return;
+            var (edited, family) = await Task.Run(() => _trackStore.ReadRecordingDetailsAsync(file, token), token);
+            update?.Invoke(edited, OpenRelated(family));
+        }
     }
 
     private bool IsCurrentInformationRequest(long request, View? origin, bool wasEditing) =>
@@ -182,9 +207,13 @@ public sealed partial class MainPage
         finally { _importGate.Release(); }
     }
 
-    private async Task EditCatalogTrackAsync(TrackFile file)
+    private Task EditCatalogTrackAsync(TrackFile file) => SaveTrackCatalogEditAsync(file);
+
+    private async Task<bool> SaveTrackCatalogEditAsync(TrackFile file)
     {
-        if (_closed) return;
+        if (_closed || _view.HasTrackEditor) return false;
+        long navigation = ++_informationRequest;
+        var origin = _view.Panel;
         var token = _lifetime.Token;
         await _importGate.WaitAsync(token);
         try
@@ -192,11 +221,13 @@ public sealed partial class MainPage
             var request = await _library.CreateTrackEditorAsync(file, token);
             var parents = await _trackStore.ReadParentOptionsAsync(token);
             var artists = (await _trackStore.ReadCatalogAsync(token)).Artists;
+            if (!IsCurrentInformationRequest(navigation, origin, wasEditing: false)) return false;
             var choices = await _view.ReviewTrackCatalogAsync([request], parents, artists, token,
                 InformationPageOpened, RefreshAfterInformationPageClosed);
-            if (choices is null || _closed) return;
+            if (choices is null || _closed) return false;
             await _library.SaveCatalogEditsAsync([(file, choices[0])], token);
             RefreshCatalogPresentation(file);
+            return true;
         }
         finally { _importGate.Release(); }
     }

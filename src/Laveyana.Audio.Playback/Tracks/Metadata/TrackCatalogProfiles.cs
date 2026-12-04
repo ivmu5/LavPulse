@@ -1,6 +1,9 @@
 namespace Laveyana.Audio.Playback;
 
-public sealed record ArtistProfileRecording(Guid Id, string Title, string? Artist, string[] Roles, TrackFile File);
+public sealed record ArtistProfileRecording(Guid Id, string Title, string? Artist, string[] Roles, TrackFile File)
+{
+    public bool IsCollaboration { get; init; }
+}
 public sealed record ArtistProfile(Guid? Id, string Name, CatalogTreeNode[] Compositions, ArtistProfileRecording[] Recordings);
 
 internal static class TrackCatalogProfiles
@@ -20,7 +23,11 @@ internal static class TrackCatalogProfiles
             if (roles.Length == 0) continue;
             var display = TrackCatalog.Draft(record, artists).Display;
             matched.Add(key, file);
-            recordings.Add(new(record.Id, display.Title, display.Artist, roles, file));
+            recordings.Add(new(record.Id, display.Title, display.Artist, roles, file)
+            {
+                IsCollaboration = record.Artists.Any(c => c.ArtistId == artist.Id && c.Role is ("Primary" or "Featured")) &&
+                    record.Artists.Any(c => c.ArtistId != artist.Id && c.Role is ("Primary" or "Featured"))
+            });
         }
         return new(artist.Id, artist.Name, TrackCatalog.Tree(snapshot, matched),
             recordings.OrderBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).ToArray());

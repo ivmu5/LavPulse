@@ -222,30 +222,30 @@ internal static partial class Program
             TrackListLayout.ClassifyTouch(14, 14, 12) == ListTouchIntent.Vertical,
             "Touch intent did not preserve taps, both swipe directions or vertical scrolling.");
         Require(!AdaptivePanelLayout.Measure(390, 780).IsWide &&
-            !AdaptivePanelLayout.Measure(479, 300).IsWide,
+            !AdaptivePanelLayout.Measure(AdaptivePanelLayout.MinimumTwoColumnWidth - 1, 300).IsWide,
             "Portrait or an extremely narrow window should remain compact.");
         var phone = AdaptivePanelLayout.Measure(640, 360);
         Require(phone.IsWide && phone.IsTwoColumn && phone.ContentWidth >= 400 &&
             phone.LeftColumnWidth(navigation: false) == 0 &&
             phone.RightColumnWidth(navigation: true) == 0,
             "Landscape phone kept an unused rail.");
-        for (int width = 480; width < 836; width++)
+        for (int width = (int)AdaptivePanelLayout.MinimumTwoColumnWidth; width < AdaptivePanelLayout.MinimumWideWidth; width++)
         {
             var size = AdaptivePanelLayout.Measure(width, 360);
-            Require(size.IsTwoColumn && size.Width <= width &&
+            Require(size.IsTwoColumn && size.Width == width &&
                 size.ContentWidth >= AdaptivePanelLayout.MinimumCompactContent &&
                 size.SideWidth >= AdaptivePanelLayout.MinimumCompactSide &&
                 size.ColumnSpacing == 0 && size.RailGutter == AdaptivePanelLayout.Gap,
                 "Two-column layout compressed the main list or allocated a phantom gutter.");
             foreach (bool navigation in new[] { false, true })
                 Require(Math.Abs(size.LeftColumnWidth(navigation) + size.RightColumnWidth(navigation) +
-                    size.ContentWidth + 2 * AdaptivePanelLayout.Padding - size.Width) < .001,
+                    size.ContentWidth - size.Width) < .001,
                     "Two-column width accounting lost available space.");
         }
         var portrait = AdaptivePanelLayout.Measure(900, 1200);
-        Require(!portrait.IsWide && portrait.Width == 660 && portrait.ContentWidth == 628,
+        Require(!portrait.IsWide && portrait.Width == 900 && portrait.ContentWidth == 900,
             "Portrait unexpectedly allocated side rails.");
-        Require(AdaptivePanelLayout.Measure(820, 400).IsTwoColumn &&
+        Require(AdaptivePanelLayout.Measure(780, 400).IsTwoColumn &&
             !AdaptivePanelLayout.Measure(900, 900).IsWide &&
             AdaptivePanelLayout.Measure(double.NaN, 500).Width == 0 &&
             AdaptivePanelLayout.Measure(900, 0).Width == 0,
@@ -256,15 +256,26 @@ internal static partial class Program
             "Wide layout boundary compressed the main panel.");
         for (int width = 320; width <= 2400; width++)
         {
-            var size = AdaptivePanelLayout.Measure(width, 400);
-            Require(size.Width <= width && size.ContentWidth <= 628 &&
+            var workspace = PlayerWorkspaceBounds.Measure(width, 400, 16, 14, 44);
+            var size = AdaptivePanelLayout.Measure(workspace.Width, workspace.Height);
+            Require(workspace.X >= 0 && workspace.X * 2 + workspace.Width == width &&
+                workspace.Y >= 44 && workspace.Y + workspace.Height <= 400 &&
+                size.Width == workspace.Width &&
                 (!size.IsThreeColumn || (size.SideWidth is >= 180 and <= 240 && size.ContentWidth >= 420)) &&
                 (!size.IsTwoColumn || size.ContentWidth >= 320),
                 "Adaptive layout exceeded its window or rail constraints.");
         }
-        var large = AdaptivePanelLayout.Measure(1920, 1080);
-        Require(large.Width == AdaptivePanelLayout.MaximumWidth && large.ContentWidth == 628 &&
-            large.SideWidth == 240, "Large window did not preserve the central content width.");
+        Require(PlayerWorkspaceBounds.Measure(1920, 1080, 16, 14, 44) == new PlayerWorkspaceBounds(596, 58, 728, 1010) &&
+            PlayerWorkspaceBounds.Measure(1500, 480, 16, 14, 44) == new PlayerWorkspaceBounds(184, 50, 1132, 424) &&
+            PlayerWorkspaceBounds.Measure(844, 390, 12, 14) == new PlayerWorkspaceBounds(12, 6, 820, 378) &&
+            PlayerWorkspaceBounds.Measure(390, 780, 12, 14) == new PlayerWorkspaceBounds(12, 14, 366, 754) &&
+            PlayerWorkspaceBounds.Measure(320, 640, 10, 8) == new PlayerWorkspaceBounds(10, 8, 300, 620) &&
+            PlayerWorkspaceBounds.Measure(8, 10, 16, 14, 44) == new PlayerWorkspaceBounds(4, 10, 0, 0) &&
+            PlayerWorkspaceBounds.Measure(390, double.NaN, 12, 14) == default,
+            "The player reference frame moved, exceeded the viewport, or counted insets twice.");
+        var large = AdaptivePanelLayout.Measure(1132, 424);
+        Require(large.IsThreeColumn && large.ContentWidth == 628 && large.SideWidth == 240,
+            "A wide workspace changed its centered content or used the wrong rails.");
     }
 
     private static void CheckQueueMarqueeMotion()

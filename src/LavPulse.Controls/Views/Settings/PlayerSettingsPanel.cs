@@ -119,16 +119,9 @@ public sealed partial class PlayerSettingsPanel : ContentView
         actions.Add(cancel);
         actions.Add(save, 1);
 
-        int topInset = 16;
-#if WINDOWS
-        topInset += WindowsWindowChrome.ContentInset;
-#endif
         _settingsLayout = new Grid
         {
-            Padding = new Thickness(AdaptivePanelLayout.Padding, topInset, AdaptivePanelLayout.Padding, 16),
             RowSpacing = 12,
-            MaximumWidthRequest = AdaptivePanelLayout.MaximumWidth,
-            HorizontalOptions = LayoutOptions.Center,
             ColumnDefinitions = [new(0), new(GridLength.Star), new(0)],
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)]
         };
@@ -146,16 +139,14 @@ public sealed partial class PlayerSettingsPanel : ContentView
             var size = AdaptivePanelLayout.Measure(host.Width, host.Height);
             if (size.Width <= 0) return;
             bool shortWindow = AdaptivePanelLayout.IsShortLandscape(host.Width, host.Height);
-            _settingsLayout.Padding = new Thickness(AdaptivePanelLayout.Padding,
-                shortWindow ? Math.Max(4, topInset - 8) : topInset, AdaptivePanelLayout.Padding, shortWindow ? 6 : 16);
             _settingsLayout.RowSpacing = shortWindow ? 5 : 12;
-            _settingsLayout.WidthRequest = size.Width;
             _settingsLayout.ColumnDefinitions[0].Width = new GridLength(size.LeftColumnWidth(navigation: true));
             _settingsLayout.ColumnDefinitions[2].Width = new GridLength(size.RightColumnWidth(navigation: true));
             _settingsLayout.ColumnSpacing = size.ColumnSpacing;
             navigation.Margin = new Thickness(0, 0, size.RailGutter, 0);
             foreach (var button in _sectionButtons)
             {
+                if (button is null) continue;
                 button.FontSize = size.HasCompactRails ? 11 : navFontSize;
                 button.LineBreakMode = LineBreakMode.WordWrap;
                 button.Padding = size.HasCompactRails ? new Thickness(4, 5) : navPadding;

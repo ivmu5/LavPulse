@@ -135,9 +135,7 @@ public sealed partial class TrackLibraryPanel : ContentView
 
         _back.Clicked += (_, _) =>
         {
-            if (_editing) { SetEditing(false); return; }
-            if (TryReturnToSavedLibrary()) return;
-            close();
+            if (!TryNavigateBack()) close();
         };
         _pick.Clicked += async (_, _) => await RunAsync(PickAsync, "Не удалось открыть папку");
         _edit.Clicked += (_, _) => SetEditing(!_editing);
@@ -170,12 +168,18 @@ public sealed partial class TrackLibraryPanel : ContentView
         var footer = new VerticalStackLayout { Spacing = 6, Children = { _message, _back } };
         _scanActions = CreateScanActions();
         _scanPanel = CreateScanPanel();
-        var operations = new VerticalStackLayout
+        var operations = new Grid
         {
-            Spacing = 8,
-            VerticalOptions = LayoutOptions.Start,
-            Children = { _pick, _catalogModeButton, _scanActions }
+            RowSpacing = 5,
+            ColumnSpacing = 6,
+            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)],
+            RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto)]
         };
+        MixerStyle.StyleMenuOption(_catalogModeButton);
+        operations.Add(_pick);
+        operations.Add(_catalogModeButton, 1);
+        operations.Add(_scanActions, row: 1);
+        Grid.SetColumnSpan(_scanActions, 2);
 
         _tree = new TrackListView<TreeRow, LibraryTreeItem>(() => new LibraryTreeItem(this),
             (view, item, _) => view.Bind(item), ReleaseRow);
@@ -193,16 +197,9 @@ public sealed partial class TrackLibraryPanel : ContentView
                 (point.X < 0 || point.X >= row.Width || point.Y < 0 || point.Y >= row.Height))
                 DismissDeleteAction();
         };
-        int top = 16;
-#if WINDOWS
-        top += WindowsWindowChrome.ContentInset;
-#endif
         var layout = new Grid
         {
-            Padding = new Thickness(AdaptivePanelLayout.Padding, top, AdaptivePanelLayout.Padding, 16),
             RowSpacing = 8,
-            HorizontalOptions = LayoutOptions.Center,
-            MaximumWidthRequest = AdaptivePanelLayout.MaximumWidth,
             ColumnDefinitions = [new(0), new(GridLength.Star), new(0)],
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)]
         };
@@ -223,15 +220,12 @@ public sealed partial class TrackLibraryPanel : ContentView
             var size = AdaptivePanelLayout.Measure(host.Width, host.Height);
             if (size.Width <= 0) return;
             bool shortWindow = AdaptivePanelLayout.IsShortLandscape(host.Width, host.Height);
-            layout.Padding = new Thickness(AdaptivePanelLayout.Padding, shortWindow ? Math.Max(4, top - 8) : top,
-                AdaptivePanelLayout.Padding, shortWindow ? 6 : 16);
             layout.RowSpacing = shortWindow ? 4 : 8;
-            layout.WidthRequest = size.Width;
             layout.ColumnDefinitions[0].Width = new GridLength(size.LeftColumnWidth(navigation: false));
             layout.ColumnDefinitions[2].Width = new GridLength(size.RightColumnWidth(navigation: false));
             layout.ColumnSpacing = size.ColumnSpacing;
             operationScroll.Margin = new Thickness(size.RailGutter, 0, 0, 0);
-            operationScroll.MaximumHeightRequest = size.IsWide ? double.PositiveInfinity : 240;
+            operationScroll.MaximumHeightRequest = size.IsWide ? double.PositiveInfinity : Math.Max(44, host.Height * .42);
             _pick.FontSize = size.HasCompactRails ? 11 : pickFontSize;
             _pick.LineBreakMode = LineBreakMode.WordWrap;
             _pick.ContentLayout = new(size.HasCompactRails ? Button.ButtonContentLayout.ImagePosition.Top :
@@ -246,6 +240,14 @@ public sealed partial class TrackLibraryPanel : ContentView
             Grid.SetRow(operationScroll, wide ? 2 : 1);
             Grid.SetRowSpan(operationScroll, wide ? 2 : 1);
             layout.RowDefinitions[1].Height = wide ? new GridLength(0) : GridLength.Auto;
+            operations.ColumnDefinitions[1].Width = wide ? new GridLength(0) : GridLength.Star;
+            operations.ColumnSpacing = wide ? 0 : 6;
+            if (wide) operations.RowDefinitions.Add(new(GridLength.Auto));
+            Grid.SetColumn(_catalogModeButton, wide || _catalogMode ? 0 : 1);
+            Grid.SetColumnSpan(_catalogModeButton, !wide && _catalogMode ? 2 : 1);
+            Grid.SetRow(_catalogModeButton, wide ? 1 : 0);
+            Grid.SetRow(_scanActions, wide ? 2 : 1);
+            if (!wide) operations.RowDefinitions.RemoveAt(2);
         };
         Content = host;
         UpdateActions();
@@ -255,6 +257,8 @@ public sealed partial class TrackLibraryPanel : ContentView
 
     public event Action? ImportFolderOpened;
     public event Action<TrackFolderSource>? ImportFolderClosed;
+
+    public bool TryNavigateBack() => TryCloseEditing() || TryReturnToSavedLibrary();
 
     public bool TryReturnToSavedLibrary()
     {
@@ -278,7 +282,7 @@ public sealed partial class TrackLibraryPanel : ContentView
     public bool TryReopenImportFolder(TrackFolderSource root)
     {
         if (!_local || _busy || _closed) return false;
-        _ = RunAsync(() => ShowRootAsync(root, local: false), "Не удалось открыть папку");
+        _ = RunAsync(() => OpenImportRootAsync(root), "Не удалось открыть папку");
         return true;
     }
 
@@ -401,6 +405,11 @@ public sealed partial class TrackLibraryPanel : ContentView
         _catalogModeButton.IsEnabled = !_busy && !_editing;
         _catalogModeButton.Text = _catalogMode ? "Папки" : "Композиции";
         _pick.IsVisible = _scanBatch is null && !_catalogMode;
+        if (Grid.GetRow(_catalogModeButton) == 0)
+        {
+            Grid.SetColumn(_catalogModeButton, _catalogMode ? 0 : 1);
+            Grid.SetColumnSpan(_catalogModeButton, _catalogMode ? 2 : 1);
+        }
 #if LAVPULSE_NEXT_SHARED_UI
         _listQuery.IsVisible = _scanBatch is null && !_catalogMode;
 #endif

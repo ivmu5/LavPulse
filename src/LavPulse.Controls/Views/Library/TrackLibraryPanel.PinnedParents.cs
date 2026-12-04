@@ -8,6 +8,7 @@ public sealed partial class TrackLibraryPanel
         PublishQueriedTree();
 #else
         _tree.SetItems(_rows, hierarchyParents: TrackListLayout.ParentIndexes(_rows.Select(row => row.Depth).ToArray()));
+        RestoreFolderScroll();
 #endif
     }
 }

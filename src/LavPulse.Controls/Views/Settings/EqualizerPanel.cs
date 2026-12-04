@@ -29,7 +29,6 @@ public sealed class EqualizerPanel : ContentView
         var bands = new Grid { RowSpacing = 12, ColumnSpacing = 4 };
         const int compactColumns = 4;
         int visibleColumns = compactColumns;
-        bool singleStrip = false;
         var frequencies = EqualizerSettings.Frequencies;
         _bands = new NumericSettingInput[frequencies.Count + 1];
         var rows = new View[_bands.Length];
@@ -54,13 +53,6 @@ public sealed class EqualizerPanel : ContentView
             bands.Children.Add(rows[i]);
         }
         ArrangeFaders(compactColumns);
-        bands.SizeChanged += (_, _) =>
-        {
-            int columns = singleStrip ? rows.Length : AdaptivePanelLayout.EqualizerColumns(bands.Width, rows.Length);
-            if (columns == visibleColumns) return;
-            visibleColumns = columns;
-            ArrangeFaders(columns);
-        };
 
         void ArrangeFaders(int columns)
         {
@@ -98,40 +90,34 @@ public sealed class EqualizerPanel : ContentView
         };
         topActions.Add(header);
         topActions.Add(reset, row: 1);
-        int topInset = 16;
-#if WINDOWS
-        topInset += WindowsWindowChrome.ContentInset;
-#endif
         var layout = new Grid
         {
-            Padding = new Thickness(16, topInset, 16, 16),
             RowSpacing = 12,
-            HorizontalOptions = LayoutOptions.Center,
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)]
         };
         layout.Add(topActions);
-        var faderScroll = new ScrollView { Content = bands };
-        layout.Add(faderScroll, row: 1);
+        layout.Add(new ScrollView { Content = bands }, row: 1);
         layout.Add(close, row: 2);
         var host = new Grid { Children = { layout } };
+        bool compactHeader = false;
         host.SizeChanged += (_, _) =>
         {
             if (host.Width <= 0 || host.Height <= 0) return;
             bool shortWindow = AdaptivePanelLayout.IsShortLandscape(host.Width, host.Height);
-            layout.WidthRequest = Math.Min(host.Width, shortWindow ? AdaptivePanelLayout.MaximumWidth : 848);
-            layout.Padding = new Thickness(16, shortWindow ? Math.Max(4, topInset - 8) : topInset, 16, shortWindow ? 6 : 16);
             layout.RowSpacing = shortWindow ? 5 : 12;
-            bands.WidthRequest = shortWindow ? Math.Max(rows.Length * 64 - 4, layout.WidthRequest - 32) : -1;
-            if (singleStrip == shortWindow) return;
-            singleStrip = shortWindow;
-            topActions.ColumnDefinitions[1].Width = shortWindow ? GridLength.Auto : new GridLength(0);
-            Grid.SetRow(reset, shortWindow ? 0 : 1);
-            Grid.SetColumn(reset, shortWindow ? 1 : 0);
-            topActions.ColumnSpacing = shortWindow ? 8 : 0;
-            faderScroll.Orientation = shortWindow ? ScrollOrientation.Both : ScrollOrientation.Vertical;
-            bands.MinimumWidthRequest = shortWindow ? rows.Length * 64 - 4 : 0;
-            visibleColumns = shortWindow ? rows.Length : AdaptivePanelLayout.EqualizerColumns(Math.Max(1, layout.WidthRequest - 32), rows.Length);
-            ArrangeFaders(visibleColumns);
+            int columns = AdaptivePanelLayout.EqualizerColumns(host.Width, rows.Length);
+            if (visibleColumns != columns)
+            {
+                visibleColumns = columns;
+                ArrangeFaders(columns);
+            }
+            bool nextCompactHeader = shortWindow && host.Width >= 480;
+            if (compactHeader == nextCompactHeader) return;
+            compactHeader = nextCompactHeader;
+            topActions.ColumnDefinitions[1].Width = compactHeader ? GridLength.Auto : new GridLength(0);
+            Grid.SetRow(reset, compactHeader ? 0 : 1);
+            Grid.SetColumn(reset, compactHeader ? 1 : 0);
+            topActions.ColumnSpacing = compactHeader ? 8 : 0;
         };
         Content = host;
     }

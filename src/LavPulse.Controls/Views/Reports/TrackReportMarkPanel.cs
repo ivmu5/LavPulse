@@ -167,8 +167,7 @@ public sealed class TrackReportMarkPanel : ContentView
         actions.Add(cancel, 1);
         var container = new Grid
         {
-            Padding = new Thickness(16, 18),
-            MaximumWidthRequest = 680,
+            RowSpacing = 8,
             RowDefinitions = [new(GridLength.Star), new(GridLength.Auto)]
         };
         container.Add(new ScrollView { Content = main });

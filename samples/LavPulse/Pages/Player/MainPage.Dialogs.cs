@@ -64,6 +64,7 @@ public sealed partial class MainPage
     private TPanel? OpenPanel<TPanel>(Func<TPanel> createPanel) where TPanel : View
     {
         if (_closed || _view.Panel is not null) return null;
+        long start = StartPageMeasurement();
         try
         {
             var panel = createPanel();
@@ -73,6 +74,7 @@ public sealed partial class MainPage
             UpdatePositionRefreshInterval();
             RecordOpeningScreen();
             _diagnostics.Record(Diagnostics.DiagnosticCategory.Interface, "page.opened", detail: typeof(TPanel).Name);
+            RecordPageMeasurement(start, typeof(TPanel).Name);
             return panel;
         }
         catch (Exception ex)
@@ -87,6 +89,7 @@ public sealed partial class MainPage
     private void ClosePanel()
     {
         if (_view.Panel is not { } panel) return;
+        ++_informationRequest;
         SaveOpenEqualizer();
         if (panel is TrackLibraryPanel library) library.Cancel();
 

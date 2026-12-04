@@ -22,12 +22,15 @@ public sealed partial class TrackLibraryPanel
             _catalogMode = false;
             _catalogHost.IsVisible = false;
             _tree.IsVisible = true;
-            await OpenLibraryAsync();
+            _folderPageState?.Restore(_tree, () => !_catalogMode && !_closed);
+            _folderPageState = null;
+            _heading.Text = "Медиатека";
         }
         else
         {
             await _catalogBrowser.ReloadAsync();
             _token.ThrowIfCancellationRequested();
+            _folderPageState = WorkspacePageState.Capture(_tree);
             _catalogMode = true;
             _tree.IsVisible = false;
             _catalogHost.IsVisible = true;
@@ -35,4 +38,6 @@ public sealed partial class TrackLibraryPanel
             _message.Text = "";
         }
     }
+
+    private WorkspacePageState? _folderPageState;
 }

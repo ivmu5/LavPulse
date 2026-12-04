@@ -82,7 +82,12 @@ public sealed partial class MainPage
             return;
         }
         bool deck = entry.Area is "Deck" or "Waveform" or "Cover";
-        var level = entry.Area == "Waveform" ? DiagnosticLevel.Research : DiagnosticLevel.Basic;
+        var level = entry.Area switch
+        {
+            "Waveform" => DiagnosticLevel.Research,
+            "workspace.layout" or "workspace.page.attach" => DiagnosticLevel.Extended,
+            _ => DiagnosticLevel.Basic
+        };
         _diagnostics.Record(DiagnosticCategory.Interface, entry.Area, operation: deck ? _diagnosticTransition : null,
             value: entry.Measurement, detail: entry.Message, level: level);
     }
@@ -201,15 +206,24 @@ public sealed partial class MainPage
 
     private void UpdateDiagnosticInstrumentation()
     {
+        bool frameMetrics = _diagnostics.IsEnabled(DiagnosticCategory.Interface, DiagnosticLevel.Extended);
+        _view.CollectWorkspaceMetrics = frameMetrics;
         if (_performance is { Running: true }) return;
         _playback.SetRenderMetrics(_diagnostics.IsEnabled(DiagnosticCategory.Audio, DiagnosticLevel.Extended)
             ? _diagnosticAudio : null);
-        bool frameMetrics = _diagnostics.IsEnabled(DiagnosticCategory.Interface, DiagnosticLevel.Extended);
         if (frameMetrics == _diagnosticFrames) return;
         _diagnosticFrames = frameMetrics;
         _lastUiSample = _lastUiUpdates = _lastSpectrumDraws = _lastDrawTicks = 0;
         if (frameMetrics) _view.StartFrameMeasurement();
         else _view.StopFrameMeasurement();
+    }
+
+    private long StartPageMeasurement() => _view.CollectWorkspaceMetrics ? Stopwatch.GetTimestamp() : 0;
+
+    private void RecordPageMeasurement(long start, string page)
+    {
+        if (start != 0) _diagnostics.Record(DiagnosticCategory.Interface, "page.open-duration",
+            value: Stopwatch.GetElapsedTime(start).TotalMilliseconds, detail: page, level: DiagnosticLevel.Extended);
     }
 
     private void SamplePlaybackDiagnostics()

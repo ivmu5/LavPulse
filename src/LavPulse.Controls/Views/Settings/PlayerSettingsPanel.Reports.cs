@@ -79,13 +79,19 @@ public sealed partial class PlayerSettingsPanel
             "ZIP включает диагностику. Экспорт отметок сохраняет нажатия, комментарии и сводки треков. " +
             "Галочка добавляет оригинальные аудиофайлы; без неё архив значительно меньше. " +
             "Экспорт выполняется локально, без автоматической отправки данных.", 11, MixerColor.Muted);
-        var result = Section("Диагностические отчёты", summary, help, audioOption, compactOption, archive, annotations, clear, message);
+        var result = Section("Отчёты треков", summary, archive, annotations,
+            new MixerDisclosure("Параметры экспорта", () => new VerticalStackLayout
+            {
+                Spacing = 6,
+                Children = { audioOption, compactOption, help }
+            }),
+            new MixerDisclosure("Управление отчётами", () => clear), message);
         // Open only this section on demand, so no background reads happen during playback.
         _ = Refresh();
         return _performanceReport is null ? result : new VerticalStackLayout
         {
             Spacing = 10,
-            Children = { result, Section("Производительность", _performanceReport()) }
+            Children = { result, new MixerDisclosure("Производительность", _performanceReport) }
         };
     }
 }

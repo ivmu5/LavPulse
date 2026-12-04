@@ -1,4 +1,5 @@
 using System.Threading;
+using System.Diagnostics;
 using Laveyana.Audio.Playback;
 
 namespace Laveyana.LavPulse.Controls;
@@ -8,6 +9,7 @@ public sealed partial class PlayerView
     private readonly Grid _informationHost = new() { IsVisible = false, IsClippedToBounds = true };
     private TaskCompletionSource<string?>? _trackEditorResult;
     private InformationPage? CurrentInformationPage => _informationHost.Children.LastOrDefault() as InformationPage;
+    private WorkspacePageState? _coveredPanelState;
 
     /// <summary>Requests a full track information page from the application.</summary>
     public Func<TrackFile, Task>? TrackInformationRequested { get; set; }
@@ -15,27 +17,40 @@ public sealed partial class PlayerView
     /// <summary>Whether the current panel is an information page.</summary>
     public bool IsInformationPageOpen => CurrentInformationPage is not null;
 
+    /// <summary>Runs the same Back action as the current page header.</summary>
+    public bool TryNavigateInformationBack()
+    {
+        if (CurrentInformationPage is not { } page) return false;
+        page.RequestBack();
+        return true;
+    }
+
+    /// <summary>Shows a report or history in the workspace with its own scrolling.</summary>
+    public void ShowInformationTextPage(string title, string text, Action close) =>
+        PushInformationPage(new(title, new ScrollView { Content = MixerStyle.RoleLabel(text, MixerTextRole.Body) }, close));
+
     /// <summary>Returns to the preceding information page or the original player panel.</summary>
     public bool TryCloseInformationPage()
     {
         if (CurrentInformationPage is not { } page) return false;
         CloseTrackDetail();
         TryDismissActionOverlay();
-        if (page.Chart is { } chart)
-        {
-            chart.AnimationChanged -= SyncUiFrames;
-            chart.FinishMotion();
-            chart.ReleaseGraphics();
-            if (ReferenceEquals(_storageChart, chart)) _storageChart = null;
-        }
         _informationHost.Remove(page);
-        if (CurrentInformationPage is { } previous) previous.IsVisible = true;
+        SetActiveStorageChart(CurrentInformationPage?.Chart);
+        page.Chart?.ReleaseGraphics();
+        if (CurrentInformationPage is { } previous)
+        {
+            previous.IsVisible = true;
+            previous.Resume(() => ReferenceEquals(CurrentInformationPage, previous));
+        }
         else
         {
             _informationHost.IsVisible = false;
             _panelHost.IsVisible = _panelHost.Content is not null;
             _body.IsVisible = !_panelHost.IsVisible;
-
+            if (_panelHost.Content is { } panel)
+                _coveredPanelState?.Restore(panel, () => ReferenceEquals(Panel, panel));
+            _coveredPanelState = null;
         }
         SectionTitleChanged?.Invoke();
         SyncUiFrames();
@@ -45,46 +60,66 @@ public sealed partial class PlayerView
 
     private void PushInformationPage(InformationPage page)
     {
+        long start = CollectWorkspaceMetrics ? Stopwatch.GetTimestamp() : 0;
         CloseTrackDetail();
         TryDismissActionOverlay();
-        if (CurrentInformationPage is { } previous) previous.IsVisible = false;
+        if (CurrentInformationPage is { } previous) previous.Suspend();
         else
         {
+            if (_panelHost.Content is { } panel) _coveredPanelState = WorkspacePageState.Capture(panel);
             _body.IsVisible = _panelHost.IsVisible = false;
             _informationHost.IsVisible = true;
         }
         _informationHost.Add(page);
-        if (page.Chart is { } chart)
-        {
-            _storageChart = chart;
-            chart.AnimationChanged += SyncUiFrames;
-        }
+        SetActiveStorageChart(page.Chart);
         SectionTitleChanged?.Invoke();
         SyncUiFrames();
+        if (start != 0) PlaybackUiDiagnostics.Measure("workspace.page.attach", page.Title, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+    }
+
+    private void SetActiveStorageChart(StorageChartView? chart)
+    {
+        if (ReferenceEquals(_storageChart, chart)) return;
+        if (_storageChart is { } previous)
+        {
+            previous.AnimationChanged -= SyncUiFrames;
+            if (previous.NeedsFrames) previous.FinishMotion();
+        }
+        _storageChart = chart;
+        if (chart is not null) chart.AnimationChanged += SyncUiFrames;
     }
 
     /// <summary>Opens a recording's metadata, analysis and links to the catalogue and storage.</summary>
-    public void ShowRecordingPage(TrackFile file, TrackMetadata metadata, TrackCatalogDraft? draft,
+    public Action<TrackCatalogDraft?, Action?> ShowRecordingPage(TrackFile file, TrackMetadata metadata, TrackCatalogDraft? draft,
         TrackEditorDetails details, int positiveRatings, int negativeRatings, Action close,
-        Func<Task>? edit, Action? showRelated)
+        Func<Task>? edit, Action? showRelated, Func<Task>? play = null, Func<Task>? addToQueue = null)
     {
         var report = details.Storage;
-        var title = MixerStyle.RoleLabel(metadata.Title, MixerTextRole.TrackTitle);
+        var title = MixerStyle.RoleLabel(draft?.Title ?? metadata.Title, MixerTextRole.TrackTitle);
         title.LineBreakMode = LineBreakMode.WordWrap;
+        title.MaxLines = -1;
+        SemanticProperties.SetHeadingLevel(title, SemanticHeadingLevel.Level2);
         var artwork = new Border
         {
-            WidthRequest = 76, HeightRequest = 76, StrokeThickness = 0, VerticalOptions = LayoutOptions.Start,
+            WidthRequest = 68, HeightRequest = 68, StrokeThickness = 0, VerticalOptions = LayoutOptions.Start,
             Background = TrackCover.CreateGradient(Theme.Artwork, file.Name),
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 9 },
             Content = new Image { Source = TrackCover.FromArtwork(details.Artwork), Aspect = Aspect.AspectFill }
         };
         var facts = new VerticalStackLayout { Spacing = 3, Children = { title } };
+        var artist = MixerStyle.RoleLabel("", MixerTextRole.Body, MixerColor.Muted);
+        facts.Add(artist);
         if (!string.IsNullOrWhiteSpace(metadata.Album))
             facts.Add(MixerStyle.RoleLabel(metadata.Album, MixerTextRole.Body, MixerColor.Muted));
+        var version = MixerStyle.RoleLabel("", MixerTextRole.Body);
+        facts.Add(version);
         var headline = new List<string>(3);
         if (report.DurationSeconds is { } duration && double.IsFinite(duration) && duration > 0)
-            headline.Add(TimeSpan.FromSeconds(Math.Min(duration, TimeSpan.MaxValue.TotalSeconds / 2)).ToString(@"hh\:mm\:ss"));
-        if (report.Bpm is > 0) headline.Add($"{report.Bpm:0.##} BPM");
+        {
+            var time = TimeSpan.FromSeconds(Math.Min(duration, TimeSpan.MaxValue.TotalSeconds / 2));
+            headline.Add(time.TotalHours >= 1 ? $"{(long)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}" : time.ToString(@"m\:ss"));
+        }
+        if (report.Bpm is > 0 and < double.PositiveInfinity) headline.Add($"{report.Bpm:0.##} BPM");
         if (report.MusicalKey is { IsValid: true } key) headline.Add($"{key.Name} / {key.Camelot}");
         if (headline.Count > 0) facts.Add(MixerStyle.RoleLabel(string.Join(" · ", headline), MixerTextRole.Body));
         var header = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
@@ -92,69 +127,154 @@ public sealed partial class PlayerView
         header.Add(facts, 1);
         var body = new VerticalStackLayout { Spacing = 11, Children = { header } };
 
-        var credits = draft?.Artists ?? TrackCatalogText.SplitCredits(metadata.Artist);
-        AddCredits("Исполнители", credits.Where(credit => credit.Role == "Primary"));
-        AddCredits("Приглашённые исполнители", credits.Where(credit => credit.Role == "Featured"));
-        AddCredits("Авторы ремиксов", credits.Where(credit => credit.Role == "Remixer").Concat(
-            draft?.Versions.SelectMany(version => version.Artists) ?? []));
-        AddCredits("Другие участники", credits.Where(credit => credit.Role is not ("Primary" or "Featured" or "Remixer")));
-        if (draft is { Versions.Length: > 0 })
-            body.Add(MixerStyle.RoleLabel(string.Join(" · ", draft.Versions.Select(TrackCatalogText.VersionText)), MixerTextRole.Body));
-
-        var storage = MixerStyle.Button(report.TotalBytes is { } size ? "Хранилище · " + Bytes(size) : "Хранилище");
-        storage.Clicked += (_, _) => ShowStoragePage(report, close);
-        body.Add(storage);
-        if (showRelated is not null)
+        var actions = new List<View>(4);
+        AddAction("Играть", "player_play.png", play, primary: true);
+        AddAction("В очередь", "player_queue_add.png", addToQueue);
+        AddAction("Править", "player_edit.png", edit);
+        var more = MixerStyle.Button("Ещё ▾");
+        more.Clicked += async (_, _) =>
         {
-            var related = MixerStyle.Button("Связанные записи и версии");
-            related.Clicked += (_, _) => showRelated();
-            body.Add(related);
-        }
-        if (edit is not null)
-        {
-            var editButton = MixerStyle.Button("Редактировать");
-            editButton.Clicked += async (_, _) => await edit();
-            body.Add(editButton);
-        }
-        if (positiveRatings + negativeRatings > 0)
-            body.Add(MixerStyle.RoleLabel($"Оценки анализа · {positiveRatings} положительных, {negativeRatings} отрицательных",
-                MixerTextRole.Body));
-        var technical = new VerticalStackLayout { Spacing = 4, IsVisible = false };
-        technical.Add(MixerStyle.RoleLabel(file.Name, MixerTextRole.Body));
-        if (report.AudioInfo is { } audio)
-            technical.Add(MixerStyle.RoleLabel($"{audio.Codec} · {audio.SampleRate:N0} Гц · {audio.BitrateKbps} кбит/с · {audio.ChannelMode}" +
-                (audio.IsVariableBitrate ? " · VBR" : ""), MixerTextRole.Body));
-        if (report.LastAnalysis is { } analysis)
-            technical.Add(MixerStyle.RoleLabel($"Анализатор {analysis.AnalyzerVersion} · {analysis.CompletedUtc.ToLocalTime():g}", MixerTextRole.Body));
-        if (report.RhythmConfidence is { } confidence)
-            technical.Add(MixerStyle.RoleLabel($"Уверенность ритма {confidence:P0}", MixerTextRole.Body));
-        var expand = MixerStyle.Button("Сведения об аудио и анализе ▾");
-        expand.Clicked += (_, _) =>
-        {
-            technical.IsVisible = !technical.IsVisible;
-            expand.Text = technical.IsVisible ? "Сведения об аудио и анализе ▴" : "Сведения об аудио и анализе ▾";
-        };
-        body.Add(expand);
-        body.Add(technical);
-        PushInformationPage(new("Информация о треке", new ScrollView { Content = body }, close));
-
-        void AddCredits(string heading, IEnumerable<ArtistCreditDraft> list)
-        {
-            var unique = list.DistinctBy(c => c.ArtistId?.ToString() ?? c.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-            if (unique.Length == 0) return;
-            body.Add(MixerStyle.RoleLabel(heading, MixerTextRole.Section));
-            foreach (var credit in unique)
+            var options = new List<ActionMenuOption>(3);
+            if (showRelated is not null) options.Add(new("related", "Связанные записи и версии"));
+            options.Add(new("storage", report.TotalBytes is { } size ? "Хранилище · " + Bytes(size) : "Хранилище"));
+            options.Add(new("analysis", "Анализ и диагностика"));
+            switch (await ChooseDropdownAsync(more, "Сведения о треке", options))
             {
-                var link = MixerStyle.Button(credit.Name);
-                link.LineBreakMode = LineBreakMode.WordWrap;
-                link.HorizontalOptions = LayoutOptions.Start;
-                link.Clicked += async (_, _) => { if (ArtistRequested is { } open) await open(credit); };
-                body.Add(link);
+                case "related": showRelated?.Invoke(); break;
+                case "storage": ShowStoragePage(report, close); break;
+                case "analysis":
+                    PushInformationPage(new("Анализ трека",
+                        new ScrollView { Content = CreateAnalysisDetails(report, positiveRatings, negativeRatings) }, close));
+                    break;
+            }
+        };
+        actions.Add(more);
+        body.Add(MixerStyle.ActionRow([.. actions]));
+
+        var participants = new ContentView();
+        body.Add(participants);
+        body.Add(new MixerDisclosure("Файл и звук", () =>
+        {
+            var technical = new VerticalStackLayout { Spacing = 4 };
+            technical.Add(MixerStyle.RoleLabel(file.Name, MixerTextRole.Body));
+            if (report.AudioInfo is { } audio)
+                technical.Add(MixerStyle.RoleLabel($"{audio.Codec} · {audio.SampleRate:N0} Гц · {audio.BitrateKbps} кбит/с · {audio.ChannelMode}" +
+                    (audio.IsVariableBitrate ? " · VBR" : ""), MixerTextRole.Body));
+            return technical;
+        }));
+        var page = new InformationPage("Информация о треке", new ScrollView { Content = body }, close);
+        UpdateMetadata(draft, showRelated);
+        PushInformationPage(page);
+        return (updated, related) =>
+        {
+            if (_informationHost.Children.Contains(page)) UpdateMetadata(updated, related);
+        };
+
+        void UpdateMetadata(TrackCatalogDraft? recording, Action? openRelated)
+        {
+            showRelated = openRelated;
+            title.Text = recording?.Title ?? metadata.Title;
+            var credits = recording?.Artists ?? TrackCatalogText.SplitCredits(metadata.Artist);
+            var performers = credits.Where(credit => credit.Role is "Primary" or "Featured").ToArray();
+            ArtistCreditLinks.Set(artist, performers.Length > 0 ? performers : credits, Theme[MixerColor.Accent], ArtistRequested);
+            var versions = recording?.Versions ?? [];
+            version.IsVisible = versions.Length > 0;
+            version.Text = string.Join(" · ", versions.Select(TrackCatalogText.VersionText));
+            var remixers = credits.Where(credit => credit.Role == "Remixer").Concat(versions.SelectMany(item => item.Artists)).ToArray();
+            bool expanded = participants.Content is MixerDisclosure { IsExpanded: true };
+            participants.IsVisible = credits.Length != 0 || remixers.Length != 0;
+            participants.Content = participants.IsVisible
+                ? new MixerDisclosure("Участники", () => CreateCredits(credits, remixers), expanded) : null;
+        }
+
+        void AddAction(string caption, string icon, Func<Task>? execute, bool primary = false)
+        {
+            if (execute is null) return;
+            var button = MixerStyle.Button(caption, primary, icon);
+            button.Clicked += async (_, _) =>
+            {
+                button.IsEnabled = false;
+                try { await execute(); }
+                finally { button.IsEnabled = true; }
+            };
+            actions.Add(button);
+        }
+
+        View CreateCredits(ArtistCreditDraft[] credits, ArtistCreditDraft[] remixers)
+        {
+            var groups = new VerticalStackLayout { Spacing = 6 };
+            Add("Исполнители", credits.Where(credit => credit.Role == "Primary"));
+            Add("Приглашённые исполнители", credits.Where(credit => credit.Role == "Featured"));
+            Add("Авторы ремиксов и версий", remixers);
+            Add("Другие участники", credits.Where(credit => credit.Role is not ("Primary" or "Featured" or "Remixer")));
+            return groups;
+
+            void Add(string group, IEnumerable<ArtistCreditDraft> list)
+            {
+                var unique = list.Where(c => !string.IsNullOrWhiteSpace(c.Name))
+                    .DistinctBy(c => c.ArtistId?.ToString() ?? c.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+                if (unique.Length == 0) return;
+                groups.Add(MixerStyle.RoleLabel(group, MixerTextRole.Hint));
+                foreach (var credit in unique)
+                {
+                    if (ArtistRequested is not { } open)
+                    {
+                        groups.Add(MixerStyle.RoleLabel(credit.Name, MixerTextRole.Body));
+                        continue;
+                    }
+                    var link = MixerStyle.Button(credit.Name);
+                    MixerStyle.StyleMenuOption(link);
+                    link.HorizontalOptions = LayoutOptions.Start;
+                    link.Clicked += async (_, _) => await open(credit);
+                    groups.Add(link);
+                }
             }
         }
     }
 
-    private void ShowStoragePage(TrackStorageReport report, Action close)
+    private static View CreateAnalysisDetails(TrackStorageReport report, int positiveRatings = 0, int negativeRatings = 0)
+    {
+        var body = new VerticalStackLayout { Spacing = 6 };
+        if (report.RhythmConfidence is { } confidence) Add(body, $"Уверенность ритма · {confidence:P0}");
+        if (report.BeatCount is { } beats) Add(body, $"Долей в сетке · {beats:N0}");
+        if (report.TempoSections is { } sections) Add(body, $"Темповых участков · {sections:N0}");
+        if (report.WaveformPoints is { } points) Add(body, $"Точек волновой формы · {points:N0}");
+        if (positiveRatings + negativeRatings > 0)
+            Add(body, $"Пользовательские оценки · {positiveRatings} положительных, {negativeRatings} отрицательных");
+        if (report.LastAnalysis is { } run)
+        {
+            Add(body, $"Последний успешный анализ · {run.CompletedUtc.ToLocalTime():g}");
+            Add(body, $"Анализатор · {run.AnalyzerVersion}");
+            body.Add(new MixerDisclosure("Диагностика анализа", () =>
+            {
+                var metrics = new VerticalStackLayout { Spacing = 4 };
+                Add(metrics, $"Режим · {run.Mode}");
+                Add(metrics, $"Платформа · {run.Platform} · {run.Architecture}");
+                Add(metrics, $"Параллельная тональность · {(run.ParallelKey ? "да" : "нет")}");
+                if (!string.IsNullOrEmpty(run.DecoderBackend)) Add(metrics, $"Декодер · {run.DecoderBackend}");
+                if (run.PreparationMs is { } preparation) Add(metrics, $"Подготовка · {Ms(preparation)}");
+                if (run.Timing is { } timing)
+                {
+                    Add(metrics, $"Декодирование и признаки · {Ms(timing.DecodeAndFeaturesMs)}");
+                    Add(metrics, $"Ритм · {Ms(timing.RhythmMs)}");
+                    Add(metrics, $"Завершение · {Ms(timing.FinalizeMs)}");
+                    Add(metrics, $"Общее время анализа · {Ms(timing.TotalMs)}");
+                    if (report.DurationSeconds is > 0 and < double.PositiveInfinity && timing.TotalMs > 0)
+                        Add(metrics, $"Скорость относительно воспроизведения · {report.DurationSeconds * 1000 / timing.TotalMs:0.##}×");
+                    metrics.Add(MixerStyle.RoleLabel("Этапы могут частично перекрываться.", MixerTextRole.Hint));
+                }
+                return metrics;
+            }));
+        }
+        else Add(body, "Сведения о последнем анализе появятся после обработки трека.");
+        return body;
+
+        static void Add(VerticalStackLayout target, string text) => target.Add(MixerStyle.RoleLabel(text, MixerTextRole.Body));
+    }
+
+    private void ShowStoragePage(TrackStorageReport report, Action close) => PushInformationPage(CreateStoragePage(report, close));
+
+    private InformationPage CreateStoragePage(TrackStorageReport report, Action close, Action? onClosed = null)
     {
         var body = new VerticalStackLayout { Spacing = 9 };
         var chart = new StorageChartView(report, Theme);
@@ -170,7 +290,9 @@ public sealed partial class PlayerView
         body.Add(MixerStyle.RoleLabel(report.Partial
             ? "Размеры указаны по длине доступных файлов. Часть данных отсутствует."
             : "Размеры указаны по длине файлов. Общие файлы хранятся для всей медиатеки.", MixerTextRole.Hint));
-        PushInformationPage(new("Хранилище трека", new ScrollView { Content = body }, close) { Chart = chart });
+        if (onClosed is not null)
+            body.Add(new MixerDisclosure("Результаты анализа", () => CreateAnalysisDetails(report)));
+        return new("Хранилище трека", new ScrollView { Content = body }, close) { Chart = chart, OnClosed = onClosed };
     }
 
     /// <summary>Opens related recordings in the existing virtualized catalogue browser.</summary>
@@ -179,7 +301,12 @@ public sealed partial class PlayerView
     {
         var browser = new CatalogBrowserView(_ => Task.FromResult(recordings), open, _ => Task.CompletedTask,
             _ => Task.CompletedTask, token, profileMode: true, readOnly: true, menu: open);
-        PushInformationPage(new("Связанные записи", browser, close));
+        PushInformationPage(new("Связанные записи", browser, close)
+        {
+#if LAVPULSE_NEXT_SHARED_UI
+            UnfocusSearch = browser.TryUnfocusSearch
+#endif
+        });
         _ = browser.ReloadAsync();
     }
 
@@ -188,26 +315,19 @@ public sealed partial class PlayerView
         public string Title { get; }
         public StorageChartView? Chart { get; init; }
         public Action? OnClosed { get; init; }
+        public Func<bool>? UnfocusSearch { get; init; }
+        public Action RequestBack { get; }
+        private WorkspacePageState? _state;
 
-        public InformationPage(string title, View content, Action close, bool centered = false)
+        public InformationPage(string title, View content, Action close, View? footer = null)
         {
             Title = title;
-            if (centered)
-            {
-                HorizontalOptions = LayoutOptions.Center;
-                VerticalOptions = LayoutOptions.Center;
-                MaximumWidthRequest = AdaptivePanelLayout.MaximumWidth;
-                MaximumHeightRequest = 780;
-            }
-            Padding = new Thickness(12, 12, 12, 8);
-#if WINDOWS
-            Padding = new Thickness(16, 12 + WindowsWindowChrome.ContentInset, 16, 8);
-#endif
+            RequestBack = close;
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)];
             RowSpacing = 10;
             var back = MixerStyle.Button("Назад");
             back.HorizontalOptions = LayoutOptions.Start;
-            back.Clicked += (_, _) => close();
+            back.Clicked += (_, _) => RequestBack();
             var heading = MixerStyle.RoleLabel(title, MixerTextRole.Section);
             heading.VerticalOptions = LayoutOptions.Center;
             SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level1);
@@ -216,6 +336,23 @@ public sealed partial class PlayerView
             header.Add(heading, 1);
             this.Add(header);
             this.Add(content, row: 1);
+            if (footer is not null)
+            {
+                RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                this.Add(footer, row: 2);
+            }
+        }
+
+        public void Suspend()
+        {
+            _state = WorkspacePageState.Capture(this);
+            IsVisible = false;
+        }
+
+        public void Resume(Func<bool> isCurrent)
+        {
+            _state?.Restore(this, isCurrent);
+            _state = null;
         }
     }
 }

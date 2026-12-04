@@ -1,24 +1,22 @@
 namespace Laveyana.LavPulse.Controls;
 
-/// <summary>Shared width policy for compact, two-column and centered three-column panels.</summary>
+/// <summary>Rail sizes inside the already padded player workspace.</summary>
 internal readonly record struct AdaptivePanelLayout(double Width, double SideWidth, bool IsTwoColumn = false)
 {
-    public const double Padding = 16;
     public const double Gap = 12;
-    public const double CompactWidth = 660;
+    public const double PreferredContentWidth = 628;
     public const double MinimumSide = 180;
     public const double MaximumSide = 240;
     public const double MinimumContent = 420;
-    public const double MinimumWideWidth = 2 * Padding + 2 * Gap + 2 * MinimumSide + MinimumContent;
-    public const double MaximumWidth = CompactWidth + 2 * Gap + 2 * MaximumSide;
+    public const double MinimumWideWidth = 2 * Gap + 2 * MinimumSide + MinimumContent;
     public const double MinimumCompactSide = 116;
     public const double MinimumCompactContent = 320;
-    public const double MinimumTwoColumnWidth = 2 * Padding + Gap + MinimumCompactSide + MinimumCompactContent;
+    public const double MinimumTwoColumnWidth = Gap + MinimumCompactSide + MinimumCompactContent;
 
     public bool IsWide => SideWidth > 0;
     public bool IsThreeColumn => IsWide && !IsTwoColumn;
     public bool HasCompactRails => IsWide && SideWidth < MinimumSide;
-    public double ContentWidth => Math.Max(0, Width - 2 * Padding -
+    public double ContentWidth => Math.Max(0, Width -
         (IsWide ? (IsTwoColumn ? 1 : 2) * (SideWidth + Gap) : 0));
 
     // A zero-width Grid column can still consume ColumnSpacing. In the
@@ -30,10 +28,10 @@ internal readonly record struct AdaptivePanelLayout(double Width, double SideWid
     public double RightColumnWidth(bool navigation) =>
         IsThreeColumn ? SideWidth : IsTwoColumn && !navigation ? SideWidth + Gap : 0;
 
-    // Use actual available window dimensions rather than device idiom.
+    // Keep the player's viewport breakpoint at 480 DIP, before applying gutters.
     public static bool IsShortLandscape(double width, double height) =>
         double.IsFinite(width) && double.IsFinite(height) && height > 0 &&
-        width >= MinimumTwoColumnWidth && width > height && height < 520;
+        width >= 480 && width > height && height < 520;
 
     public static bool UseSplitPlayer(double width, double height) =>
         IsShortLandscape(width, height) && width >= 640;
@@ -57,28 +55,27 @@ internal readonly record struct AdaptivePanelLayout(double Width, double SideWid
 
     public static AdaptivePanelLayout Measure(double width, double height)
     {
-#if LAVEYANA_SHARED_UI
-        var layout = Laveyana.Maui.UI.Layout.UiRailLayout.Measure(width, height, Padding, Gap,
-            CompactWidth, MinimumSide, MaximumSide, MinimumContent, MinimumCompactSide, MinimumCompactContent);
-        return new(layout.Width, layout.SideWidth, layout.HasSingleRail);
-#else
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
             return default;
+        // Supply the viewport width to every panel. The shared policy determines
+        // the size of the rails; it must not narrow the frame of a route.
+#if LAVEYANA_SHARED_UI
+        var layout = Laveyana.Maui.UI.Layout.UiRailLayout.Measure(width, height, 0, Gap,
+            PreferredContentWidth, MinimumSide, MaximumSide, MinimumContent, MinimumCompactSide, MinimumCompactContent);
+        return new(width, layout.SideWidth, layout.HasSingleRail);
+#else
         if (width <= height || width < MinimumTwoColumnWidth)
-            return new(Math.Min(width, CompactWidth), 0);
+            return new(width, 0);
 
-        double total = Math.Min(width, MaximumWidth);
-        if (total < MinimumWideWidth)
+        if (width < MinimumWideWidth)
         {
-            // One real sidebar and a large content region; no empty opposite
-            // rail on phones or narrow landscape desktop windows.
-            double side = Math.Clamp((total - 2 * Padding - Gap) * .30,
-                MinimumCompactSide, Math.Min(MaximumSide, total - 2 * Padding - Gap - MinimumCompactContent));
-            return new(total, side, IsTwoColumn: true);
+            double side = Math.Clamp((width - Gap) * .30,
+                MinimumCompactSide, Math.Min(MaximumSide, width - Gap - MinimumCompactContent));
+            return new(width, side, IsTwoColumn: true);
         }
 
-        double rail = Math.Clamp((total - CompactWidth - 2 * Gap) / 2, MinimumSide, MaximumSide);
-        return new(total, rail);
+        double rail = Math.Clamp((width - PreferredContentWidth - 2 * Gap) / 2, MinimumSide, MaximumSide);
+        return new(width, rail);
 #endif
     }
 }

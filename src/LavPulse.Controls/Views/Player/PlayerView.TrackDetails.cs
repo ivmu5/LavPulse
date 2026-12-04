@@ -85,7 +85,7 @@ public sealed partial class PlayerView
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool settings = settingsTrigger is not null;
         var close = MixerStyle.Button(settings ? "Готово" : "×");
-        close.WidthRequest = settings ? 88 : 36;
+        close.MinimumWidthRequest = settings ? 64 : 36;
         SemanticProperties.SetDescription(close, settings ? "Закрыть настройки" : "Закрыть");
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
         header.Add(MixerStyle.RoleLabel(heading, MixerTextRole.Title)); header.Add(close, 1);
@@ -259,7 +259,7 @@ public sealed partial class PlayerView
             using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DetailAttach");
 #endif
             if (!radial)
-                input = _actionOverlayResult is null ? BlockOverlayInput(_body, _panelHost, _informationHost) : BlockOverlayInput(_actionOverlayHost);
+                input = BlockOverlayInput(_actionOverlayResult is null ? _workspace : _actionOverlayHost);
             _trackDetailHost.Content = overlay;
             _trackDetailHost.IsVisible = true;
             SyncUiFrames();
@@ -272,62 +272,15 @@ public sealed partial class PlayerView
 
     public async Task ShowStorageReportAsync(TrackStorageReport report, CancellationToken token)
     {
-        if (_closeTrackDetail is not null) return;
-        var body = new VerticalStackLayout { Spacing = 7 };
-        var chart = new StorageChartView(report, Theme);
-        body.Add(chart);
-        body.Add(MixerStyle.Label("Общие файлы медиатеки (не входят в итог трека)", 14, bold: true));
-        Add("Каталог исполнителей и композиций", Bytes(report.SharedCatalogBytes));
-        Add("Общий диагностический отчёт", Bytes(report.SharedReportsBytes));
-        body.Add(MixerStyle.Label("Размеры — длина файлов на диске, не размер в оперативной памяти. Общие файлы не распределяются между треками.", 12, MixerColor.Muted));
-        if (report.Partial) body.Add(MixerStyle.Label("Некоторые данные недоступны; отчёт неполный.", 12, MixerColor.Muted));
-        body.Add(MixerStyle.Label("Результаты анализа", 16, bold: true));
-        if (report.DurationSeconds is { } duration)
-            Add("Длительность аудио", TimeSpan.FromSeconds(Math.Clamp(duration, 0, TimeSpan.MaxValue.TotalSeconds / 2)).ToString(@"hh\:mm\:ss"));
-        if (report.Bpm is { } bpm && bpm > 0) Add("Оценка BPM", $"{bpm:0.##}");
-        if (report.RhythmConfidence is { } confidence) Add("Уверенность ритма (оценка)", $"{confidence:P0}");
-        if (report.BeatCount is { } beats) Add("Долей в сетке", beats.ToString());
-        if (report.TempoSections is { } sections) Add("Темповых участков", sections.ToString());
-        if (report.WaveformPoints is { } points) Add("Точек волновой формы", points.ToString());
-        body.Add(MixerStyle.Label("Последний успешный анализ", 16, bold: true));
-        if (report.LastAnalysis is { } run)
-        {
-            Add("Завершён", run.CompletedUtc.ToLocalTime().ToString("g"));
-            Add("Версия анализатора / сборки", run.AnalyzerVersion);
-            if (!string.IsNullOrEmpty(run.DecoderBackend)) Add("Декодер", run.DecoderBackend);
-            Add("Режим", run.Mode);
-            Add("Платформа", run.Platform + " · " + run.Architecture);
-            Add("Параллельная тональность", run.ParallelKey ? "Да" : "Нет");
-            Add("Подготовка (без ожидания очереди и сохранения)", Ms(run.PreparationMs));
-            if (run.Timing is { } timing)
-            {
-                Add("Декодирование и признаки", Ms(timing.DecodeAndFeaturesMs));
-                Add("Ритм", Ms(timing.RhythmMs));
-                Add("Завершение", Ms(timing.FinalizeMs));
-                Add("Общее время анализа", Ms(timing.TotalMs));
-                if (report.DurationSeconds is { } seconds && timing.TotalMs > 0)
-                    Add("Скорость относительно воспроизведения", $"{seconds * 1000 / timing.TotalMs:0.##}×");
-                body.Add(MixerStyle.Label("Этапы могут частично перекрываться; не суммируйте их как CPU-время.", 12, MixerColor.Muted));
-            }
-        }
-        else body.Add(MixerStyle.Label("Измерения отсутствуют. Они появятся при следующем анализе.", 13, MixerColor.Muted));
-        _storageChart = chart;
-        chart.AnimationChanged += SyncUiFrames;
-        try { await ShowTrackDetailAsync(new ScrollView { Content = body }, "Информация о треке", token); }
+        token.ThrowIfCancellationRequested();
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var page = CreateStoragePage(report, () => TryCloseInformationPage(), () => closed.TrySetResult());
+        PushInformationPage(page);
+        try { await closed.Task.WaitAsync(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally
         {
-            chart.AnimationChanged -= SyncUiFrames;
-            chart.FinishMotion();
-            chart.ReleaseGraphics();
-            if (ReferenceEquals(_storageChart, chart)) _storageChart = null;
-            SyncUiFrames();
-        }
-
-        void Add(string name, string value)
-        {
-            var row = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
-            row.Add(MixerStyle.Label(name, 13, MixerColor.Muted)); row.Add(MixerStyle.Label(value, 13, bold: true), 1);
-            body.Add(row);
+            if (ReferenceEquals(CurrentInformationPage, page)) TryCloseInformationPage();
         }
     }
 
@@ -399,48 +352,56 @@ public sealed partial class PlayerView
         Func<TrackFile, Task>? add, Func<TrackFile, Task>? play, CancellationToken token, Action close,
         Func<TrackFile, Task>? menu = null)
     {
-        var avatar = new Border { WidthRequest = 72, HeightRequest = 72,
-            StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 36 },
+        var avatar = new Border { WidthRequest = 54, HeightRequest = 54, VerticalOptions = LayoutOptions.Start,
+            StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 27 },
             Background = TrackCover.CreateGradient(Theme.Artwork, profile.Name) };
         var initials = string.Concat(profile.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2)
             .Select(word => System.Globalization.StringInfo.GetNextTextElement(word))).ToUpperInvariant();
-        var monogram = MixerStyle.Label(initials, 25, bold: true);
+        var monogram = MixerStyle.Label(initials, 20, bold: true);
+        monogram.FontAutoScalingEnabled = false;
         monogram.RemoveDynamicResource(Label.TextColorProperty);
         monogram.TextColor = Colors.White;
         monogram.HorizontalTextAlignment = monogram.VerticalTextAlignment = TextAlignment.Center;
         avatar.Content = monogram;
         var header = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
         header.Add(avatar);
-        header.Add(new VerticalStackLayout { Spacing = 4, Children = {
-            MixerStyle.RoleLabel(profile.Name, MixerTextRole.TrackTitle),
-            MixerStyle.RoleLabel($"{profile.Compositions.Length} композиций · {profile.Recordings.Length} записей",
-                MixerTextRole.Body, MixerColor.Muted),
-            MixerStyle.RoleLabel(profile.Id.HasValue ? "Локальный исполнитель" : "Нет подтверждённой записи в справочнике",
-                MixerTextRole.Hint)
-        } }, 1);
-        var roles = MixerStyle.Button("Все композиции ▾");
-        var names = new[] { "Все композиции", "Основной исполнитель", "Совместные", "Ремиксы и версии", "Продюсер", "Авторы" };
+        var name = MixerStyle.RoleLabel(profile.Name, MixerTextRole.TrackTitle);
+        name.LineBreakMode = LineBreakMode.WordWrap;
+        name.MaxLines = -1;
+        SemanticProperties.SetHeadingLevel(name, SemanticHeadingLevel.Level2);
+        string counts = $"Композиции · {profile.Compositions.Length:N0}    Записи · {profile.Recordings.Length:N0}";
+        var count = MixerStyle.RoleLabel(counts, MixerTextRole.Hint);
+        header.Add(new VerticalStackLayout { Spacing = 3, Children = { name, count } }, 1);
+        var roles = MixerStyle.Button("Роли ▾");
+        var names = new[] { "Все композиции", "Основной исполнитель", "Совместные работы", "Приглашённый исполнитель",
+            "Ремиксы и версии", "Продюсер", "Композитор и автор текста" };
+        SemanticProperties.SetDescription(roles, "Фильтр по роли исполнителя");
         int roleIndex = 0;
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         var browser = new CatalogBrowserView(FilterAsync, edit ?? NoAction, add ?? NoAction, play ?? NoAction, lifetime.Token,
-            profileMode: true, readOnly: edit is null && add is null && play is null, menu: menu);
-        var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
+            profileMode: true, readOnly: edit is null && add is null && play is null, menu: menu, queryAction: roles);
+        var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
         layout.Add(header);
-        layout.Add(roles, row: 1);
-        layout.Add(browser, row: 2);
+        layout.Add(browser, row: 1);
         roles.IsVisible = profile.Recordings.Length > 0;
         roles.Clicked += async (_, _) =>
         {
             var selected = await ChooseDropdownAsync(roles, "Роль исполнителя",
                 names.Select((name, i) => new ActionMenuOption(i.ToString(), name, Selected: i == roleIndex)).ToArray());
-            if (!int.TryParse(selected, out int index) || index == roleIndex || lifetime.IsCancellationRequested) return;
+            if (!int.TryParse(selected, out int index) || (uint)index >= (uint)names.Length ||
+                index == roleIndex || lifetime.IsCancellationRequested) return;
             roleIndex = index;
-            roles.Text = names[index] + " ▾";
+            count.Text = index == 0 ? counts : counts + " · " + names[index];
+            SemanticProperties.SetDescription(roles, "Роль исполнителя · " + names[index]);
+            MixerStyle.UseColor(roles, BackgroundColorProperty, index == 0 ? MixerColor.Button : MixerColor.Selected);
             try { await browser.ReloadAsync(); }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         };
-        PushInformationPage(new("Исполнитель", layout, close, centered: true)
+        PushInformationPage(new("Исполнитель", layout, close)
         {
+#if LAVPULSE_NEXT_SHARED_UI
+            UnfocusSearch = browser.TryUnfocusSearch,
+#endif
             OnClosed = () => { lifetime.Cancel(); lifetime.Dispose(); }
         });
         try { await browser.ReloadAsync(); }
@@ -458,20 +419,21 @@ public sealed partial class PlayerView
 
         CatalogTreeNode[] Filtered(int selected, CancellationToken cancellation)
         {
-            bool Match(string role) => selected switch
-            {
-                1 => role == "Primary",
-                2 => role == "Featured",
-                3 => role == "Remixer" || role.StartsWith("Version: ", StringComparison.Ordinal),
-                4 => role == "Producer",
-                5 => role is "Composer" or "Lyricist",
-                _ => true
-            };
             var matches = new List<CatalogTreeNode>();
             foreach (var recording in profile.Recordings)
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (recording.Roles.Any(Match))
+                bool matchesRole = selected switch
+                {
+                    1 => recording.Roles.Contains("Primary"),
+                    2 => recording.IsCollaboration,
+                    3 => recording.Roles.Contains("Featured"),
+                    4 => recording.Roles.Any(role => role == "Remixer" || role.StartsWith("Version: ", StringComparison.Ordinal)),
+                    5 => recording.Roles.Contains("Producer"),
+                    6 => recording.Roles.Any(role => role is "Composer" or "Lyricist"),
+                    _ => true
+                };
+                if (matchesRole)
                     matches.Add(new(recording.Id, recording.Title, recording.Artist, recording.File, []));
             }
             return matches.ToArray();

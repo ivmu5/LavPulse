@@ -12,7 +12,7 @@ internal static class WindowsMouseNavigation
     private const int Forward = 2;
     private const nuint SubclassId = 1;
 
-    public static void Attach(NativeWindow window, Func<bool> back, Func<bool> forward, Func<bool> dismissOverlay)
+    public static void Attach(NativeWindow window, Func<bool> back, Func<bool> forward)
     {
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
         WindowSubclass callback = OnMessage;
@@ -20,12 +20,16 @@ internal static class WindowsMouseNavigation
             window.Closed += (_, _) => RemoveWindowSubclass(hwnd, callback, SubclassId);
         if (window.Content is { } root)
         {
+            bool escapeHandled = false;
             Microsoft.UI.Xaml.Input.KeyEventHandler key = (_, args) =>
             {
-                if (args.Key == global::Windows.System.VirtualKey.Escape && dismissOverlay()) args.Handled = true;
+                if (args.Handled || args.Key != global::Windows.System.VirtualKey.Escape) return;
+                // Give navigation priority over the shared fullscreen accelerator.
+                if (!args.KeyStatus.WasKeyDown) escapeHandled = back();
+                if (escapeHandled) args.Handled = true;
             };
-            root.AddHandler(Microsoft.UI.Xaml.UIElement.KeyDownEvent, key, true);
-            window.Closed += (_, _) => root.RemoveHandler(Microsoft.UI.Xaml.UIElement.KeyDownEvent, key);
+            root.PreviewKeyDown += key;
+            window.Closed += (_, _) => root.PreviewKeyDown -= key;
         }
 
         nint OnMessage(nint handle, uint message, nuint wParam, nint lParam, nuint id, nuint data)

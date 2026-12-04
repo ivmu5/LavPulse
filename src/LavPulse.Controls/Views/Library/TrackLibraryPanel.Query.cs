@@ -50,12 +50,14 @@ public sealed partial class TrackLibraryPanel
             if (!bar.IsProjected)
             {
                 _tree.SetItems(_rows, hierarchyParents: _queryParents);
+                RestoreFolderScroll();
                 return;
             }
             var indices = ListQueryTree.Project(_queryParents, results.Select(row => row.Index), _ => true);
             var rows = indices.Select(index => _queryRows[index].Item).ToArray();
             _tree.SetEndPadding(0);
             _tree.SetItems(rows, bar.IsFiltered ? "По запросу ничего не найдено" : "", TrackListLayout.ParentIndexes(rows.Select(row => row.Depth).ToArray()));
+            RestoreFolderScroll();
         };
         return bar;
     }
@@ -132,6 +134,6 @@ public sealed partial class TrackLibraryPanel
     private static (string Folder, string? Path, string? Name) RowKey(TreeRow row) =>
         (row.Folders[^1].Id, row.File?.LocalPath, row.File?.Name);
 
-    internal bool TryClearFocusedSearch() => _listQuery.TryClearFocused() || (_catalogBrowser?.TryClearFocusedSearch() ?? false);
+    internal bool TryUnfocusSearch() => _catalogMode ? _catalogBrowser?.TryUnfocusSearch() == true : _listQuery.TryUnfocus();
 }
 #endif

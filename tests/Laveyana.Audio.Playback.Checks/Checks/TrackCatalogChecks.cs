@@ -45,11 +45,13 @@ internal static partial class Program
         var remixer = next.Artists.Single(a => a.Name == "Alice");
         var profile = await store.ReadArtistProfileAsync(new("Alice", ArtistId: remixer.Id), default);
         Require(profile.Id == remixer.Id && profile.Recordings.Length == 1 &&
-            profile.Recordings[0].Id == remixId && profile.Recordings[0].Roles.Contains("Remixer"),
+            profile.Recordings[0].Id == remixId && profile.Recordings[0].Roles.Contains("Remixer") &&
+            !profile.Recordings[0].IsCollaboration,
             "Artist profile did not include remix contributions by stable identity.");
         var band = next.Artists.Single(a => a.Name.Equals("band", StringComparison.OrdinalIgnoreCase));
         var bandProfile = await store.ReadArtistProfileAsync(new(band.Name, ArtistId: band.Id), default);
-        Require(bandProfile.Recordings.Length == 3 && bandProfile.Compositions.Length == 1 &&
+        Require(bandProfile.Recordings.Length == 3 && bandProfile.Recordings.All(recording => recording.IsCollaboration) &&
+            bandProfile.Compositions.Length == 1 &&
             bandProfile.Compositions[0].Id == virtualRoot.Id, "Artist profile lost the recording hierarchy.");
         var nested = next.Recordings.Single(r => r.ParentId == remixId);
         Require(nested.Id != remixId && next.Recordings.Length == 4, "Nested version or unrelated composition incorrectly grouped.");
