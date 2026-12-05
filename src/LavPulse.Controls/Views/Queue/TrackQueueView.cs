@@ -9,8 +9,8 @@ internal sealed partial class TrackQueueView : Grid
     private const int RowStride = TrackListLayout.Stride;
     private const int ViewportHeight = 236;
     private const int CoverInfoGap = 8;
-    private TrackCard _current = new(TextAlignment.Start, showAudioInfo: true);
-    private TrackCard _incoming = new(TextAlignment.Start, showAudioInfo: true);
+    private TrackCard _current = new(TextAlignment.Start);
+    private TrackCard _incoming = new(TextAlignment.Start);
     private readonly Grid _coverHost = new() { IsClippedToBounds = true };
     private View? _centerDeck;
     private readonly Grid _centerHost = new()
@@ -198,6 +198,7 @@ internal sealed partial class TrackQueueView : Grid
         var centerInfoTap = new TapGestureRecognizer();
         centerInfoTap.Tapped += async (_, _) => { if (_current.Displayed is { } track && _current.OpenInfo is { } open) await open(track); };
         _centerAudioInfo.GestureRecognizers.Add(centerInfoTap);
+        SemanticProperties.SetHint(_centerAudioInfo, "Открывает информацию о треке");
         // Keep file details beside the artwork, not centered over the deck.
         // The metadata does not participate in horizontal waveform sizing.
         _centerAudioInfo.HorizontalTextAlignment = TextAlignment.Start;
@@ -234,10 +235,7 @@ internal sealed partial class TrackQueueView : Grid
     private void UpdateCenterAudioInfo()
     {
         var track = _current.Displayed;
-        string text = track is null ? "" : track.AudioInfo is { } audio
-            ? TrackCard.FormatAudioInfo(audio, compact: true)
-            : "Параметры аудиофайла недоступны";
-        if (track is not null && _current.StorageSummary is { } storage) text += "\n" + storage.Replace("\n", " · ");
+        string text = _current.FormatTrackInfo(compact: true);
         if (_centerAudioInfo.Text != text) _centerAudioInfo.Text = text;
         _centerAudioInfo.IsVisible = track is not null;
         UpdateCenterDeckViewport();
