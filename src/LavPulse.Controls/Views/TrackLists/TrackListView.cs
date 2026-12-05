@@ -61,7 +61,11 @@ internal sealed class TrackListView<TItem, TRow> : Grid where TItem : class wher
             Refresh();
             Scrolled?.Invoke(this, args);
         };
-        _scroll.SizeChanged += (_, _) => Refresh();
+        _scroll.SizeChanged += (_, _) =>
+        {
+            Refresh();
+            ViewportSizeChanged?.Invoke();
+        };
         _content.SizeChanged += (_, _) => ContentSizeChanged?.Invoke();
         Unloaded += (_, _) => _recycled.Clear();
     }
@@ -73,6 +77,7 @@ internal sealed class TrackListView<TItem, TRow> : Grid where TItem : class wher
 
     public event Action? RowsRefreshed;
     public event Action? ContentSizeChanged;
+    public event Action? ViewportSizeChanged;
     public Dictionary<TItem, TRow>.ValueCollection RealizedRows => _realized.Values;
     public double ContentHeight => _content.HeightRequest;
     public double MeasuredContentHeight => _content.Height;
