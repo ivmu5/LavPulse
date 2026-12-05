@@ -283,6 +283,28 @@ internal static partial class Program
             PlayerWorkspaceBounds.Measure(8, 10, 16, 14, 44) == new PlayerWorkspaceBounds(4, 10, 0, 0) &&
             PlayerWorkspaceBounds.Measure(390, double.NaN, 12, 14) == default,
             "The player reference frame moved, exceeded the viewport, or counted insets twice.");
+        // Ordinary desktop windows need external rails even though the
+        // original centered 760-DIP player frame is narrower than its height.
+        foreach (var (windowWidth, windowHeight) in new[] { (1144, 800), (1280, 900), (1920, 1080), (2560, 1440), (3840, 2160) })
+        {
+            var player = PlayerWorkspaceBounds.Measure(windowWidth, windowHeight, 16, 14, 44);
+            var withRails = PlayerWorkspaceBounds.Measure(windowWidth, windowHeight, 16, 14, 44, includeRails: true);
+            var rails = AdaptivePanelLayout.MeasureWorkspace(withRails.Width, withRails.Height, windowWidth, windowHeight, 16);
+            Require(rails.IsThreeColumn && rails.ContentWidth == player.Width &&
+                Math.Abs(withRails.X + rails.SideWidth + rails.ColumnSpacing - player.X) < .001 &&
+                withRails.Y == player.Y && withRails.Height == player.Height &&
+                withRails.X * 2 + withRails.Width == windowWidth,
+                "Desktop rails displaced the original centered player or disappeared in a tall workspace.");
+        }
+        foreach (var (windowWidth, windowHeight) in new[] { (390, 780), (900, 1200), (1000, 700), (844, 390), (1500, 480) })
+        {
+            var player = PlayerWorkspaceBounds.Measure(windowWidth, windowHeight, 16, 14, 44);
+            var withRails = PlayerWorkspaceBounds.Measure(windowWidth, windowHeight, 16, 14, 44, includeRails: true);
+            Require(player == withRails, "Compact or short landscape workspace lost its existing geometry.");
+        }
+        var tallDesktop = AdaptivePanelLayout.MeasureWorkspace(1232, 2090, 3840, 2160, 16);
+        Require(tallDesktop.IsThreeColumn && tallDesktop.ContentWidth == 728,
+            "The capped workspace aspect ratio must not hide desktop rails.");
         var large = AdaptivePanelLayout.Measure(1132, 424);
         Require(large.IsThreeColumn && large.ContentWidth == 628 && large.SideWidth == 240,
             "A wide workspace changed its centered content or used the wrong rails.");
