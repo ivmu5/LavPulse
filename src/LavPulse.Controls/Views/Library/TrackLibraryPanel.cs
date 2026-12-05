@@ -217,7 +217,8 @@ public sealed partial class TrackLibraryPanel : ContentView
         var pickPadding = _pick.Padding;
         host.SizeChanged += (_, _) =>
         {
-            var size = AdaptivePanelLayout.Measure(host.Width, host.Height);
+            var size = PlayerView.FindPlayerFor(host)?.MeasurePanelLayout(host.Width, host.Height)
+                ?? AdaptivePanelLayout.Measure(host.Width, host.Height);
             if (size.Width <= 0) return;
             bool shortWindow = AdaptivePanelLayout.IsShortLandscape(host.Width, host.Height);
             layout.RowSpacing = shortWindow ? 4 : 8;
