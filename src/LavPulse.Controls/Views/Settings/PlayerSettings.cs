@@ -80,6 +80,10 @@ public sealed record PlayerSettings
     public const int MaximumQueuePcmLookahead = 20;
     public int QueueAnalysisLookahead { get; init; } = DefaultQueueAnalysisLookahead;
     public int QueuePcmLookahead { get; init; } = DefaultQueuePcmLookahead;
+    public const int DefaultQueueReturnSeconds = 3;
+    public const int MaximumQueueReturnSeconds = 60;
+    /// <summary>Idle seconds before returning to the playing track in the main queue; zero disables automatic return after scrolling.</summary>
+    public int QueueReturnSeconds { get; init; } = DefaultQueueReturnSeconds;
     public const int DefaultScanReturnSeconds = 10;
     public const int MaximumScanReturnSeconds = 60;
     /// <summary>Seconds of inactivity before returning to active scans; zero disables return after manual scrolling.</summary>
