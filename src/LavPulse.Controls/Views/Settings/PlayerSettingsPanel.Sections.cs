@@ -71,6 +71,11 @@ public sealed partial class PlayerSettingsPanel
             value => _settings = _settings with { ShowOnLockScreen = value });
         sections.Add(Section("Экран блокировки", lockScreen));
 #endif
+        var queueReturn = Number("Возврат к текущему треку", "с",
+            new(0, PlayerSettings.MaximumQueueReturnSeconds, PlayerSettings.DefaultQueueReturnSeconds, 1),
+            _settings.QueueReturnSeconds, value => _settings = _settings with { QueueReturnSeconds = value });
+        sections.Add(Section("Очередь воспроизведения", queueReturn.Row,
+            MixerStyle.Label("После бездействия текущий трек выравнивается по верхнему краю списка. 0 — не возвращаться автоматически.", 11, MixerColor.Muted)));
         sections.Add(CreateSwipeSettings());
         sections.Add(CreateFileAssociationSection());
         return sections;
