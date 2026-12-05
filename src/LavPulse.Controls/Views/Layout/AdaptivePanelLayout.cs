@@ -53,7 +53,23 @@ internal readonly record struct AdaptivePanelLayout(double Width, double SideWid
         return (count + rows - 1) / rows;
     }
 
-    public static AdaptivePanelLayout Measure(double width, double height)
+    // The workspace is capped horizontally. Its aspect ratio is not the
+    // window's orientation (e.g. a 4K desktop). Use the actual viewport.
+    public static AdaptivePanelLayout MeasureWorkspace(double width, double height,
+        double windowWidth, double windowHeight, double sideInset)
+    {
+        if (windowWidth <= 0 || windowHeight <= 0 ||
+            !double.IsFinite(windowWidth) || !double.IsFinite(windowHeight))
+            return Measure(width, height);
+        if (windowWidth <= windowHeight)
+            return Measure(width, Math.Max(width, height));
+        double preferred = PlayerWorkspaceBounds.UseExternalRails(windowWidth, windowHeight)
+            ? PlayerWorkspaceBounds.NormalWidth - 2 * sideInset : PreferredContentWidth;
+        // The layout policy's height comparison is only an orientation gate.
+        return Measure(width, Math.Min(height, Math.Max(0, width - 1)), preferred);
+    }
+
+    public static AdaptivePanelLayout Measure(double width, double height, double preferredContentWidth = PreferredContentWidth)
     {
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
             return default;
@@ -61,7 +77,7 @@ internal readonly record struct AdaptivePanelLayout(double Width, double SideWid
         // the size of the rails; it must not narrow the frame of a route.
 #if LAVEYANA_SHARED_UI
         var layout = Laveyana.Maui.UI.Layout.UiRailLayout.Measure(width, height, 0, Gap,
-            PreferredContentWidth, MinimumSide, MaximumSide, MinimumContent, MinimumCompactSide, MinimumCompactContent);
+            preferredContentWidth, MinimumSide, MaximumSide, MinimumContent, MinimumCompactSide, MinimumCompactContent);
         return new(width, layout.SideWidth, layout.HasSingleRail);
 #else
         if (width <= height || width < MinimumTwoColumnWidth)
@@ -74,7 +90,7 @@ internal readonly record struct AdaptivePanelLayout(double Width, double SideWid
             return new(width, side, IsTwoColumn: true);
         }
 
-        double rail = Math.Clamp((width - PreferredContentWidth - 2 * Gap) / 2, MinimumSide, MaximumSide);
+        double rail = Math.Clamp((width - preferredContentWidth - 2 * Gap) / 2, MinimumSide, MaximumSide);
         return new(width, rail);
 #endif
     }
