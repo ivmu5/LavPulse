@@ -68,6 +68,7 @@ internal sealed class TrackListView<TItem, TRow> : Grid where TItem : class wher
 
     public event EventHandler<ScrolledEventArgs>? Scrolled;
     public double ScrollY => _scroll.ScrollY;
+    public double ViewportHeight => _scroll.Height;
     public Task ScrollToAsync(double x, double y, bool animated) => _scroll.ScrollToAsync(x, y, animated);
 
     public event Action? RowsRefreshed;
