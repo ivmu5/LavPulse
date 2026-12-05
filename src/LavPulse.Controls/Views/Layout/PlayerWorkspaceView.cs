@@ -58,6 +58,11 @@ internal sealed class PlayerWorkspaceView : Layout
     internal AdaptivePanelLayout MeasurePanelLayout(double width, double height, double windowWidth, double windowHeight) =>
         AdaptivePanelLayout.MeasureWorkspace(width, height, windowWidth, windowHeight, _sideInset);
 
+ #if LAVPULSE_FIVE_ZONE_UI
+    internal double CompactRightInset(double width, double height) =>
+        PlayerWorkspaceBounds.CompactRightInset(width, height, _sideInset);
+ #endif
+
     private PlayerWorkspaceBounds MeasureBounds(double width, double height) =>
         PlayerWorkspaceBounds.Measure(width, height, _sideInset, _topInset, CaptionInset, _railMode);
 
