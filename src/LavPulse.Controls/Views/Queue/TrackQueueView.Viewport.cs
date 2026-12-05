@@ -16,6 +16,7 @@ internal sealed partial class TrackQueueView
     private bool _followingTrack;
     private bool _switchingViewport;
     private bool _positionScheduled;
+    private int _returnScrollAttempts;
     private double _lastQueueScrollY;
 
     private bool PlayerQueueIdle => QueueViewport.CanFollow(_lastPlayerInteraction, Stopwatch.GetTimestamp(), ListSettings.QueueReturnSeconds);
@@ -49,6 +50,7 @@ internal sealed partial class TrackQueueView
         if (IsEditing) _lastEditorInteraction = time;
         else _lastPlayerInteraction = time;
         _followingTrack = false;
+        _returnScrollAttempts = 0;
         _restorePlayerOffset = null;
         _programmaticOffset = null;
         _switchingViewport = false;
@@ -72,6 +74,13 @@ internal sealed partial class TrackQueueView
         {
             if (!QueueReturnBlocked)
             {
+                // Stop retrying an unresponsive native scroll host; a later size
+                // change or new interaction can schedule a fresh attempt.
+                if (_returnScrollAttempts >= 8)
+                {
+                    StopQueueReturn();
+                    return;
+                }
                 if (_currentTrack is not { } track || IndexOf(track) < 0)
                 {
                     ClearQueueInteraction();
@@ -102,12 +111,14 @@ internal sealed partial class TrackQueueView
     {
         if (IsEditing) _lastEditorInteraction = null;
         else _lastPlayerInteraction = null;
+        _returnScrollAttempts = 0;
         StopQueueReturn();
     }
 
     private void PrepareViewportChange(bool editing)
     {
         StopQueueReturn();
+        _returnScrollAttempts = 0;
         _switchingViewport = true;
         if (editing)
         {
@@ -144,7 +155,7 @@ internal sealed partial class TrackQueueView
         double viewport = _queueScroll.ViewportHeight;
         if (viewport <= 0) return;
         // A new editor/player layout can still report its previous viewport on the first dispatch.
-        if (_switchingViewport && Math.Abs(viewport - _queueScroll.HeightRequest) > 1) return;
+        if (_switchingViewport && IsEditing && Math.Abs(viewport - _queueScroll.HeightRequest) > 1) return;
 
         // Use the native viewport, not a stale requested height. End padding
         // must allow even the last track to align with the top edge.
@@ -168,6 +179,7 @@ internal sealed partial class TrackQueueView
 
         if (QueueViewport.NeedsPosition(_queueScroll.ScrollY, offset))
         {
+            if (ActiveQueueInteraction is not null && CanFollowTrack) _returnScrollAttempts++;
             _ = ApplyQueuePositionAsync(offset);
             return;
         }
