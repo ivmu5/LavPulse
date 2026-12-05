@@ -6,27 +6,20 @@ namespace Laveyana.LavPulse.Controls;
 
 internal sealed partial class TrackQueueView
 {
-    private TrackListQueryBar<TrackFile> _playerQuery = null!, _editorQuery = null!;
-    private TrackListQueryBar<TrackFile> ActiveQuery => IsEditing ? _editorQuery : _playerQuery;
+    private TrackListQueryBar<TrackFile> _editorQuery = null!;
     private IReadOnlyList<TrackFile> _visibleTracks = [];
     private readonly Dictionary<TrackFile, int> _actualIndexes = new(ReferenceEqualityComparer.Instance);
     internal Func<TrackFile, TrackDisplayMetadata?>? SearchMetadata { get; set; }
-    internal bool TryUnfocusSearch() => ActiveQuery.TryUnfocus();
+    internal bool TryUnfocusSearch() => IsEditing && _editorQuery.TryUnfocus();
 
     private void AddQueryBars()
     {
-        var openEditor = MixerStyle.IconButton("player_edit.png", 42);
-        SemanticProperties.SetDescription(openEditor, "Редактировать очередь");
-        openEditor.Clicked += (_, _) => OpenEditor();
-        _playerQuery = Build("queue", openEditor);
         _editorQuery = Build("queue-editor");
         _editorQuery.IsVisible = false;
-        _queue.Children.Insert(1, _playerQuery);
-        _queue.Children.Insert(3, _editorQuery);
-        _playerQuery.SizeChanged += (_, _) => UpdateQueueViewport();
+        _queue.Children.Insert(2, _editorQuery);
         _editorQuery.SizeChanged += (_, _) => UpdateQueueViewport();
 
-        TrackListQueryBar<TrackFile> Build(string key, View? edit = null)
+        TrackListQueryBar<TrackFile> Build(string key)
         {
             var builder = new UiListQueryBuilder<TrackFile>()
                 .SearchBy("file", file => file.Name)
@@ -38,10 +31,10 @@ internal sealed partial class TrackQueueView
                 .SortBy("size", file => file.SizeBytes);
             var bar = new TrackListQueryBar<TrackFile>(key, builder,
                 [("file", "Имя файла"), ("title", "Название"), ("artist", "Исполнитель")],
-                [("file", "Имя файла"), ("title", "Название"), ("artist", "Исполнитель"), ("size", "Размер файла")], edit);
+                [("file", "Имя файла"), ("title", "Название"), ("artist", "Исполнитель"), ("size", "Размер файла")]);
             bar.Results += tracks =>
             {
-                if (!ReferenceEquals(bar, ActiveQuery)) return;
+                if (!IsEditing || !ReferenceEquals(bar, _editorQuery)) return;
                 if (bar.IsProjected) EndDrag();
                 _visibleTracks = tracks;
                 _queueScroll.SetItems(tracks, bar.IsFiltered ? "По запросу ничего не найдено" : "Очередь пуста");
@@ -53,9 +46,13 @@ internal sealed partial class TrackQueueView
 
     private void UpdateQueryBars()
     {
-        _playerQuery.IsVisible = !IsEditing && !_showRecommendations;
         _editorQuery.IsVisible = IsEditing;
-        ActiveQuery.SetSource(_tracks);
+        if (IsEditing) _editorQuery.SetSource(_tracks);
+        else
+        {
+            _visibleTracks = _tracks;
+            _queueScroll.SetItems(_tracks, "Очередь пуста");
+        }
     }
 
     private void UpdateSearchSource(IReadOnlyList<TrackFile> original, bool changed)
@@ -64,13 +61,24 @@ internal sealed partial class TrackQueueView
         {
             _actualIndexes.Clear();
             for (int i = 0; i < original.Count; i++) _actualIndexes.TryAdd(original[i], i);
-            _visibleTracks = ActiveQuery.IsProjected
+        }
+        // The player is always a projection of actual playback order, never
+        // of saved search or sort preferences from the queue editor.
+        if (!IsEditing)
+        {
+            _visibleTracks = original;
+            _queueScroll.SetItems(original, "Очередь пуста");
+            return;
+        }
+        if (changed)
+        {
+            _visibleTracks = _editorQuery.IsProjected
                 ? _visibleTracks.Where(_actualIndexes.ContainsKey).ToArray()
                 : original;
             _queueScroll.SetItems(_visibleTracks, "Очередь пуста");
-            ActiveQuery.SetSource(original);
+            _editorQuery.SetSource(original);
         }
-        else _queueScroll.SetItems(_visibleTracks, ActiveQuery.IsFiltered ? "По запросу ничего не найдено" : "Очередь пуста");
+        else _queueScroll.SetItems(_visibleTracks, _editorQuery.IsFiltered ? "По запросу ничего не найдено" : "Очередь пуста");
     }
 }
 #endif

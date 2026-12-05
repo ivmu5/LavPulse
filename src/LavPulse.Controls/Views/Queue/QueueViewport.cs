@@ -4,17 +4,21 @@ namespace Laveyana.LavPulse.Controls;
 
 internal static class QueueViewport
 {
-    private static readonly TimeSpan FollowDelay = TimeSpan.FromSeconds(10);
+    internal const int EditorReturnSeconds = 10;
 
-    internal static TimeSpan RemainingFollowDelay(long? lastInteraction, long now)
+    internal static TimeSpan RemainingFollowDelay(long? lastInteraction, long now, int seconds = 3)
     {
         if (lastInteraction is null) return TimeSpan.Zero;
-        var remaining = FollowDelay - Stopwatch.GetElapsedTime(lastInteraction.Value, now);
+        if (seconds <= 0) return System.Threading.Timeout.InfiniteTimeSpan;
+        var remaining = TimeSpan.FromSeconds(seconds) - Stopwatch.GetElapsedTime(lastInteraction.Value, now);
         return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
     }
 
-    internal static bool CanFollow(long? lastInteraction, long now) =>
-        RemainingFollowDelay(lastInteraction, now) == TimeSpan.Zero;
+    internal static bool CanFollow(long? lastInteraction, long now, int seconds = 3) =>
+        RemainingFollowDelay(lastInteraction, now, seconds) == TimeSpan.Zero;
+
+    // Visibility alone is insufficient: the first visible row must be the current track.
+    internal static bool NeedsPosition(double actual, double target) => Math.Abs(actual - target) > .5;
 
 #if LAVEYANA_SHARED_UI
     internal static double EndPadding(double viewport, double rowHeight) =>

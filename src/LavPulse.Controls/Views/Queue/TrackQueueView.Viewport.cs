@@ -10,18 +10,18 @@ internal sealed partial class TrackQueueView
     private long? _lastEditorInteraction;
     private IDispatcherTimer? _queueReturnTimer;
     private double _playerOffset;
-    private TrackFile? _playerTrackAtEditorOpen;
     private double? _restorePlayerOffset;
     private double? _programmaticOffset;
     private bool _programmaticScroll;
     private bool _followingTrack;
     private bool _switchingViewport;
     private bool _positionScheduled;
+    private int _returnScrollAttempts;
     private double _lastQueueScrollY;
 
-    private bool PlayerQueueIdle => QueueViewport.CanFollow(_lastPlayerInteraction, Stopwatch.GetTimestamp());
+    private bool PlayerQueueIdle => QueueViewport.CanFollow(_lastPlayerInteraction, Stopwatch.GetTimestamp(), ListSettings.QueueReturnSeconds);
     private bool CanFollowTrack => _dragging is null && (IsEditing
-        ? QueueViewport.CanFollow(_lastEditorInteraction, Stopwatch.GetTimestamp()) : PlayerQueueIdle);
+        ? QueueViewport.CanFollow(_lastEditorInteraction, Stopwatch.GetTimestamp(), QueueViewport.EditorReturnSeconds) : PlayerQueueIdle);
 
 #if LAVPULSE_NEXT_SHARED_UI
     private double TrackRowsHeight => TrackListLayout.RowsHeight(_visibleTracks.Count);
@@ -36,6 +36,7 @@ internal sealed partial class TrackQueueView
             DismissDeleteAction();
             bool reachedTarget = _programmaticOffset is double y && Math.Abs(args.ScrollY - y) <= 1;
             if (reachedTarget) _programmaticOffset = null;
+            if (reachedTarget && _followingTrack) ScheduleQueuePosition();
             if (!_programmaticScroll && !reachedTarget && !_switchingViewport &&
                 _rowAnimationsEnabled && !_showRecommendations && !_queue.InputTransparent)
                 RecordQueueInteraction();
@@ -49,6 +50,7 @@ internal sealed partial class TrackQueueView
         if (IsEditing) _lastEditorInteraction = time;
         else _lastPlayerInteraction = time;
         _followingTrack = false;
+        _returnScrollAttempts = 0;
         _restorePlayerOffset = null;
         _programmaticOffset = null;
         _switchingViewport = false;
@@ -56,6 +58,9 @@ internal sealed partial class TrackQueueView
     }
 
     private long? ActiveQueueInteraction => IsEditing ? _lastEditorInteraction : _lastPlayerInteraction;
+    private int ActiveReturnSeconds => IsEditing ? QueueViewport.EditorReturnSeconds : ListSettings.QueueReturnSeconds;
+    private bool QueueReturnBlocked => _dragging is not null || _selectionActionRunning || _programmaticScroll ||
+        _queue.InputTransparent || _queue.Opacity == 0 || PlayerView.FindPlayerFor(this)?.HasActionOverlay == true;
 
     private void StopQueueReturn() => _queueReturnTimer?.Stop();
 
@@ -63,55 +68,69 @@ internal sealed partial class TrackQueueView
     {
         StopQueueReturn();
         if (!IsLoaded || !_rowAnimationsEnabled || _showRecommendations ||
-            ActiveQueueInteraction is not { } last) return;
-        var remaining = QueueViewport.RemainingFollowDelay(last, Stopwatch.GetTimestamp());
+            ActiveReturnSeconds <= 0 || ActiveQueueInteraction is not { } last) return;
+        var remaining = QueueViewport.RemainingFollowDelay(last, Stopwatch.GetTimestamp(), ActiveReturnSeconds);
         if (remaining <= TimeSpan.Zero)
         {
-            // Do not move the list under an active drag, action, or overlay.
-            if (_dragging is not null || _selectionActionRunning || _programmaticScroll ||
-                _queue.InputTransparent || _queue.Opacity == 0 ||
-                PlayerView.FindPlayerFor(this)?.HasActionOverlay == true)
-                remaining = TimeSpan.FromMilliseconds(250);
-            else
+            if (!QueueReturnBlocked)
             {
-                if (IsEditing) _lastEditorInteraction = null;
-                else _lastPlayerInteraction = null;
-                // Keep search results intact when the playing track is filtered out.
-                if (_currentTrack is not { } track || IndexOf(track) < 0) return;
+                // Stop retrying an unresponsive native scroll host; a later size
+                // change or new interaction can schedule a fresh attempt.
+                if (_returnScrollAttempts >= 8)
+                {
+                    StopQueueReturn();
+                    return;
+                }
+                if (_currentTrack is not { } track || IndexOf(track) < 0)
+                {
+                    ClearQueueInteraction();
+                    return;
+                }
                 _restorePlayerOffset = null;
                 _followingTrack = true;
                 ScheduleQueuePosition();
-                return;
             }
+            // Keep the idle request until native scrolling actually reaches
+            // the target. Layout changes and delayed native scroll events
+            // must not consume the request prematurely.
+            remaining = TimeSpan.FromMilliseconds(250);
         }
         if (_queueReturnTimer is null)
         {
             _queueReturnTimer = Dispatcher.CreateTimer();
             _queueReturnTimer.IsRepeating = false;
-            _queueReturnTimer.Tick += (_, _) => ArmQueueReturn();
+            // Re-arm outside the timer callback: native one-shot timers can
+            // stop themselves after invoking Tick.
+            _queueReturnTimer.Tick += (_, _) => Dispatcher.Dispatch(ArmQueueReturn);
         }
         _queueReturnTimer.Interval = remaining;
         _queueReturnTimer.Start();
     }
 
+    private void ClearQueueInteraction()
+    {
+        if (IsEditing) _lastEditorInteraction = null;
+        else _lastPlayerInteraction = null;
+        _returnScrollAttempts = 0;
+        StopQueueReturn();
+    }
+
     private void PrepareViewportChange(bool editing)
     {
         StopQueueReturn();
+        _returnScrollAttempts = 0;
         _switchingViewport = true;
         if (editing)
         {
             _playerOffset = _queueScroll.ScrollY;
-            _playerTrackAtEditorOpen = _currentTrack;
             _lastEditorInteraction = null;
             _followingTrack = _currentTrack is not null;
             _restorePlayerOffset = _followingTrack ? null : 0;
         }
         else
         {
-            _followingTrack = !ReferenceEquals(_currentTrack, _playerTrackAtEditorOpen) &&
-                _currentTrack is not null && PlayerQueueIdle;
+            _followingTrack = _currentTrack is not null && PlayerQueueIdle;
             _restorePlayerOffset = _followingTrack ? null : _playerOffset;
-            _playerTrackAtEditorOpen = null;
         }
     }
 
@@ -130,19 +149,25 @@ internal sealed partial class TrackQueueView
     private void PositionQueue()
     {
         if ((!_followingTrack && _restorePlayerOffset is null) || !_rowAnimationsEnabled || _showRecommendations ||
-            _queue.Opacity == 0 || _queueScroll.Height <= 0 || _programmaticScroll || _dragging is not null)
+            QueueReturnBlocked || _queueScroll.Height <= 0)
             return;
 
-        double viewport = _queueScroll.Height;
+        double viewport = _queueScroll.ViewportHeight;
+        if (viewport <= 0) return;
         // A new editor/player layout can still report its previous viewport on the first dispatch.
-        if (_switchingViewport && Math.Abs(viewport - _queueScroll.HeightRequest) > 1) return;
+        if (_switchingViewport && IsEditing && Math.Abs(viewport - _queueScroll.HeightRequest) > 1) return;
 
+        // Use the native viewport, not a stale requested height. End padding
+        // must allow even the last track to align with the top edge.
+        if (!IsEditing && _tracks.Count > 0)
+            _queueScroll.SetEndPadding(QueueViewport.EndPadding(viewport, TrackListLayout.RowHeight));
         double contentHeight = _queueScroll.ContentHeight;
         int index = _followingTrack && _currentTrack is { } track ? IndexOf(track) : -1;
         if (index < 0 && _restorePlayerOffset is null)
         {
             _followingTrack = false;
             _switchingViewport = false;
+            if (ActiveQueueInteraction is not null && CanFollowTrack) ClearQueueInteraction();
             return;
         }
         double offset = index >= 0
@@ -152,10 +177,16 @@ internal sealed partial class TrackQueueView
         // Wait for the native scroll content to include any new space after the last row.
         if (offset > 0 && _queueScroll.MeasuredContentHeight + 1 < offset + viewport) return;
 
+        if (QueueViewport.NeedsPosition(_queueScroll.ScrollY, offset))
+        {
+            if (ActiveQueueInteraction is not null && CanFollowTrack) _returnScrollAttempts++;
+            _ = ApplyQueuePositionAsync(offset);
+            return;
+        }
         _followingTrack = false;
         _restorePlayerOffset = null;
         _switchingViewport = false;
-        if (Math.Abs(offset - _queueScroll.ScrollY) > 1) _ = ApplyQueuePositionAsync(offset);
+        if (ActiveQueueInteraction is not null && CanFollowTrack) ClearQueueInteraction();
     }
 
     private async Task ApplyQueuePositionAsync(double offset)
@@ -167,7 +198,9 @@ internal sealed partial class TrackQueueView
         finally
         {
             _programmaticScroll = false;
-            ScheduleQueuePosition();
+            // Avoid a tight dispatch loop if the native scroll is clamped or
+            // not laid out yet. An idle timer or size event will retry.
+            if (!QueueViewport.NeedsPosition(_queueScroll.ScrollY, offset)) ScheduleQueuePosition();
         }
     }
 }
