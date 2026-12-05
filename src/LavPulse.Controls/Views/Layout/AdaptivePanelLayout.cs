@@ -61,12 +61,22 @@ internal readonly record struct AdaptivePanelLayout(double Width, double SideWid
         if (windowWidth <= 0 || windowHeight <= 0 ||
             !double.IsFinite(windowWidth) || !double.IsFinite(windowHeight))
             return Measure(width, height);
+#if LAVPULSE_FIVE_ZONE_UI
+        var zones = PlayerWorkspaceBounds.MeasureZones(windowWidth, windowHeight, sideInset);
+        if (zones.HasRails && Math.Abs(width - zones.ContentAndRailsWidth) <= 1)
+            return new(width, zones.RailWidth);
+        // No asymmetric outer rail on a narrow window: use existing inline controls.
+        // On short landscape phones two internal columns are still useful and
+        // fit entirely within the same central workspace.
+        return IsShortLandscape(windowWidth, windowHeight) ? Measure(width, height) : new(width, 0);
+#else
         if (windowWidth <= windowHeight)
             return Measure(width, Math.Max(width, height));
         double preferred = PlayerWorkspaceBounds.UseExternalRails(windowWidth, windowHeight)
             ? PlayerWorkspaceBounds.NormalWidth - 2 * sideInset : PreferredContentWidth;
         // The layout policy's height comparison is only an orientation gate.
         return Measure(width, Math.Min(height, Math.Max(0, width - 1)), preferred);
+#endif
     }
 
     public static AdaptivePanelLayout Measure(double width, double height, double preferredContentWidth = PreferredContentWidth)
