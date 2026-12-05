@@ -154,6 +154,13 @@ internal sealed partial class TrackQueueView : Grid
                 DismissDeleteAction();
         };
         _queueScroll.SizeChanged += (_, _) => ScheduleQueuePosition();
+        _queueScroll.ViewportSizeChanged += () =>
+        {
+            _returnScrollAttempts = 0;
+            if (!IsEditing && PlayerQueueIdle && _currentTrack is not null && !_showRecommendations)
+                _followingTrack = true;
+            ScheduleQueuePosition();
+        };
         SetTabColors();
         _right = new Grid
         {
