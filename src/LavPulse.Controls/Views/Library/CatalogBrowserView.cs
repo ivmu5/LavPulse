@@ -16,6 +16,17 @@ internal sealed partial class CatalogBrowserView : Grid
     private readonly HashSet<Guid> _expanded = [];
     private readonly Button _mode = MixerStyle.Button("Композиции ▾");
     private int _modeIndex;
+#if LAVPULSE_FIVE_ZONE_UI
+    internal int ModeIndex => _modeIndex;
+    internal void UseExternalNavigation(bool enabled) => _mode.IsVisible = !_profileMode && !enabled;
+    internal void SelectMode(int index)
+    {
+        if (index is < 0 or > 2 || index == _modeIndex || IsBusy || _token.IsCancellationRequested) return;
+        _modeIndex = index;
+        _mode.Text = (index switch { 0 => "Композиции", 1 => "Все треки", _ => "Исполнители" }) + " ▾";
+        Publish();
+    }
+#endif
     private readonly Label _status = MixerStyle.Label("", 12, MixerColor.Muted);
     private CatalogTreeNode[] _roots = [];
     public bool IsBusy { get; private set; }
