@@ -67,8 +67,9 @@ public sealed partial class PlayerView : Grid
         {
             IsClippedToBounds = true,
             Children = { _body, _panelHost, _informationHost }
-        });
+        }, () => !IsInformationPageOpen && (_queue.IsEditing || _panelHost.Content is TrackLibraryPanel or PlayerSettingsPanel));
         this.Add(_workspace);
+        SectionTitleChanged += _workspace.RefreshGeometry;
 
         _queue.SetMasterSpectrum(Spectrum.QueueDrawable);
         _queue.AnimationChanged += active =>
@@ -145,7 +146,7 @@ public sealed partial class PlayerView : Grid
                 player.RowDefinitions[1].Height = split ? new GridLength(0) : GridLength.Auto;
             }
             player.RowSpacing = shortWindow ? 4 : 8;
-            _queue.SetEditorLayout(_queue.IsEditing ? AdaptivePanelLayout.Measure(_body.Width, _body.Height) : default, shortWindow);
+            _queue.SetEditorLayout(_queue.IsEditing ? MeasurePanelLayout(_body.Width, _body.Height) : default, shortWindow);
             if (!split)
                 deckScroll.MaximumHeightRequest = _body.Height * (shortWindow ? .43 : .56);
         }
@@ -177,6 +178,9 @@ public sealed partial class PlayerView : Grid
         };
         return player;
     }
+
+    internal AdaptivePanelLayout MeasurePanelLayout(double width, double height) =>
+        _workspace.MeasurePanelLayout(width, height, Width, Height);
 
     public MasterSpectrumView Spectrum { get; } = new();
     public DeckView CurrentDeck { get; private set; } = new();
