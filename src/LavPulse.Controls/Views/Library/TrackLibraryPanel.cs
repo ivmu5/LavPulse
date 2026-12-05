@@ -101,6 +101,11 @@ public sealed partial class TrackLibraryPanel : ContentView
     private readonly ContentView _catalogHost = new() { IsVisible = false };
     private CatalogBrowserView? _catalogBrowser;
     private bool _catalogMode;
+#if LAVPULSE_FIVE_ZONE_UI
+    private ScrollView? _railNavigation;
+    private Button[] _railModes = [];
+    private bool _useRailNavigation;
+#endif
     private readonly Button _back = MixerStyle.Button("Назад", primary: true);
     private readonly TapGestureRecognizer _outsideSwipe = new();
     private LibraryTreeItem? _revealed;
@@ -211,6 +216,38 @@ public sealed partial class TrackLibraryPanel : ContentView
         layout.Add(actions, 1, 2);
         layout.Add(new Grid { Children = { _tree, _scanPanel, _catalogHost } }, 1, 3);
         layout.Add(footer, 1, 4);
+#if LAVPULSE_FIVE_ZONE_UI
+        var railContent = new VerticalStackLayout { Spacing = 6 };
+        _railModes = new[] { "Папки", "Композиции", "Все треки", "Исполнители" }
+            .Select(label => MixerStyle.Button(label)).ToArray();
+        for (int i = 0; i < _railModes.Length; i++)
+        {
+            int mode = i - 1;
+            var button = _railModes[i];
+            button.HorizontalOptions = LayoutOptions.Fill;
+            button.LineBreakMode = LineBreakMode.WordWrap;
+            button.Clicked += async (_, _) =>
+            {
+                if (_busy || _editing || !_local || _scanBatch is not null || _catalogBrowser?.IsBusy != false) return;
+                await RunAsync(async () =>
+                {
+                    if (mode < 0)
+                    {
+                        if (_catalogMode) await ToggleCatalogAsync();
+                    }
+                    else
+                    {
+                        if (!_catalogMode) await ToggleCatalogAsync();
+                        if (_catalogMode) _catalogBrowser?.SelectMode(mode);
+                    }
+                }, "Не удалось открыть раздел медиатеки");
+            };
+            railContent.Add(button);
+        }
+        _railNavigation = new ScrollView { Content = railContent, IsVisible = false };
+        layout.Add(_railNavigation, 0, 2);
+        Grid.SetRowSpan(_railNavigation, 2);
+#endif
         var host = new Grid { Children = { layout } };
         bool wide = false;
         double pickFontSize = _pick.FontSize;
@@ -233,6 +270,13 @@ public sealed partial class TrackLibraryPanel : ContentView
                 Button.ButtonContentLayout.ImagePosition.Left, 3);
             _pick.Padding = size.HasCompactRails ? new Thickness(3, 4) : pickPadding;
             SetCompactScanActions(size.HasCompactRails);
+#if LAVPULSE_FIVE_ZONE_UI
+            if (_useRailNavigation != size.IsThreeColumn)
+            {
+                _useRailNavigation = size.IsThreeColumn;
+                UpdateRailNavigation();
+            }
+#endif
             if (wide == size.IsWide) return;
             wide = size.IsWide;
             // Move the existing controls without recreating the list, scan
@@ -399,12 +443,33 @@ public sealed partial class TrackLibraryPanel : ContentView
         }
     }
 
+#if LAVPULSE_FIVE_ZONE_UI
+    private void UpdateRailNavigation()
+    {
+        bool available = _catalogBrowser is not null && _local && _scanBatch is null;
+        if (_railNavigation is not null) _railNavigation.IsVisible = _useRailNavigation && available;
+        _catalogModeButton.IsVisible = !_useRailNavigation && available;
+        _catalogBrowser?.UseExternalNavigation(_useRailNavigation);
+        int selected = _catalogMode ? (_catalogBrowser?.ModeIndex ?? 0) + 1 : 0;
+        for (int i = 0; i < _railModes.Length; i++)
+        {
+            var button = _railModes[i];
+            button.IsEnabled = !_busy && !_editing;
+            MixerStyle.UseColor(button, BackgroundColorProperty, i == selected ? MixerColor.Selected : MixerColor.Button);
+            SemanticProperties.SetDescription(button, button.Text + (i == selected ? " (выбрано)" : ""));
+        }
+    }
+#endif
+
     private void UpdateActions()
     {
         _pick.IsEnabled = _edit.IsEnabled = !_busy;
         _catalogModeButton.IsVisible = _catalogBrowser is not null && _local && _scanBatch is null;
         _catalogModeButton.IsEnabled = !_busy && !_editing;
         _catalogModeButton.Text = _catalogMode ? "Папки" : "Композиции";
+#if LAVPULSE_FIVE_ZONE_UI
+        UpdateRailNavigation();
+#endif
         _pick.IsVisible = _scanBatch is null && !_catalogMode;
         if (Grid.GetRow(_catalogModeButton) == 0)
         {
