@@ -349,7 +349,7 @@ internal sealed partial class TrackQueueView : Grid
                 + (_editorHint.IsVisible ? Math.Max(16, _editorHint.Height) + _queue.Spacing : 0)
             : Math.Max(0, _feedSelector.Height);
 #if LAVPULSE_NEXT_SHARED_UI
-        if (ActiveQuery.IsVisible) header += Math.Max(42, ActiveQuery.Height) + _queue.Spacing;
+        if (IsEditing && _editorQuery.IsVisible) header += Math.Max(42, _editorQuery.Height) + _queue.Spacing;
 #endif
         double footer = IsEditing && !_doneOnRail ? Math.Max(44, _editorDone.Height) : 0;
         double available = Height > 0 ? Math.Max(0, Height - header - footer - _queue.Spacing) : ViewportHeight;
