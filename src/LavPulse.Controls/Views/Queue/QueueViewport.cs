@@ -9,7 +9,7 @@ internal static class QueueViewport
     internal static TimeSpan RemainingFollowDelay(long? lastInteraction, long now, int seconds = 3)
     {
         if (lastInteraction is null) return TimeSpan.Zero;
-        if (seconds <= 0) return Timeout.InfiniteTimeSpan;
+        if (seconds <= 0) return System.Threading.Timeout.InfiniteTimeSpan;
         var remaining = TimeSpan.FromSeconds(seconds) - Stopwatch.GetElapsedTime(lastInteraction.Value, now);
         return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
     }
