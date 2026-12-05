@@ -9,18 +9,22 @@ internal static partial class Program
     {
         long last = Stopwatch.Frequency;
         Require(QueueViewport.CanFollow(null, last) &&
-            !QueueViewport.CanFollow(last, last + 9 * Stopwatch.Frequency) &&
-            QueueViewport.CanFollow(last, last + 10 * Stopwatch.Frequency),
-            "Queue follow must respect the full idle interval.");
-        Require(QueueViewport.RemainingFollowDelay(last, last) == TimeSpan.FromSeconds(10) &&
-            QueueViewport.RemainingFollowDelay(last, last + 9 * Stopwatch.Frequency) == TimeSpan.FromSeconds(1) &&
-            QueueViewport.RemainingFollowDelay(last, last + 10 * Stopwatch.Frequency) == TimeSpan.Zero &&
+            !QueueViewport.CanFollow(last, last + 2 * Stopwatch.Frequency) &&
+            QueueViewport.CanFollow(last, last + 3 * Stopwatch.Frequency),
+            "Main queue follow must respect the three-second idle interval.");
+        Require(QueueViewport.RemainingFollowDelay(last, last) == TimeSpan.FromSeconds(3) &&
+            QueueViewport.RemainingFollowDelay(last, last + 2 * Stopwatch.Frequency) == TimeSpan.FromSeconds(1) &&
+            QueueViewport.RemainingFollowDelay(last, last + 3 * Stopwatch.Frequency) == TimeSpan.Zero &&
             QueueViewport.RemainingFollowDelay(last, last + 30 * Stopwatch.Frequency) == TimeSpan.Zero &&
             QueueViewport.RemainingFollowDelay(null, last) == TimeSpan.Zero,
             "The idle return timer must expire independently of track transitions.");
-        long renewed = last + 9 * Stopwatch.Frequency;
-        Require(QueueViewport.RemainingFollowDelay(renewed, last + 10 * Stopwatch.Frequency) == TimeSpan.FromSeconds(9),
-            "A later interaction must postpone the return.");
+        long renewed = last + 2 * Stopwatch.Frequency;
+        Require(QueueViewport.RemainingFollowDelay(renewed, last + 3 * Stopwatch.Frequency) == TimeSpan.FromSeconds(2) &&
+            !QueueViewport.CanFollow(last, last + 3 * Stopwatch.Frequency, QueueViewport.EditorReturnSeconds) &&
+            QueueViewport.CanFollow(last, last + 10 * Stopwatch.Frequency, QueueViewport.EditorReturnSeconds) &&
+            !QueueViewport.CanFollow(last, last + 60 * Stopwatch.Frequency, 0) &&
+            QueueViewport.CanFollow(null, last, 0),
+            "Renewed interaction, independent editor delay and disabled return must be respected.");
 
         const int rowHeight = TrackListLayout.RowHeight;
         const int stride = TrackListLayout.Stride;
@@ -29,6 +33,12 @@ internal static partial class Program
         double content = tenRows + QueueViewport.EndPadding(viewport, rowHeight);
         Require(QueueViewport.TrackOffset(9, stride, rowHeight, viewport, content, center: false) == 9 * stride,
             "The last track could not appear first while retaining the played history.");
+        double currentTop = QueueViewport.TrackOffset(5, stride, rowHeight, viewport, content, center: false);
+        Require(currentTop == 5 * stride &&
+            QueueViewport.NeedsPosition(currentTop - 12, currentTop) &&
+            QueueViewport.NeedsPosition(currentTop + 12, currentTop) &&
+            !QueueViewport.NeedsPosition(currentTop, currentTop),
+            "A visible current track must still be aligned to the top after idle.");
         Require(QueueViewport.TrackOffset(5, stride, rowHeight, viewport, tenRows, center: true) ==
             5 * stride - (viewport - rowHeight) / 2,
             "The queue editor did not center the current track.");
