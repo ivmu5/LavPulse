@@ -7,5 +7,8 @@
     <!-- List search and sorting are available in the published 0.26.12.2 packages. Keep an explicit opt-out for regression checks. -->
     <EnableSharedListQueries Condition="'$(EnableSharedListQueries)' == '' and '$(UseSharedLaveyanaUi)' == 'true'">true</EnableSharedListQueries>
     <DefineConstants Condition="'$(EnableSharedListQueries)' == 'true'">$(DefineConstants);LAVPULSE_NEXT_SHARED_UI</DefineConstants>
+    <!-- Opt in with an unreleased UI source checkout; enable automatically once the coordinated package is pinned. -->
+    <EnableFiveZoneWorkspace Condition="'$(EnableFiveZoneWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and '$(LaveyanaMauiUiVersion)' == '0.26.12.3'">true</EnableFiveZoneWorkspace>
+    <DefineConstants Condition="'$(EnableFiveZoneWorkspace)' == 'true'">$(DefineConstants);LAVPULSE_FIVE_ZONE_UI</DefineConstants>
   </PropertyGroup>
 </Project>
