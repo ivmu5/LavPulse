@@ -136,7 +136,8 @@ public sealed partial class PlayerSettingsPanel : ContentView
         bool resetOnRail = false;
         host.SizeChanged += (_, _) =>
         {
-            var size = AdaptivePanelLayout.Measure(host.Width, host.Height);
+            var size = PlayerView.FindPlayerFor(host)?.MeasurePanelLayout(host.Width, host.Height)
+                ?? AdaptivePanelLayout.Measure(host.Width, host.Height);
             if (size.Width <= 0) return;
             bool shortWindow = AdaptivePanelLayout.IsShortLandscape(host.Width, host.Height);
             _settingsLayout.RowSpacing = shortWindow ? 5 : 12;
