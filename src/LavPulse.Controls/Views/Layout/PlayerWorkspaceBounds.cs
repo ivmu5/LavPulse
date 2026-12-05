@@ -15,6 +15,26 @@ internal readonly record struct PlayerWorkspaceBounds(double X, double Y, double
         double.IsFinite(width) && double.IsFinite(height) && height > 0 && width > height &&
         width >= MinimumRailWindowWidth && !AdaptivePanelLayout.UseSplitPlayer(width, height);
 
+#if LAVPULSE_FIVE_ZONE_UI
+    // A compact notification card is 52 DIP; the 64-DIP rail leaves room
+    // for the scroll viewport and the symmetric leading exit zone.
+    public const double AuxiliaryWidth = 64;
+
+    public static Laveyana.Maui.UI.Layout.UiWorkspaceLayout MeasureZones(double width, double height, double sideInset) =>
+        Laveyana.Maui.UI.Layout.UiWorkspaceLayout.Measure(Math.Max(0, width - 2 * sideInset),
+            (AdaptivePanelLayout.UseSplitPlayer(width, height) ? LandscapeWidth : NormalWidth) - 2 * sideInset,
+            AdaptivePanelLayout.MinimumSide, AdaptivePanelLayout.MaximumSide, AuxiliaryWidth, AdaptivePanelLayout.Gap,
+            allowRails: width > height && height > 0);
+
+    public static double CompactRightInset(double width, double height, double sideInset)
+    {
+        var zones = MeasureZones(width, height, sideInset);
+        return zones.HasAuxiliary
+            ? Math.Max(0, width - sideInset - zones.TrailingX - zones.AuxiliaryWidth)
+            : 12;
+    }
+#endif
+
     public static PlayerWorkspaceBounds Measure(double width, double height, double sideInset,
         double topInset, double captionInset = 0, bool includeRails = false)
     {
@@ -22,8 +42,13 @@ internal readonly record struct PlayerWorkspaceBounds(double X, double Y, double
             return default;
 
         bool shortWindow = AdaptivePanelLayout.IsShortLandscape(width, height);
+        #if LAVPULSE_FIVE_ZONE_UI
+        var zones = MeasureZones(width, height, sideInset);
+        double maximumWidth = (includeRails ? zones.ContentAndRailsWidth : zones.ContentWidth) + 2 * sideInset;
+        #else
         double maximumWidth = AdaptivePanelLayout.UseSplitPlayer(width, height) ? LandscapeWidth :
             includeRails && UseExternalRails(width, height) ? MaximumRailWindowWidth : NormalWidth;
+        #endif
         double frameWidth = Math.Min(width, maximumWidth);
         double side = Math.Min(sideInset, frameWidth / 2);
         double top = Math.Min(height, captionInset + (shortWindow ? Math.Max(4, topInset - 8) : topInset));
