@@ -305,6 +305,39 @@ internal static partial class Program
         var tallDesktop = AdaptivePanelLayout.MeasureWorkspace(1232, 2090, 3840, 2160, 16);
         Require(tallDesktop.IsThreeColumn && tallDesktop.ContentWidth == 728,
             "The capped workspace aspect ratio must not hide desktop rails.");
+#if LAVPULSE_FIVE_ZONE_UI
+        // Every route has the exact same primary frame. Notifications use
+        // the reserved auxiliary zone without widening the route.
+        for (int windowWidth = 320; windowWidth <= 3840; windowWidth++)
+        {
+            const double height = 900, inset = 16;
+            var center = PlayerWorkspaceBounds.Measure(windowWidth, height, inset, 14, 44);
+            var zones = PlayerWorkspaceBounds.MeasureZones(windowWidth, height, inset);
+            var context = PlayerWorkspaceBounds.Measure(windowWidth, height, inset, 14, 44, includeRails: true);
+            Require(zones.ContentWidth == center.Width &&
+                Math.Abs(zones.ContentX + inset - center.X) < .001 &&
+                center.Y == context.Y && center.Height == context.Height &&
+                Math.Abs(context.X * 2 + context.Width - windowWidth) < .001,
+                "A route changed the reference workspace geometry.");
+            if (!zones.HasRails) Require(center == context, "Compact route introduced an asymmetric rail.");
+            else
+            {
+                var layout = AdaptivePanelLayout.MeasureWorkspace(context.Width, context.Height, windowWidth, height, inset);
+                Require(layout.IsThreeColumn && layout.ContentWidth == center.Width &&
+                    Math.Abs(context.X + layout.SideWidth + layout.ColumnSpacing - center.X) < .001,
+                    "Context rails displaced the reference center.");
+            }
+            if (zones.HasAuxiliary)
+            {
+                double right = PlayerWorkspaceBounds.CompactRightInset(windowWidth, height, inset);
+                Require(right >= 0 && Math.Abs(right - (zones.LeadingX + inset)) < .001,
+                    "The compact rail and left exit zone were not symmetric.");
+            }
+        }
+        Require(!PlayerWorkspaceBounds.MeasureZones(1295, 800, 16).HasAuxiliary &&
+            PlayerWorkspaceBounds.MeasureZones(1296, 800, 16).HasAuxiliary,
+            "The five-zone breakpoint must leave room for both 64-DIP auxiliary rails.");
+#endif
         var large = AdaptivePanelLayout.Measure(1132, 424);
         Require(large.IsThreeColumn && large.ContentWidth == 628 && large.SideWidth == 240,
             "A wide workspace changed its centered content or used the wrong rails.");
