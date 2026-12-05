@@ -7,6 +7,8 @@ namespace Laveyana.LavPulse.Controls;
 internal sealed class PlayerWorkspaceView : Layout
 {
     private readonly IView _content;
+    private readonly Func<bool> _useRails;
+    private bool _railMode;
     private readonly double _sideInset = MixerStyle.IsPhone ? 12 : 16;
     private readonly double _topInset = 14;
     private long _layoutWindow;
@@ -29,7 +31,7 @@ internal sealed class PlayerWorkspaceView : Layout
     private const double CaptionInset = 0;
 #endif
 
-    public PlayerWorkspaceView(Grid content)
+    public PlayerWorkspaceView(Grid content, Func<bool> useRails)
     {
 #if IOS
         if (MixerStyle.IsPhone)
@@ -39,13 +41,30 @@ internal sealed class PlayerWorkspaceView : Layout
         }
 #endif
         _content = content;
+        _useRails = useRails;
         Children.Add(content);
     }
 
     protected override ILayoutManager CreateLayoutManager() => new WorkspaceLayout(this);
 
+    internal void RefreshGeometry()
+    {
+        bool next = _useRails();
+        if (_railMode == next) return;
+        _railMode = next;
+        InvalidateMeasure();
+    }
+
+    internal AdaptivePanelLayout MeasurePanelLayout(double width, double height, double windowWidth, double windowHeight) =>
+        AdaptivePanelLayout.MeasureWorkspace(width, height, windowWidth, windowHeight, _sideInset);
+
+ #if LAVPULSE_FIVE_ZONE_UI
+    internal double CompactRightInset(double width, double height) =>
+        PlayerWorkspaceBounds.CompactRightInset(width, height, _sideInset);
+ #endif
+
     private PlayerWorkspaceBounds MeasureBounds(double width, double height) =>
-        PlayerWorkspaceBounds.Measure(width, height, _sideInset, _topInset, CaptionInset);
+        PlayerWorkspaceBounds.Measure(width, height, _sideInset, _topInset, CaptionInset, _railMode);
 
     private void RecordLayout(long start, bool arrange)
     {

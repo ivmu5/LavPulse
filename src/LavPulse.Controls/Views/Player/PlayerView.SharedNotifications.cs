@@ -19,14 +19,27 @@ public sealed class PlayerNotification
     public bool IsRunning => _notice.IsRunning;
     public void Update(string message, double? progress = null, IReadOnlyList<NotificationAction>? actions = null, bool waiting = false)
     {
+#if LAVPULSE_FIVE_ZONE_UI
+        _notice.Update(message, progress, Map(actions), waiting);
+#else
         _notice.Update(message, progress, Map(actions));
+#endif
         _operations?.Update(_operation, message, progress, actions, waiting);
     }
 
     public void Complete(string title, string message, IReadOnlyList<NotificationAction>? actions = null, bool retain = false,
         OperationOutcome outcome = OperationOutcome.Succeeded)
     {
+#if LAVPULSE_FIVE_ZONE_UI
+        _notice.Complete(title, message, Map(actions), retain, outcome switch
+        {
+            OperationOutcome.Failed => UiNotificationOutcome.Failed,
+            OperationOutcome.Cancelled => UiNotificationOutcome.Cancelled,
+            _ => UiNotificationOutcome.Succeeded
+        });
+#else
         _notice.Complete(title, message, Map(actions), retain);
+#endif
         _operations?.Complete(_operation, title, message, outcome, actions);
     }
 
@@ -51,6 +64,10 @@ public sealed partial class PlayerView
     {
         var style = new UiNotificationStyle
         {
+#if LAVPULSE_FIVE_ZONE_UI
+            SplitNotificationFlow = true,
+            ClearCompleted = "Очистить завершённые операции",
+#endif
             Label = role => role switch
             {
                 UiNotificationText.Title => MixerStyle.Label("", 15, bold: true),
@@ -82,7 +99,16 @@ public sealed partial class PlayerView
 #else
         _notificationHost = new UiNotificationHost(this, style);
 #endif
+#if LAVPULSE_FIVE_ZONE_UI
+        SizeChanged += (_, _) => RefreshCompactNotificationRail();
+        RefreshCompactNotificationRail();
+#endif
     }
+
+#if LAVPULSE_FIVE_ZONE_UI
+    private void RefreshCompactNotificationRail() =>
+        _notificationHost?.SetCompactRailInset(_workspace.CompactRightInset(Width, Height));
+#endif
 
     public PlayerNotification ShowNotification(string title, string message, bool running = false, string? category = null)
     {
