@@ -1,14 +1,14 @@
 <Project>
   <PropertyGroup>
     <!-- Keep the app, platform packages and portable regression checks on the same version. -->
-    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">0.26.12.2</LaveyanaMauiUiVersion>
+    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">1.26.12.1</LaveyanaMauiUiVersion>
     <UseSharedLaveyanaUi Condition="'$(UseSharedLaveyanaUi)' == ''">true</UseSharedLaveyanaUi>
     <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVEYANA_SHARED_UI</DefineConstants>
-    <!-- List search and sorting are available in the published 0.26.12.2 packages. Keep an explicit opt-out for regression checks. -->
+    <!-- List search and sorting are available in the published 1.26.12.1 packages. Keep an explicit opt-out for regression checks. -->
     <EnableSharedListQueries Condition="'$(EnableSharedListQueries)' == '' and '$(UseSharedLaveyanaUi)' == 'true'">true</EnableSharedListQueries>
     <DefineConstants Condition="'$(EnableSharedListQueries)' == 'true'">$(DefineConstants);LAVPULSE_NEXT_SHARED_UI</DefineConstants>
-    <!-- Opt in with an unreleased UI source checkout; enable automatically once the coordinated package is pinned. -->
-    <EnableFiveZoneWorkspace Condition="'$(EnableFiveZoneWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and '$(LaveyanaMauiUiVersion)' == '0.26.12.3'">true</EnableFiveZoneWorkspace>
+    <!-- The stable V1 package provides the five-zone geometry and split notification flow. Keep explicit opt-outs for regression comparison. -->
+    <EnableFiveZoneWorkspace Condition="'$(EnableFiveZoneWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and ('$(LaveyanaMauiUiVersion)' == '0.26.12.3' or $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.1')))">true</EnableFiveZoneWorkspace>
     <DefineConstants Condition="'$(EnableFiveZoneWorkspace)' == 'true'">$(DefineConstants);LAVPULSE_FIVE_ZONE_UI</DefineConstants>
   </PropertyGroup>
 </Project>
