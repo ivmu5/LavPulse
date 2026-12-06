@@ -105,6 +105,11 @@ public sealed partial class TrackLibraryPanel : ContentView
     private ScrollView? _railNavigation;
     private Button[] _railModes = [];
     private bool _useRailNavigation;
+#if LAVPULSE_OWNED_WORKSPACE
+    private Action<ContentView?, ContentView?>? _setWorkspaceRails;
+    internal void SetWorkspaceRails(ContentView? navigation, ContentView? actions) =>
+        _setWorkspaceRails?.Invoke(navigation, actions);
+#endif
 #endif
     private readonly Button _back = MixerStyle.Button("Назад", primary: true);
     private readonly TapGestureRecognizer _outsideSwipe = new();
@@ -252,18 +257,32 @@ public sealed partial class TrackLibraryPanel : ContentView
         bool wide = false;
         double pickFontSize = _pick.FontSize;
         var pickPadding = _pick.Padding;
-        host.SizeChanged += (_, _) =>
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+        ContentView? externalNavigation = null, externalActions = null;
+        bool movingRails = false;
+#endif
+        void UpdateLayout()
         {
-            var size = PlayerView.FindPlayerFor(host)?.MeasurePanelLayout(host.Width, host.Height)
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+            if (movingRails) return;
+            bool external = externalNavigation is not null;
+#else
+            const bool external = false;
+#endif
+            var size = external ? new AdaptivePanelLayout(host.Width, 0) :
+                PlayerView.FindPlayerFor(host)?.MeasurePanelLayout(host.Width, host.Height)
                 ?? AdaptivePanelLayout.Measure(host.Width, host.Height);
-            if (size.Width <= 0) return;
+            // A route may be committed before its first native measurement.
+            // Still apply the external control arrangement when required.
+            if (size.Width <= 0 && !external) return;
+            bool nextWide = external || size.IsWide;
             bool shortWindow = AdaptivePanelLayout.IsShortLandscape(host.Width, host.Height);
             layout.RowSpacing = shortWindow ? 4 : 8;
             layout.ColumnDefinitions[0].Width = new GridLength(size.LeftColumnWidth(navigation: false));
             layout.ColumnDefinitions[2].Width = new GridLength(size.RightColumnWidth(navigation: false));
             layout.ColumnSpacing = size.ColumnSpacing;
             operationScroll.Margin = new Thickness(size.RailGutter, 0, 0, 0);
-            operationScroll.MaximumHeightRequest = size.IsWide ? double.PositiveInfinity : Math.Max(44, host.Height * .42);
+            operationScroll.MaximumHeightRequest = nextWide ? double.PositiveInfinity : Math.Max(44, host.Height * .42);
             _pick.FontSize = size.HasCompactRails ? 11 : pickFontSize;
             _pick.LineBreakMode = LineBreakMode.WordWrap;
             _pick.ContentLayout = new(size.HasCompactRails ? Button.ButtonContentLayout.ImagePosition.Top :
@@ -271,14 +290,14 @@ public sealed partial class TrackLibraryPanel : ContentView
             _pick.Padding = size.HasCompactRails ? new Thickness(3, 4) : pickPadding;
             SetCompactScanActions(size.HasCompactRails);
 #if LAVPULSE_FIVE_ZONE_UI
-            if (_useRailNavigation != size.IsThreeColumn)
+            if (_useRailNavigation != (external || size.IsThreeColumn))
             {
-                _useRailNavigation = size.IsThreeColumn;
+                _useRailNavigation = external || size.IsThreeColumn;
                 UpdateRailNavigation();
             }
 #endif
-            if (wide == size.IsWide) return;
-            wide = size.IsWide;
+            if (wide == nextWide) return;
+            wide = nextWide;
             // Move the existing controls without recreating the list, scan
             // session, current selection or expanded analysis mode menu.
             Grid.SetColumn(operationScroll, wide ? 2 : 1);
@@ -293,7 +312,44 @@ public sealed partial class TrackLibraryPanel : ContentView
             Grid.SetRow(_catalogModeButton, wide ? 1 : 0);
             Grid.SetRow(_scanActions, wide ? 2 : 1);
             if (!wide) operations.RowDefinitions.RemoveAt(2);
+        }
+        host.SizeChanged += (_, _) => UpdateLayout();
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+        _setWorkspaceRails = (navigationHost, actionsHost) =>
+        {
+            if ((navigationHost is null) != (actionsHost is null))
+                throw new ArgumentException("Both workspace rails must be supplied together.");
+            if (ReferenceEquals(externalNavigation, navigationHost) &&
+                ReferenceEquals(externalActions, actionsHost)) return;
+            if (navigationHost is not null &&
+                (navigationHost.Content is not null || actionsHost!.Content is not null))
+                throw new InvalidOperationException("The workspace rails are already occupied.");
+            movingRails = true;
+            try
+            {
+                if (externalNavigation is not null)
+                {
+                    externalNavigation.Content = null;
+                    externalActions!.Content = null;
+                    layout.Add(_railNavigation!, 0, 2);
+                    Grid.SetRowSpan(_railNavigation!, 2);
+                    layout.Add(operationScroll, wide ? 2 : 1, wide ? 2 : 1);
+                    Grid.SetRowSpan(operationScroll, wide ? 2 : 1);
+                }
+                externalNavigation = navigationHost;
+                externalActions = actionsHost;
+                if (navigationHost is not null)
+                {
+                    layout.Children.Remove(_railNavigation!);
+                    layout.Children.Remove(operationScroll);
+                    navigationHost.Content = _railNavigation;
+                    actionsHost!.Content = operationScroll;
+                }
+            }
+            finally { movingRails = false; }
+            UpdateLayout();
         };
+#endif
         Content = host;
         UpdateActions();
     }
