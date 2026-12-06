@@ -1,5 +1,8 @@
 using Microsoft.Maui.ApplicationModel;
 using Laveyana.LavPulse.Tracks;
+#if LAVEYANA_SHARED_UI
+using Laveyana.Maui.UI.Core;
+#endif
 #if WINDOWS
 using Laveyana.LavPulse.Controls;
 #endif
@@ -8,11 +11,33 @@ namespace Laveyana.LavPulse;
 
 public sealed class App : Application
 {
+#if LAVEYANA_SHARED_UI
+    private readonly PlayerUiScopes _uiScopes;
+
+    public App(UiScopeFactory factory) => _uiScopes = new(factory);
+#endif
     /// <summary>Creates a mixer window and binds its playback and import lifetime to the window.</summary>
     protected override Window CreateWindow(IActivationState? activationState)
     {
+#if LAVEYANA_SHARED_UI
+        var lease = _uiScopes.OpenWindow();
+        MainPage page;
+        Window window;
+        try
+        {
+            page = new MainPage(lease.Scope.Stopping);
+            window = new Window(page) { Title = "LavPulse" };
+        }
+        catch
+        {
+            // MAUI window creation is synchronous; observe asynchronous scope cleanup.
+            _ = ReleaseWindowScopeAsync(lease);
+            throw;
+        }
+#else
         var page = new MainPage();
         var window = new Window(page) { Title = "LavPulse" };
+#endif
         void OnThemeChanged(object? sender, AppThemeChangedEventArgs args) => page.RefreshAppearance();
         RequestedThemeChanged += OnThemeChanged;
         window.Destroying += (_, _) => RequestedThemeChanged -= OnThemeChanged;
@@ -71,7 +96,32 @@ public sealed class App : Application
         SystemTrackRequests.Received += OnFilesRequested;
         window.Activated += (_, _) => page.ActivateSystemTrackRequests();
         window.Destroying += (_, _) => SystemTrackRequests.Received -= OnFilesRequested;
-        window.Destroying += async (_, _) => await page.CloseAsync();
+        window.Destroying += async (_, _) =>
+        {
+            try
+            {
+                await page.CloseAsync();
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Debug.WriteLine(error);
+            }
+#if LAVEYANA_SHARED_UI
+            finally
+            {
+                // Join player work before releasing the owning window's DI services.
+                await ReleaseWindowScopeAsync(lease);
+            }
+#endif
+        };
         return window;
     }
+
+#if LAVEYANA_SHARED_UI
+    private static async Task ReleaseWindowScopeAsync(PlayerUiScopes.WindowLease lease)
+    {
+        try { await lease.DisposeAsync(); }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+    }
+#endif
 }

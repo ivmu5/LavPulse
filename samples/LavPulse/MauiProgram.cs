@@ -1,4 +1,7 @@
 using System.Diagnostics;
+#if LAVEYANA_SHARED_UI
+using Laveyana.Maui.UI.Core;
+#endif
 #if ANDROID || WINDOWS
 using Laveyana.LavPulse.Controls;
 #endif
@@ -15,7 +18,7 @@ public static class MauiProgram
     {
         try
         {
-            return MauiApp.CreateBuilder()
+            var builder = MauiApp.CreateBuilder()
                 .UseMauiApp<App>()
                 .ConfigureFonts(fonts => fonts.AddFont("InterVariable.ttf", "Inter"))
 #if ANDROID
@@ -25,7 +28,11 @@ public static class MauiProgram
                 .ConfigureLifecycleEvents(events => events.AddWindows(windows =>
                     windows.OnPlatformWindowSubclassed((window, _) => WindowsWindowChrome.PrepareNativeCaption(window))))
 #endif
-                .Build();
+                ;
+#if LAVEYANA_SHARED_UI
+            builder.Services.AddLaveyanaUiCore();
+#endif
+            return builder.Build();
         }
         catch (Exception exception)
         {

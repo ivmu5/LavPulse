@@ -13,6 +13,9 @@
   <ItemGroup Condition="'$(LaveyanaMauiUiSource)' != ''">
     <ProjectReference Include="$(LaveyanaMauiUiSource)/src/Laveyana.Maui.UI/Laveyana.Maui.UI.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(UseSharedLaveyanaUi)' == 'true'">
+    <Compile Include="../../samples/LavPulse/PlayerUiScopes.cs" Link="PlayerUiScopes.cs" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
     <Compile Include="../../samples/LavPulse/Diagnostics/DiagnosticSession*.cs" />

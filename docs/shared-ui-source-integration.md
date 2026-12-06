@@ -29,3 +29,13 @@ dotnet build samples/LavPulse/LavPulse.csproj -c Release -p:LaveyanaMauiUiSource
 ```
 
 The five-zone source workflow checks the released library's source revision separately from ordinary NuGet package builds. Keep this comparison during the staged V1 migration. The existing LavPulse layout remains in control; migration to the library-owned workspace, navigation and background jobs is a separate step. Verify real-device overlay motion, resizing during animation, background completion, dismissal and focus/scroll preservation before treating the visual implementation as complete.
+
+## V1 application and window ownership (M02)
+
+The application registers the library Core services once. The UI scope tree is created when the first player window opens; each window owns an independent child scope. The player's existing cancellation source links to the window token, and the window destruction handler joins player shutdown before disposing its scope. Closing the last window releases the application scope. A later window creates a fresh tree. Concurrent close callers observe the same page shutdown task. This step does not relocate audio services, change file formats or replace the player layout. The workspace migration will transfer window scope ownership to the shared workspace rather than create a second independent scope.
+
+Portable checks cover independent window cancellation, shared root lifetime, idempotent disposal, reopening after all windows close and recovery after a child disposal failure. Native close and recreation remain device checks.
+
+## Области приложения и окна V1 (M02)
+
+Core регистрируется один раз. При открытии первого окна создаётся область приложения, каждое окно получает независимую дочернюю область. Токен окна связан с отменой операций плеера; при закрытии сначала завершается работа плеера, затем освобождается область окна. Последнее окно освобождает корневую область. При повторном открытии создаётся новое дерево. Повторные запросы закрытия страницы получают одну задачу завершения. Аудиодвижок, формат хранения и компоновка не меняются.

@@ -61,13 +61,31 @@ public sealed partial class MainPage
     }
 
     /// <summary>Stops output, finishes the queue save and releases playback readers.</summary>
-    internal async Task CloseAsync()
+    internal Task CloseAsync()
     {
-        if (_closed)
-        {
-            return;
-        }
+        // Called on the page owner; publish the completion before invoking callbacks.
+        if (_closeTask is not null) return _closeTask;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _closeTask = completion.Task;
+        _ = CompleteCloseAsync(completion);
+        return _closeTask;
+    }
 
+    private async Task CompleteCloseAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            await CloseCoreAsync();
+            completion.TrySetResult();
+        }
+        catch (Exception error)
+        {
+            completion.TrySetException(error);
+        }
+    }
+
+    private async Task CloseCoreAsync()
+    {
         _closed = true;
         StopPerformanceRun();
         _view.TryDismissActionOverlay();
@@ -75,7 +93,8 @@ public sealed partial class MainPage
         try { SaveOpenEqualizer(); }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         if (_view.Panel is TrackLibraryPanel library) library.Cancel();
-        _lifetime.Cancel();
+        try { _lifetime.Cancel(); }
+        catch (AggregateException error) { System.Diagnostics.Debug.WriteLine(error); }
         CloseOperationNotifications();
         _view.ClearNotifications();
         SetSelection(null, null);

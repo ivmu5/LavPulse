@@ -1,7 +1,7 @@
 name: Five-zone source integration
 on:
   pull_request:
-    branches: [master]
+    branches: [master, 'migration/**']
     paths:
       - 'SharedUi.props'
       - 'src/LavPulse.Controls/**'
