@@ -1,3 +1,4 @@
+#if !LAVPULSE_OWNED_WORKSPACE
 using System.Diagnostics;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
@@ -103,3 +104,4 @@ internal sealed class PlayerWorkspaceView : Layout
         }
     }
 }
+#endif
