@@ -69,6 +69,23 @@ internal static partial class Program
             PlayerWorkspaceTracks.Measure(500, 0, 12, 14, 0, false) == default,
             "Invalid workspace viewport must not yield invalid grid tracks.");
 
+#if LAVPULSE_FIVE_ZONE_UI
+        for (int width = 320; width <= 3840; width++)
+        foreach (double height in new[] { 480d, 790d, 2160d })
+        {
+            var frame = PlayerWorkspaceTracks.Measure(width, height, 16, 14, 44, true);
+            var zones = PlayerWorkspaceBounds.MeasureZones(width, height, 16);
+            var split = PlayerWorkspaceRailTracks.Measure(width, height, 16, frame, true);
+            var inline = PlayerWorkspaceRailTracks.Measure(width, height, 16, frame, false);
+            Require(split.HasRails == zones.HasRails && !inline.HasRails &&
+                Math.Abs(split.Center + 2 * (split.Rail + split.Gap) - frame.Center) < 0.000001 &&
+                inline.Center == frame.Center,
+                "External library rails changed the original combined frame or compact fallback.");
+            if (split.HasRails)
+                Require(split.Center == zones.ContentWidth && split.Rail == zones.RailWidth,
+                    "Library rails narrowed the central view.");
+        }
+#endif
         const int measurements = 100_000;
         _ = PlayerWorkspaceBounds.Measure(400, 800, 12, 14);
         long start = Stopwatch.GetTimestamp();
