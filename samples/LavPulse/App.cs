@@ -22,16 +22,23 @@ public sealed class App : Application
 #if LAVEYANA_SHARED_UI
         var lease = _uiScopes.OpenWindow();
         MainPage page;
+        MainPage? initializingPage = null;
+        IAsyncDisposable? workspace = null;
         Window window;
         try
         {
             page = new MainPage(lease.Scope.Stopping);
+            initializingPage = page;
             window = new Window(page) { Title = "LavPulse" };
+#if LAVPULSE_OWNED_WORKSPACE
+            workspace = page.AttachOwnedWorkspace(window, lease.Scope);
+#endif
         }
         catch
         {
-            // MAUI window creation is synchronous; observe asynchronous scope cleanup.
-            _ = ReleaseWindowScopeAsync(lease);
+            // MAUI window creation is synchronous. Join any constructed player's
+            // shutdown before releasing its owner, and observe cleanup failures.
+            _ = ClosePlayerWindowAsync(initializingPage, workspace, lease);
             throw;
         }
 #else
@@ -43,7 +50,7 @@ public sealed class App : Application
         window.Destroying += (_, _) => RequestedThemeChanged -= OnThemeChanged;
         window.Created += (_, _) => page.RefreshAppearance();
 #if WINDOWS
-        WindowsWindowChrome.Configure(window, page.RefreshAppearance);
+        WindowsWindowChrome.Configure(window, page.RefreshAppearance, page.PlayerSurface);
         window.Created += (_, _) =>
         {
             if (window.Handler?.PlatformView is Microsoft.UI.Xaml.Window native)
@@ -98,30 +105,41 @@ public sealed class App : Application
         window.Destroying += (_, _) => SystemTrackRequests.Received -= OnFilesRequested;
         window.Destroying += async (_, _) =>
         {
-            try
-            {
-                await page.CloseAsync();
-            }
-            catch (Exception error)
-            {
-                System.Diagnostics.Debug.WriteLine(error);
-            }
 #if LAVEYANA_SHARED_UI
-            finally
-            {
-                // Join player work before releasing the owning window's DI services.
-                await ReleaseWindowScopeAsync(lease);
-            }
+            await ClosePlayerWindowAsync(page, workspace, lease);
+#else
+            try { await page.CloseAsync(); }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
 #endif
         };
         return window;
     }
 
 #if LAVEYANA_SHARED_UI
-    private static async Task ReleaseWindowScopeAsync(PlayerUiScopes.WindowLease lease)
+    private static async Task ClosePlayerWindowAsync(MainPage? page, IAsyncDisposable? workspace,
+        PlayerUiScopes.WindowLease lease)
     {
-        try { await lease.DisposeAsync(); }
+        // Keep the visual tree and DI services available while playback and saves finish.
+        try
+        {
+            if (page is not null) await page.CloseAsync();
+        }
         catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+        finally
+        {
+            try
+            {
+                if (workspace is not null) await workspace.DisposeAsync();
+            }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+            finally
+            {
+                // The workspace already released the transferred scope on success.
+                // Disposing the lease joins the same scope shutdown and releases the root.
+                try { await lease.DisposeAsync(); }
+                catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+            }
+        }
     }
 #endif
 }

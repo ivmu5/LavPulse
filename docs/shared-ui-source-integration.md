@@ -39,3 +39,19 @@ Portable checks cover independent window cancellation, shared root lifetime, ide
 ## Области приложения и окна V1 (M02)
 
 Core регистрируется один раз. При открытии первого окна создаётся область приложения, каждое окно получает независимую дочернюю область. Токен окна связан с отменой операций плеера; при закрытии сначала завершается работа плеера, затем освобождается область окна. Последнее окно освобождает корневую область. При повторном открытии создаётся новое дерево. Повторные запросы закрытия страницы получают одну задачу завершения. Аудиодвижок, формат хранения и компоновка не меняются.
+
+## M03a — explicit workspace host (source candidate)
+
+The opt-in host uses the `AttachOwned` API from UI PR #64. The normal NuGet build still uses 1.26.12.1 and does not enable this host. The pinned source workflow enables it on Windows and Android:
+
+```sh
+dotnet build samples/LavPulse/LavPulse.csproj -c Release -p:LaveyanaMauiUiSource=/path/to/Laveyana.Maui.UI -p:EnableOwnedWorkspace=true -p:RuntimeIdentifierOverride=win-x64 -p:Platform=x64
+```
+
+The existing PlayerView is a borrowed, full-viewport Content slot, not a second centered layout. This intentionally retains the current player geometry, spectrum, notifications, theme and navigation. The workspace owns the exact M02 window scope. The app closes the player first, then joins workspace shutdown, then releases the window lease/application root. Windows chrome receives the player explicitly rather than assuming it is the direct page content.
+
+This is a compatibility bridge, not the completed five-zone slot migration. Native startup, window size, focus, scroll, caption/theme, overlays and continuous playback through resize and close need device checks. M03b must move individual sections to workspace profiles and remove redundant layout ownership before enabling the host in normal package builds.
+
+## M03a — подключение Workspace (кандидат из исходников)
+
+Флаг `EnableOwnedWorkspace=true` включает новый хост только при сборке с исходниками библиотеки, содержащими `AttachOwned`. Обычная сборка по NuGet остаётся неизменной. PlayerView передаётся как заимствованная полноразмерная секция Content. Геометрия, спектр, уведомления, оформление и навигация пока сохраняются внутри него. Сначала завершается плеер, затем Workspace, затем освобождается аренда области окна и корень приложения. Заголовок Windows получает PlayerView явно. Перенос пяти отдельных секций и удаление старой компоновки относятся к M03b; необходима проверка на устройствах.

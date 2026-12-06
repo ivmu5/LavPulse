@@ -80,7 +80,7 @@ public sealed partial class WindowsWindowChrome
     }
 
     /// <summary>Sets logical window sizes before activation and installs native controls when the root is ready.</summary>
-    public static void Configure(MauiWindow window, Action? systemThemeChanged = null)
+    public static void Configure(MauiWindow window, Action? systemThemeChanged = null, PlayerView? playerView = null)
     {
         window.Width = 1120;
         window.Height = 790;
@@ -95,7 +95,7 @@ public sealed partial class WindowsWindowChrome
             {
                 // Use the ecosystem's shared chrome on supported WinUI windows.
                 // Keep the legacy implementation for older Windows versions.
-                var player = (window.Page as ContentPage)?.Content as PlayerView;
+                var player = playerView ?? (window.Page as ContentPage)?.Content as PlayerView;
                 var theme = player?.Theme ?? MixerTheme.Default;
                 var shared = UiWindowsChrome.Attach(window, new UiChromeOptions
                 {
@@ -113,7 +113,7 @@ public sealed partial class WindowsWindowChrome
                 });
                 if (shared is null)
                 {
-                    _ = new WindowsWindowChrome(window, native, root, windowed);
+                    _ = new WindowsWindowChrome(window, native, root, windowed, player);
                 }
                 else
                 {
@@ -196,7 +196,7 @@ public sealed partial class WindowsWindowChrome
         };
     }
 
-    private WindowsWindowChrome(MauiWindow window, NativeWindow native, NativePanel root, OverlappedPresenter windowed)
+    private WindowsWindowChrome(MauiWindow window, NativeWindow native, NativePanel root, OverlappedPresenter windowed, PlayerView? player)
     {
         _window = window;
         _native = native;
@@ -245,7 +245,7 @@ public sealed partial class WindowsWindowChrome
         _caption.Children.Add(_toolbar);
         Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(_caption, 1000);
         // MAUI's root panel keeps overlays above the page and any modal pages.
-        _player = (window.Page as ContentPage)?.Content as PlayerView;
+        _player = player;
         if (_player is not null) _player.ThemeChanged += ApplyTheme;
         ApplyTheme(_player?.Theme ?? _theme);
         _root.Children.Add(_caption);

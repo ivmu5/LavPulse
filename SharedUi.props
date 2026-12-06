@@ -10,5 +10,13 @@
     <!-- The stable V1 package provides the five-zone geometry and split notification flow. Keep explicit opt-outs for regression comparison. -->
     <EnableFiveZoneWorkspace Condition="'$(EnableFiveZoneWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and ('$(LaveyanaMauiUiVersion)' == '0.26.12.3' or $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.1')))">true</EnableFiveZoneWorkspace>
     <DefineConstants Condition="'$(EnableFiveZoneWorkspace)' == 'true'">$(DefineConstants);LAVPULSE_FIVE_ZONE_UI</DefineConstants>
+    <!-- M03a is source-only until AttachOwned is released and device parity is verified. -->
+    <EnableOwnedWorkspace Condition="'$(EnableOwnedWorkspace)' == ''">false</EnableOwnedWorkspace>
+    <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVPULSE_OWNED_WORKSPACE</DefineConstants>
   </PropertyGroup>
+  <Target Name="ValidateOwnedWorkspaceSource" BeforeTargets="PrepareForBuild"
+          Condition="'$(EnableOwnedWorkspace)' == 'true'">
+    <Error Condition="'$(UseSharedLaveyanaUi)' != 'true' or '$(LaveyanaMauiUiSource)' == ''"
+           Text="EnableOwnedWorkspace requires shared UI and a source checkout with UiWorkspaceFactory.AttachOwned." />
+  </Target>
 </Project>
