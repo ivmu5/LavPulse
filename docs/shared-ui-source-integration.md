@@ -55,3 +55,13 @@ This is a compatibility bridge, not the completed five-zone slot migration. Nati
 ## M03a — подключение Workspace (кандидат из исходников)
 
 Флаг `EnableOwnedWorkspace=true` включает новый хост только при сборке с исходниками библиотеки, содержащими `AttachOwned`. Обычная сборка по NuGet остаётся неизменной. PlayerView передаётся как заимствованная полноразмерная секция Content. Геометрия, спектр, уведомления, оформление и навигация пока сохраняются внутри него. Сначала завершается плеер, затем Workspace, затем освобождается аренда области окна и корень приложения. Заголовок Windows получает PlayerView явно. Перенос пяти отдельных секций и удаление старой компоновки относятся к M03b; необходима проверка на устройствах.
+
+## M03b1 — library-managed content frame (source candidate)
+
+With `EnableOwnedWorkspace=true`, the application shell remains the direct MainPage content. UI PR #65 provides `AttachOwnedIn` for the one embedded workspace inside PlayerView. The library owns the content grid and applies a typed Content slot with page-specific tracks calculated from the existing geometry policy. The legacy LayoutManager is not compiled in this mode. This preserves the current background spectrum, ancestor-based control lookup, theme, input blocking, and native caption. Route changes update the profile only when the rail requirement changes; viewport changes are handled by the workspace itself. Ordinary NuGet builds still use the unchanged legacy layout. Profile commit timing is reported separately as workspace.profile, not as the old measure/arrange metric.
+
+The portable geometry parity checks cover tiny windows, portrait, short landscape, desktop and 4K with platform insets and rail modes. Individual navigation/action sections and notifications are still retained inside the player/panels; extracting them is the next step. Native measurement, input and rendering parity require device checks.
+
+## M03b1 — управление центральной областью библиотекой
+
+При `EnableOwnedWorkspace=true` оболочка PlayerView остаётся содержимым MainPage. Новый `AttachOwnedIn` (UI PR #65) размещает единственный Workspace внутри неё. Библиотека применяет типизированную секцию Content и размеры Grid, рассчитанные по прежней политике. Старый LayoutManager в этом режиме не компилируется. Спектр, оформление, поиск родительского PlayerView, блокировка ввода и заголовок сохраняются. Изменения маршрута обновляют профиль при изменении потребности в боковых областях; изменения размера обрабатывает Workspace. Метрика workspace.profile учитывает применение профиля, а не прежние Measure/Arrange. Обычная NuGet-сборка остаётся неизменной. Перенос отдельных боковых секций и уведомлений предстоит выполнить отдельно.

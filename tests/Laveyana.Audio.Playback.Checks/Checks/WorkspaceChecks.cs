@@ -49,6 +49,26 @@ internal static partial class Program
             TrackListLayout.RestoreScrollOffset(double.NaN, 800, 360) == 0,
             "Returning to a page lost its saved scroll position or restored past the viewport.");
 
+        foreach (var (width, height) in new (double, double)[]
+                 { (8, 10), (320, 640), (480, 479), (639, 480), (640, 480), (836, 600),
+                   (1120, 790), (1920, 1080), (3840, 2160) })
+        foreach (double side in new[] { 10d, 12d, 16d })
+        foreach (double caption in new[] { 0d, 44d })
+        foreach (bool rails in new[] { false, true })
+        {
+            var frame = PlayerWorkspaceBounds.Measure(width, height, side, 14, caption, rails);
+            var tracks = PlayerWorkspaceTracks.Measure(width, height, side, 14, caption, rails);
+            Require(tracks.Left == frame.X && tracks.Center == frame.Width &&
+                tracks.Top == frame.Y && tracks.Main == frame.Height &&
+                Math.Abs(tracks.Left - tracks.Right) < 0.000001 &&
+                Math.Abs(tracks.Left + tracks.Center + tracks.Right - width) < 0.000001 &&
+                Math.Abs(tracks.Top + tracks.Main + tracks.Bottom - height) < 0.000001 &&
+                tracks.Right >= 0 && tracks.Bottom >= 0, "Workspace grid tracks changed the legacy content frame.");
+        }
+        Require(PlayerWorkspaceTracks.Measure(double.NaN, 500, 12, 14, 0, false) == default &&
+            PlayerWorkspaceTracks.Measure(500, 0, 12, 14, 0, false) == default,
+            "Invalid workspace viewport must not yield invalid grid tracks.");
+
         const int measurements = 100_000;
         _ = PlayerWorkspaceBounds.Measure(400, 800, 12, 14);
         long start = Stopwatch.GetTimestamp();
