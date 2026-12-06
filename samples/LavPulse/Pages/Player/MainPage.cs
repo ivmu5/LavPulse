@@ -22,7 +22,7 @@ public sealed partial class MainPage : ContentPage
     private volatile bool _windowVisible = true;
     private long _lastSystemUpdate;
     private SystemPlaybackState? _lastSystemState;
-    private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationTokenSource _lifetime;
     private readonly LocalTrackStore _trackStore = new(AppLibraryStorage.Initialize());
     private readonly TrackReportStore _reports = new(Path.Combine(FileSystem.AppDataDirectory, "track-reports-v1.json"));
     private readonly PlayerLibrary _library;
@@ -49,6 +49,7 @@ public sealed partial class MainPage : ContentPage
     private TrackFile? _firstLoadFile;
     private bool _queueRefreshPending;
     private bool _closed;
+    private Task? _closeTask;
 
     private bool IsLoadingFirst => _firstLoad is not null;
     private bool IsStopping => _pausing || _stop?.IsCancellationRequested == true;
@@ -57,8 +58,13 @@ public sealed partial class MainPage : ContentPage
     internal bool ShowOnLockScreen => _settings.ShowOnLockScreen;
 #endif
 
-    public MainPage()
+    public MainPage() : this(CancellationToken.None) { }
+
+    internal MainPage(CancellationToken ownerStopping)
     {
+        _lifetime = ownerStopping.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(ownerStopping)
+            : new CancellationTokenSource();
 #if ANDROID
         var preparation = new TrackPreparation(_trackStore.PcmDirectory, AndroidMp3Decoder.Open);
 #elif WINDOWS
