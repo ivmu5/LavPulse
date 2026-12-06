@@ -18,7 +18,7 @@ internal sealed class PlayerWorkspaceView : ContentView
 #if LAVPULSE_FIVE_ZONE_UI
     private readonly ContentView _navigation = new();
     private readonly ContentView _actions = new();
-    private TrackLibraryPanel? _library, _presentedLibrary;
+    private TrackLibraryPanel? _library, _requestedLibrary, _presentedLibrary;
 #endif
     private long _profileStarted, _metricWindow;
     private int _commits;
@@ -95,7 +95,7 @@ internal sealed class PlayerWorkspaceView : ContentView
         _workspace = null;
 #if LAVPULSE_FIVE_ZONE_UI
         _presentedLibrary?.SetWorkspaceRails(null, null);
-        _presentedLibrary = _library = null;
+        _presentedLibrary = _library = _requestedLibrary = null;
 #endif
     }
 
@@ -105,6 +105,7 @@ internal sealed class PlayerWorkspaceView : ContentView
         bool next = _useRails();
         if (workspace is null) return;
 #if LAVPULSE_FIVE_ZONE_UI
+        _requestedLibrary = library;
         bool changedPanel = !ReferenceEquals(_library, library);
         if (!changedPanel && _railMode == next) return;
         var previous = _library;
@@ -130,8 +131,12 @@ internal sealed class PlayerWorkspaceView : ContentView
         _railMode = next;
     }
 
-    private UiWorkspacePageOptions CreateOptions(bool rails) =>
-        new UiWorkspacePageOptions().ConfigureLayout(layout =>
+    private UiWorkspacePageOptions CreateOptions(bool rails)
+    {
+#if LAVPULSE_FIVE_ZONE_UI
+        bool external = rails && _library is not null;
+#endif
+        return new UiWorkspacePageOptions().ConfigureLayout(layout =>
         {
             if (CollectMetrics) _profileStarted = Stopwatch.GetTimestamp();
             var viewport = layout.Viewport;
@@ -139,7 +144,7 @@ internal sealed class PlayerWorkspaceView : ContentView
                 _sideInset, _topInset, CaptionInset, rails);
 #if LAVPULSE_FIVE_ZONE_UI
             var split = PlayerWorkspaceRailTracks.Measure(viewport.Width, viewport.Height, _sideInset, t,
-                rails && _library is not null);
+                external);
             if (split.HasRails)
             {
                 layout.Grid([new(t.Top), new(t.Main), new(t.Bottom)],
@@ -160,11 +165,13 @@ internal sealed class PlayerWorkspaceView : ContentView
             layout.CompactRailInset(CompactRightInset(viewport.Width, viewport.Height));
 #endif
         });
+    }
 
     private void OnLayoutChanged(object? sender, UiWorkspaceLayoutPlan plan)
     {
 #if LAVPULSE_FIVE_ZONE_UI
-        var next = plan.Placements.Any(p => ReferenceEquals(p.Slot, UiWorkspaceSlots.Navigation))
+        var next = ReferenceEquals(_library, _requestedLibrary) &&
+            plan.Placements.Any(p => ReferenceEquals(p.Slot, UiWorkspaceSlots.Navigation))
             ? _library : null;
         if (!ReferenceEquals(next, _presentedLibrary))
         {
