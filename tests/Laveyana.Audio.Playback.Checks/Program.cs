@@ -70,6 +70,9 @@ internal static partial class Program
         try
         {
             CheckNativeOutputCounter();
+#if LAVEYANA_SHARED_UI
+            await CheckPlayerUiScopesAsync();
+#endif
             CheckRenderMetrics();
             CheckPlaybackUiDiagnostics(directory);
             CheckRenderTimeline();
