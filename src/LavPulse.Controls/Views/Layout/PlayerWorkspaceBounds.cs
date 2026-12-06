@@ -71,3 +71,22 @@ internal readonly record struct PlayerWorkspaceTracks(double Left, double Center
             frame.Y, frame.Height, Math.Max(0, height - frame.Y - frame.Height));
     }
 }
+
+#if LAVPULSE_FIVE_ZONE_UI
+/// <summary>Splits the legacy combined content frame into symmetric workspace slots.</summary>
+internal readonly record struct PlayerWorkspaceRailTracks(double Rail, double Gap, double Center)
+{
+    internal bool HasRails => Rail > 0;
+    internal static PlayerWorkspaceRailTracks Measure(double width, double height, double sideInset,
+        PlayerWorkspaceTracks frame, bool requested)
+    {
+        if (!requested || frame.Center <= 0 || frame.Main <= 0)
+            return new(0, 0, frame.Center);
+        var zones = PlayerWorkspaceBounds.MeasureZones(width, height, sideInset);
+        // Keep the entire old combined frame, including its platform insets.
+        if (!zones.HasRails || Math.Abs(frame.Center - zones.ContentAndRailsWidth) > 0.000001)
+            return new(0, 0, frame.Center);
+        return new(zones.RailWidth, zones.Gap, zones.ContentWidth);
+    }
+}
+#endif
