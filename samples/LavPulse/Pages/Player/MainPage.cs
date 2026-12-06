@@ -75,7 +75,7 @@ public sealed partial class MainPage : ContentPage
             _diagnostics.Record(Diagnostics.DiagnosticCategory.Catalog, "storage.startup", severity: Diagnostics.DiagnosticSeverity.Warning);
         }
         _queueAnalysis = new QueueTrackAnalysis(file => _library.GetPrepared(file) is not null,
-            _library.PrepareAsync, OnQueueAnalysisProgress, _lifetime.Token, _library.HasAnalysis, _library.AnalyzeAsync);
+            _library.PrepareAsync, OnQueueAnalysisProgress, _lifetime.Token, _library.HasAnalysis, AnalyzeUpcomingAsync);
 #if IOS
         SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
 #else

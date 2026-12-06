@@ -10,7 +10,11 @@ public sealed partial class MainPage
         UpdateQueueAnalysis();
         if (IsPlayerVisible)
         {
+#if LAVPULSE_V1_UI
+            _view.ShowQueue(RefreshPreviewRows(_queue.Tracks), _queue.Current, _queue.PlayedCount, ReadQueueItem);
+#else
             _view.ShowQueue(_queue.Tracks, _queue.Current, _queue.PlayedCount, ReadQueueItem);
+#endif
         }
         UpdateTransport();
     }
@@ -97,6 +101,13 @@ public sealed partial class MainPage
         }
         finally
         {
+#if LAVPULSE_V1_UI
+            if (_previewWork is { } previewWork)
+            {
+                try { await previewWork.DisposeAsync(); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            }
+#endif
             _systemPlayback.CommandReceived -= OnSystemPlaybackCommand;
             try { _systemPlayback.Dispose(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }

@@ -70,7 +70,13 @@ public sealed partial class MainPage
     private Task<bool> ScanLibraryTrackAsync(TrackFile file, bool replaceAnalysis, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return _library.ScanLibraryTrackAsync(_library.Add([file], [])[0], replaceAnalysis, token);
+        var local = _library.Add([file], [])[0];
+#if LAVPULSE_V1_UI
+        if (_previewWork is not null)
+            return _previewWork.RunAsync(PlayerBackgroundOperation.Analysis, stopping =>
+                _library.ScanLibraryTrackAsync(local, replaceAnalysis, stopping), token);
+#endif
+        return _library.ScanLibraryTrackAsync(local, replaceAnalysis, token);
     }
 
     private async Task<int> RemoveLibrarySelectionAsync(TrackLibrarySelection selection)

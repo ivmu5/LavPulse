@@ -99,12 +99,12 @@ public sealed partial class MainPage
                         notice.Update($"Исследовательские данные {state.Completed} / {state.Total}", .44 * state.Completed / state.Total, stop);
                 });
                 string platform = DeviceInfo.Current.Platform.ToString();
-                researchErrors = await Task.Run(() => TrackReportArchive.CreateAsync(reports, evidence, _trackStore.ReportAudioPath,
-                    token, _library.AnalyzeDiagnosticAsync, DiagnosticAppVersion, platform, trackProgress,
+                researchErrors = await WriteArchiveAsync(stopping => TrackReportArchive.CreateAsync(reports, evidence, _trackStore.ReportAudioPath,
+                    stopping, _library.AnalyzeDiagnosticAsync, DiagnosticAppVersion, platform, trackProgress,
                     includeAudio: includeAudio, compact: true), token);
             }
             var context = ReadDiagnosticContext();
-            await Task.Run(() => _diagnostics.ExportAsync(temporary, selection, token, context, progress, evidence, includeAudio), token);
+            await WriteArchiveAsync(stopping => _diagnostics.ExportAsync(temporary, selection, stopping, context, progress, evidence, includeAudio), token);
             token.ThrowIfCancellationRequested();
             notice.Update("Выберите, куда сохранить архив…", .99, stop, waiting: true);
 

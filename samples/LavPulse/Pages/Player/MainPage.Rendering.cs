@@ -84,6 +84,9 @@ public sealed partial class MainPage
         // Reconcile the queue before redrawing, so a track change in the background never replays its animation.
         if (visible) UpdatePositions(snapshot);
         _windowVisible = visible;
+#if LAVPULSE_V1_UI
+        _previewAnimation?.Visibility.Update(visible: visible);
+#endif
         _diagnostics.Record(DiagnosticCategory.System, visible ? "window.foreground" : "window.background");
         RecordDiagnosticState(visible ? "foreground" : "background");
         PublishActiveOperations(visible);

@@ -29,3 +29,15 @@ dotnet build samples/LavPulse/LavPulse.csproj -c Release -p:LaveyanaMauiUiSource
 ````
 
 The five-zone source workflow checks the exact library PR revision, separately from the released-package builds. After publication, update the package pin and remove the temporary source workflow. Verify real-device overlay motion, resizing during animation, background completion, dismissal and focus/scroll preservation before treating the visual implementation as complete.
+## V1 preview
+
+The five-zone source workflow checks the pinned V1 candidate for Windows, Android and the portable playback suite. For a local preview, add `-p:EnableV1Ui=true` to a source build.
+
+```bash
+dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release -p:EnableV1Ui=true -p:LaveyanaMauiUiSource=/path/to/Laveyana.Maui.UI
+dotnet build samples/LavPulse/LavPulse.Android.csproj -c Release -p:EnableV1Ui=true -p:EnableFiveZoneWorkspace=true -p:LaveyanaMauiUiSource=/path/to/Laveyana.Maui.UI
+```
+
+In the preview, queue and library analysis, media copies and archive creation use one application resource budget. The driver consumes the existing PCM and applies the same live transport commands. The workspace owns its own theme and input targets. Simple dropdowns such as the deck actions use the workspace overlay host. Queue views read an observable presentation snapshot while the player library supplies track identity.
+
+On Windows and Android, play music continuously while running a library analysis, importing media and creating an archive. Compare underruns, frame times and memory with the default build. Verify that native Back closes a shared menu, system file activation still queues media, and returning from a background window restores the correct track and action state.

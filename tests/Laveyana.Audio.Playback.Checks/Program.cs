@@ -86,6 +86,9 @@ internal static partial class Program
             CheckWorkspaceNavigationAndDrafts();
             CheckQueueMarqueeMotion();
             await CheckManualScanControlsAsync();
+#if LAVPULSE_V1_UI
+            await CheckPreviewWorkAsync();
+#endif
             await CheckInterruptedQueueAnalysis();
             await CheckQueueAnalysisLookahead();
             await CheckCompactAnalysisPassAsync();

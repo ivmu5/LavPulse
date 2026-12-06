@@ -1,4 +1,9 @@
 using System.Diagnostics;
+#if LAVPULSE_V1_UI
+using Laveyana.Maui.UI.Core;
+using Laveyana.Maui.UI.Resources;
+using Laveyana.Maui.UI.Scheduling;
+#endif
 #if ANDROID || WINDOWS
 using Laveyana.LavPulse.Controls;
 #endif
@@ -15,7 +20,7 @@ public static class MauiProgram
     {
         try
         {
-            return MauiApp.CreateBuilder()
+            var builder = MauiApp.CreateBuilder()
                 .UseMauiApp<App>()
                 .ConfigureFonts(fonts => fonts.AddFont("InterVariable.ttf", "Inter"))
 #if ANDROID
@@ -25,7 +30,14 @@ public static class MauiProgram
                 .ConfigureLifecycleEvents(events => events.AddWindows(windows =>
                     windows.OnPlatformWindowSubclassed((window, _) => WindowsWindowChrome.PrepareNativeCaption(window))))
 #endif
-                .Build();
+                ;
+#if LAVPULSE_V1_UI
+            int cpu = Math.Clamp(Environment.ProcessorCount - 1, 1, 6);
+            builder.Services.AddLaveyanaUiCore()
+                .AddLaveyanaResources(new(new(cpu, Reads: cpu, Writes: 2)))
+                .AddLaveyanaJobs(capacity: 64);
+#endif
+            return builder.Build();
         }
         catch (Exception exception)
         {

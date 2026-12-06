@@ -1,4 +1,7 @@
 using System.Threading;
+#if LAVPULSE_V1_UI
+using Laveyana.Maui.UI.Overlays;
+#endif
 
 namespace Laveyana.LavPulse.Controls;
 
@@ -9,6 +12,23 @@ public sealed record ActionMenuOption(string Value, string Label, string? Icon =
 public sealed partial class PlayerView
 {
     private ContentView _actionOverlayHost = new() { IsVisible = false, ZIndex = 100 };
+#if LAVPULSE_V1_UI
+    private UiOverlayHost? _v1Overlays;
+    private UiOverlaySession? _v1Dropdown;
+
+    /// <summary>Uses the shared workspace host for dropdowns.</summary>
+    public void UseV1Overlays(UiOverlayHost host) => _v1Overlays = host ?? throw new ArgumentNullException(nameof(host));
+
+    private async Task<string?> ChooseV1DropdownAsync(View trigger, IReadOnlyList<ActionMenuOption> choices)
+    {
+        var value = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var menu = _v1Overlays!.ShowMenu(trigger, choices.Select(choice => new UiOverlayAction(choice.Label,
+            () => value.TrySetResult(choice.Value))).ToArray());
+        _v1Dropdown = menu;
+        try { return await menu.Completion == UiOverlayCloseReason.Action ? await value.Task : null; }
+        finally { if (ReferenceEquals(_v1Dropdown, menu)) _v1Dropdown = null; }
+    }
+#endif
     private TaskCompletionSource<string?>? _actionOverlayResult;
     private Action? _customOverlayClosed;
     private OverlayRevealMotion? _overlayReveal;
@@ -116,6 +136,11 @@ public sealed partial class PlayerView
         for (Element? element = trigger; element is not null; element = element.Parent)
             if (element is PlayerView player)
             {
+#if LAVPULSE_V1_UI
+                if (player._v1Overlays is not null && !player.HasActionOverlay && choices.Count > 0 &&
+                    choices.All(choice => choice.Icon is null && choice.Tint is null && !choice.Selected))
+                    return player.ChooseV1DropdownAsync(trigger, choices);
+#endif
                 Rect? anchor = null;
                 try { anchor = player.GetDropdownAnchor(trigger); }
                 catch (Exception ex)
@@ -247,7 +272,11 @@ public sealed partial class PlayerView
     public async Task NotifyActionAsync(string title, string message, string accept = "OK") =>
         await ShowActionOverlayAsync(title, message, [], accept, null);
 
-    public bool HasActionOverlay => _actionOverlayResult is not null || _closeTrackDetail is not null;
+    public bool HasActionOverlay => _actionOverlayResult is not null || _closeTrackDetail is not null
+#if LAVPULSE_V1_UI
+        || _v1Dropdown is { Completion.IsCompleted: false }
+#endif
+        ;
 
     internal bool TryShowCustomActionOverlay(View view, Action closed)
     {
@@ -266,6 +295,9 @@ public sealed partial class PlayerView
 
     public bool TryDismissActionOverlay()
     {
+#if LAVPULSE_V1_UI
+        if (_v1Dropdown?.Close() == true) return true;
+#endif
         if (!_actionCoversDetail && RequestCloseTrackDetail()) return true;
         if (_actionOverlayResult is not { } result) return false;
         CompleteOverlay(result, null);

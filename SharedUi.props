@@ -10,5 +10,6 @@
     <!-- Opt in with an unreleased UI source checkout; enable automatically once the coordinated package is pinned. -->
     <EnableFiveZoneWorkspace Condition="'$(EnableFiveZoneWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and '$(LaveyanaMauiUiVersion)' == '0.26.12.3'">true</EnableFiveZoneWorkspace>
     <DefineConstants Condition="'$(EnableFiveZoneWorkspace)' == 'true'">$(DefineConstants);LAVPULSE_FIVE_ZONE_UI</DefineConstants>
+    <DefineConstants Condition="'$(EnableV1Ui)' == 'true'">$(DefineConstants);LAVPULSE_V1_UI</DefineConstants>
   </PropertyGroup>
 </Project>

@@ -155,6 +155,9 @@ public sealed partial class MainPage
                 };
 #endif
             _view.ApplyAppearance(settings);
+#if LAVPULSE_V1_UI
+            ApplyPreviewTheme(settings);
+#endif
             _view.SetNotificationPosition(settings.NotificationPosition);
             _view.SetNotificationTimeouts(_settings.PinnedNotificationSeconds, _settings.TransientNotificationSeconds);
             BackgroundColor = _view.BackgroundColor;
