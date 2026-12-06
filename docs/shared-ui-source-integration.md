@@ -65,3 +65,12 @@ The portable geometry parity checks cover tiny windows, portrait, short landscap
 ## M03b1 — управление центральной областью библиотекой
 
 При `EnableOwnedWorkspace=true` оболочка PlayerView остаётся содержимым MainPage. Новый `AttachOwnedIn` (UI PR #65) размещает единственный Workspace внутри неё. Библиотека применяет типизированную секцию Content и размеры Grid, рассчитанные по прежней политике. Старый LayoutManager в этом режиме не компилируется. Спектр, оформление, поиск родительского PlayerView, блокировка ввода и заголовок сохраняются. Изменения маршрута обновляют профиль при изменении потребности в боковых областях; изменения размера обрабатывает Workspace. Метрика workspace.profile учитывает применение профиля, а не прежние Measure/Arrange. Обычная NuGet-сборка остаётся неизменной. Перенос отдельных боковых секций и уведомлений предстоит выполнить отдельно.
+
+
+## M03b2 — library navigation and actions
+
+In the source-only owned workspace mode, the active library page exports its existing navigation scroll view and operation scroll view into the standard Navigation and Actions slots whenever symmetric rails fit. Both views are reparented, not cloned. On portrait/compact windows or route changes, they return to the original panel; the catalog selector and inline actions remain available. The split preserves the prior combined frame and central width. Portable checks sweep 320–3840 DIP across three viewport heights and verify rail eligibility and width conservation. The old package path, settings and queue editor layouts, and notification rails are unchanged. Native focus, active scan, input, and resize behavior still require device verification.
+
+## M03b2 — навигация и действия медиатеки
+
+В режиме Workspace из исходников существующие списки навигации и операций медиатеки передаются в секции Navigation и Actions, когда помещаются симметричные боковые области. Представления не дублируются. При уменьшении окна или смене страницы они возвращаются в панель; компактные действия остаются доступны. Сохраняются прежняя суммарная ширина и центральная область. Проверки перебирают ширины 320–3840 DIP при трёх высотах. Настройки, редактор очереди, уведомления и обычная NuGet-сборка пока не меняются. Нужна проверка на реальных устройствах.
