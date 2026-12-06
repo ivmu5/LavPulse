@@ -56,3 +56,18 @@ internal readonly record struct PlayerWorkspaceBounds(double X, double Y, double
         return new((width - frameWidth) / 2 + side, top, frameWidth - 2 * side, Math.Max(0, height - top - bottom));
     }
 }
+
+/// <summary>Absolute grid tracks representing the same frame as the legacy layout.</summary>
+internal readonly record struct PlayerWorkspaceTracks(double Left, double Center, double Right,
+    double Top, double Main, double Bottom)
+{
+    internal static PlayerWorkspaceTracks Measure(double width, double height, double sideInset,
+        double topInset, double captionInset, bool includeRails)
+    {
+        if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
+            return default;
+        var frame = PlayerWorkspaceBounds.Measure(width, height, sideInset, topInset, captionInset, includeRails);
+        return new(frame.X, frame.Width, Math.Max(0, width - frame.X - frame.Width),
+            frame.Y, frame.Height, Math.Max(0, height - frame.Y - frame.Height));
+    }
+}
