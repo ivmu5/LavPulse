@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: ivmu5/Laveyana.Maui.UI
-          ref: 0fe21d16a2f60d0ac36ecf50db2d6733c787444b
+          ref: e7af5ea36d9cb85f62c0a08fe96c9156f2bd5a99
           path: .shared-ui-source
           persist-credentials: false
       - uses: actions/setup-dotnet@v5
