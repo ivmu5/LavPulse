@@ -9,6 +9,7 @@ namespace Laveyana.LavPulse;
 public sealed partial class MainPage
 {
     private const int ImportBatchSize = 16;
+    private const int QueueNoticePreviewSize = 8;
     private static readonly TimeSpan ImportCheckpointInterval = TimeSpan.FromMilliseconds(500);
 
     private TrackFile[] _analysisQueue = [];
@@ -33,6 +34,7 @@ public sealed partial class MainPage
             notice.Update("Подготовка импорта…", actions: actions);
         }
         var requested = new List<TrackFile>();
+        Queue<string>? queuePreview = null;
         int updated = 0;
         try
         {
@@ -100,6 +102,12 @@ public sealed partial class MainPage
                     if (add)
                     {
                         _queue.AddRange([canonical]);
+                        if (alreadyLocal)
+                        {
+                            queuePreview ??= new(QueueNoticePreviewSize);
+                            if (queuePreview.Count == QueueNoticePreviewSize) queuePreview.Dequeue();
+                            queuePreview.Enqueue(canonical.Name);
+                        }
                     }
                     requested.Add(canonical);
                     if (!add && !remember) continue;
@@ -196,6 +204,11 @@ public sealed partial class MainPage
                     if (loadFirst && _queue.Tracks.Count > 0 && _playback.Snapshot.Current is null && !IsLoadingFirst)
                         _ = LoadFirstAsync();
                     UpdateQueue();
+                    if (queuePreview is { Count: > 0 })
+                    {
+                        try { _view.ShowQueueAdditions(queuePreview.ToArray(), updated); }
+                        catch (Exception failure) { RecordDiagnosticFailure("notification.queue-add", failure); }
+                    }
                 }
                 return save;
             }

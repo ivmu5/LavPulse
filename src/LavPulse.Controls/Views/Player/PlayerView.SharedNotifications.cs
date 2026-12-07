@@ -118,6 +118,40 @@ public sealed partial class PlayerView
             : new(card);
     }
 
+    /// <summary>Shows queue additions using recent track names and the full count.</summary>
+    public void ShowQueueAdditions(string[] recentNames, int count)
+    {
+        ArgumentNullException.ThrowIfNull(recentNames);
+        if (_notificationHost is not { } host || recentNames.Length == 0) return;
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, recentNames.Length);
+        const string title = "Добавлено в очередь";
+#if LAVPULSE_NEXT_SHARED_UI || LAVPULSE_SHARED_NOTIFICATION_BATCHES
+        const string key = "lavpulse.queue.add";
+        const UiNotificationPriority priority = UiNotificationPriority.Low;
+#endif
+#if LAVPULSE_SHARED_NOTIFICATION_BATCHES
+        host.TryAppendNotificationBatch(key, title, recentNames, count, out _, priority);
+#else
+#if LAVPULSE_NEXT_SHARED_UI
+        if (count == recentNames.Length)
+        {
+            foreach (string name in recentNames)
+                host.TryAppendNotification(key, title, name, out _, priority);
+            return;
+        }
+#endif
+
+        string preview = string.Join(Environment.NewLine, recentNames.Select(name => $"• {name.ReplaceLineEndings(" ")}"));
+        int omitted = count - recentNames.Length;
+        string message = omitted == 0 ? preview : $"… (+{omitted:N0}){Environment.NewLine}{preview}";
+#if LAVPULSE_NEXT_SHARED_UI
+        host.TryShowNotification($"{title} ({count:N0})", message, out _, priority: priority);
+#else
+        host.ShowNotification($"{title} ({count:N0})", message);
+#endif
+#endif
+    }
+
     public void SetNotificationPosition(NotificationCorner position) =>
         _notificationHost!.SetNotificationPosition((UiNotificationCorner)position);
 

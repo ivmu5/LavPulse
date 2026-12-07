@@ -36,6 +36,8 @@
     <EnableSharedGuardDismissal Condition="'$(EnableSharedGuardDismissal)' == '' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.6'))">true</EnableSharedGuardDismissal>
     <EnableSharedGuardDismissal Condition="'$(EnableSharedGuardDismissal)' == ''">false</EnableSharedGuardDismissal>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedGuardDismissal)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_GUARD_DISMISSAL</DefineConstants>
+    <!-- The batch API is available in the pinned source and isolated package candidate. -->
+    <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedNotificationBatches)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_NOTIFICATION_BATCHES</DefineConstants>
   </PropertyGroup>
   <Target Name="ValidateOwnedWorkspaceDependencies" BeforeTargets="PrepareForBuild"
           Condition="'$(EnableOwnedWorkspace)' == 'true'">

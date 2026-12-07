@@ -29,7 +29,8 @@ with tempfile.TemporaryDirectory() as directory:
     ET.ElementTree(tree).write(project, encoding="utf-8")
     clean_env = dict(os.environ)
     for key in ("LaveyanaMauiUiVersion", "EnableOwnedWorkspace", "LaveyanaMauiUiSource", "UseSharedLaveyanaUi",
-                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays", "EnableSharedCapturedPointerOverlays", "EnableSharedOverlayExit", "EnableSharedGuardDismissal"):
+                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays", "EnableSharedCapturedPointerOverlays", "EnableSharedOverlayExit", "EnableSharedGuardDismissal",
+                "EnableSharedNotificationBatches"):
         clean_env.pop(key, None)
     for name, version, enabled, source, shared, five_zone, expected, owned in cases:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
@@ -238,4 +239,20 @@ with tempfile.TemporaryDirectory() as directory:
                        ("LAVPULSE_SHARED_OVERLAY_EXIT", "LAVPULSE_SHARED_GUARD_DISMISSAL"))
         if actual != expected:
             raise SystemExit(f"{name}: wrong lifecycle package mode {actual}, expected {expected}")
+        print(f"OK: {name}")
+
+    for name, shared, source, opt_in, expected in [
+        ("public package excludes candidate notification API", "true", "", "", False),
+        ("source enables candidate notification API", "true", "candidate-source", "true", True),
+        ("isolated packages enable candidate notification API", "true", "", "true", True),
+        ("disabled shared UI excludes candidate notification API", "false", "", "true", False),
+    ]:
+        args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
+                f"-p:UseSharedLaveyanaUi={shared}", f"-p:LaveyanaMauiUiSource={source}", "-getProperty:DefineConstants"]
+        if opt_in:
+            args.append(f"-p:EnableSharedNotificationBatches={opt_in}")
+        evaluation = subprocess.run(args, cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
+        enabled = "LAVPULSE_SHARED_NOTIFICATION_BATCHES" in evaluation.stdout.strip().split(";")
+        if enabled != expected:
+            raise SystemExit(f"{name}: wrong notification API symbol")
         print(f"OK: {name}")
