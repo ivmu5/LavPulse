@@ -136,11 +136,7 @@ public sealed partial class MainPage
             if (_disposed) return;
             _disposed = true;
             if (!_applied || page._closed) return;
-            if (next)
-            {
-                page._primaryForwardSuppressed = true;
-                page._forwardNavigation.Clear();
-            }
+            if (next) page._primaryForwardSuppressed = true;
         });
     }
 }
