@@ -9,6 +9,7 @@ internal static partial class Program
     {
         CheckTypedForwardHistory();
         CheckReversiblePrimaryPanels();
+        CheckInformationPageTransitions();
         CheckPreparedLibraryTreeAsync().GetAwaiter().GetResult();
 #if LAVPULSE_OWNED_WORKSPACE
         CheckSharedNavigationInput();
@@ -677,5 +678,70 @@ internal static partial class Program
         var retry = await PreparedLibraryTree.ReadAsync(root, liveExpanded, default);
         Require(retry.Listings.Count == 2 && ReferenceEquals(live["root"], oldListing),
             "A failed or cancelled preparation prevented retry.");
+    }
+
+    private static void CheckInformationPageTransitions()
+    {
+        var editor = new object();
+        var details = new object();
+        var pages = new List<object> { editor };
+        int retired = 0, acknowledged = 0;
+        InformationPageTransition.Execute(
+            () => pages.Add(details),
+            () => pages.Remove(details),
+            () => { });
+        Require(ReferenceEquals(pages[0], editor) && ReferenceEquals(pages[^1], details),
+            "Opening details replaced the editor instance.");
+
+        bool failed = false;
+        try
+        {
+            InformationPageTransition.Execute(
+                () => { pages.RemoveAt(pages.Count - 1); throw new IOException("injected presentation failure"); },
+                () => pages.Add(details),
+                () => { retired++; acknowledged++; });
+        }
+        catch (IOException) { failed = true; }
+        Require(failed && pages.Count == 2 && ReferenceEquals(pages[^1], details) &&
+            retired == 0 && acknowledged == 0, "A failed information pop retired or acknowledged a live page.");
+
+        InformationPageTransition.Execute(
+            () => pages.RemoveAt(pages.Count - 1),
+            () => pages.Add(details),
+            () => retired++);
+        Require(pages.Count == 1 && ReferenceEquals(pages[0], editor) && retired == 1,
+            "Information Back did not restore the same editor.");
+
+        try
+        {
+            InformationPageTransition.Execute(
+                () => { pages.Clear(); throw new IOException("editor pop"); },
+                () => pages.Add(editor),
+                () => acknowledged++);
+        }
+        catch (IOException) { }
+        Require(acknowledged == 0 && ReferenceEquals(pages[0], editor),
+            "An unsuccessful editor close acknowledged Save.");
+
+        InformationPageTransition.Execute(
+            pages.Clear, () => pages.Add(editor),
+            () =>
+            {
+                InformationPageTransition.AfterCommit(() => throw new IOException("graphics retirement"));
+                InformationPageTransition.AfterCommit(() => acknowledged++);
+            });
+        Require(pages.Count == 0 && acknowledged == 1,
+            "A cleanup failure prevented committed result acknowledgement.");
+
+        bool both = false;
+        try
+        {
+            InformationPageTransition.Execute(
+                () => throw new IOException("apply"),
+                () => throw new InvalidOperationException("restore"),
+                () => acknowledged++);
+        }
+        catch (AggregateException failure) { both = failure.InnerExceptions.Count == 2; }
+        Require(both && acknowledged == 1, "Rollback lost the original failure or committed a failed transition.");
     }
 }

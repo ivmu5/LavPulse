@@ -35,26 +35,56 @@ public sealed partial class PlayerView
         if (CurrentInformationPage is not { } page) return false;
         CloseTrackDetail();
         TryDismissActionOverlay();
-        _informationHost.Remove(page);
-        SetActiveStorageChart(CurrentInformationPage?.Chart);
-        page.Chart?.ReleaseGraphics();
-        if (CurrentInformationPage is { } previous)
-        {
-            previous.IsVisible = true;
-            previous.Resume(() => ReferenceEquals(CurrentInformationPage, previous));
-        }
-        else
-        {
-            _informationHost.IsVisible = false;
-            _panelHost.IsVisible = _panelHost.Content is not null;
-            _body.IsVisible = !_panelHost.IsVisible;
-            if (_panelHost.Content is { } panel)
-                _coveredPanelState?.Restore(panel, () => ReferenceEquals(Panel, panel));
-            _coveredPanelState = null;
-        }
-        SectionTitleChanged?.Invoke();
-        SyncUiFrames();
-        page.OnClosed?.Invoke();
+
+        var previous = _informationHost.Children.Count > 1
+            ? _informationHost.Children[^2] as InformationPage : null;
+        var covered = _coveredPanelState;
+        var outgoingState = WorkspacePageState.Capture(page);
+        var previousState = previous?.SavedState;
+        bool hostVisible = _informationHost.IsVisible;
+        bool panelVisible = _panelHost.IsVisible;
+        bool bodyVisible = _body.IsVisible;
+
+        InformationPageTransition.Execute(
+            apply: () =>
+            {
+                _informationHost.Remove(page);
+                if (previous is not null) previous.IsVisible = true;
+                else
+                {
+                    _informationHost.IsVisible = false;
+                    _panelHost.IsVisible = _panelHost.Content is not null;
+                    _body.IsVisible = !_panelHost.IsVisible;
+                    _coveredPanelState = null;
+                }
+                RefreshInformationPresentation();
+            },
+            rollback: () =>
+            {
+                if (!_informationHost.Children.Contains(page)) _informationHost.Add(page);
+                if (previous is not null)
+                {
+                    previous.IsVisible = false;
+                    previous.SavedState = previousState;
+                }
+                page.IsVisible = true;
+                _coveredPanelState = covered;
+                _informationHost.IsVisible = hostVisible;
+                _panelHost.IsVisible = panelVisible;
+                _body.IsVisible = bodyVisible;
+                // Restore native state even if an observer fails during rollback.
+                try { RefreshInformationPresentation(); }
+                finally { outgoingState.Restore(page, () => ReferenceEquals(CurrentInformationPage, page)); }
+            },
+            commit: () =>
+            {
+                if (previous is not null)
+                    InformationPageTransition.AfterCommit(() => previous.Resume(() => ReferenceEquals(CurrentInformationPage, previous)));
+                else if (_panelHost.Content is { } panel && covered is not null)
+                    InformationPageTransition.AfterCommit(() => covered.Restore(panel, () => ReferenceEquals(Panel, panel)));
+                InformationPageTransition.AfterCommit(() => page.Chart?.ReleaseGraphics());
+                InformationPageTransition.AfterCommit(() => page.OnClosed?.Invoke());
+            });
         return true;
     }
 
@@ -63,18 +93,71 @@ public sealed partial class PlayerView
         long start = CollectWorkspaceMetrics ? Stopwatch.GetTimestamp() : 0;
         CloseTrackDetail();
         TryDismissActionOverlay();
-        if (CurrentInformationPage is { } previous) previous.Suspend();
-        else
-        {
-            if (_panelHost.Content is { } panel) _coveredPanelState = WorkspacePageState.Capture(panel);
-            _body.IsVisible = _panelHost.IsVisible = false;
-            _informationHost.IsVisible = true;
-        }
-        _informationHost.Add(page);
-        SetActiveStorageChart(page.Chart);
+        var previous = CurrentInformationPage;
+        var covered = _coveredPanelState;
+        var previousState = previous?.SavedState;
+        bool hostVisible = _informationHost.IsVisible;
+        bool panelVisible = _panelHost.IsVisible;
+        bool bodyVisible = _body.IsVisible;
+        WorkspacePageState? panelState = null;
+        WorkspacePageState? outgoingState = null;
+
+        InformationPageTransition.Execute(
+            apply: () =>
+            {
+                if (previous is not null)
+                {
+                    outgoingState = WorkspacePageState.Capture(previous);
+                    previous.SavedState = outgoingState;
+                    previous.IsVisible = false;
+                }
+                else
+                {
+                    if (_panelHost.Content is { } panel) panelState = WorkspacePageState.Capture(panel);
+                    _coveredPanelState = panelState;
+                    _body.IsVisible = _panelHost.IsVisible = false;
+                    _informationHost.IsVisible = true;
+                }
+                _informationHost.Add(page);
+                RefreshInformationPresentation();
+            },
+            rollback: () =>
+            {
+                if (_informationHost.Children.Contains(page)) _informationHost.Remove(page);
+                if (previous is not null)
+                {
+                    previous.IsVisible = true;
+                    previous.SavedState = previousState;
+                }
+                _coveredPanelState = covered;
+                _informationHost.IsVisible = hostVisible;
+                _panelHost.IsVisible = panelVisible;
+                _body.IsVisible = bodyVisible;
+                try { RefreshInformationPresentation(); }
+                finally
+                {
+                    // A candidate that did not become the active page has no
+                    // remaining graphics owner; never signal a committed close.
+                    InformationPageTransition.AfterCommit(() => page.Chart?.ReleaseGraphics());
+                    if (previous is not null && outgoingState is not null)
+                        outgoingState.Restore(previous, () => ReferenceEquals(CurrentInformationPage, previous));
+                    else if (_panelHost.Content is { } panel && panelState is not null)
+                        panelState.Restore(panel, () => ReferenceEquals(Panel, panel));
+                }
+            },
+            commit: () =>
+            {
+                if (start != 0)
+                    InformationPageTransition.AfterCommit(() => PlaybackUiDiagnostics.Measure("workspace.page.attach",
+                        page.Title, Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+            });
+    }
+
+    private void RefreshInformationPresentation()
+    {
+        SetActiveStorageChart(CurrentInformationPage?.Chart);
         SectionTitleChanged?.Invoke();
         SyncUiFrames();
-        if (start != 0) PlaybackUiDiagnostics.Measure("workspace.page.attach", page.Title, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
     }
 
     private void SetActiveStorageChart(StorageChartView? chart)
@@ -317,7 +400,7 @@ public sealed partial class PlayerView
         public Action? OnClosed { get; init; }
         public Func<bool>? UnfocusSearch { get; init; }
         public Action RequestBack { get; }
-        private WorkspacePageState? _state;
+        public WorkspacePageState? SavedState { get; set; }
 
         public InformationPage(string title, View content, Action close, View? footer = null)
         {
@@ -343,16 +426,11 @@ public sealed partial class PlayerView
             }
         }
 
-        public void Suspend()
-        {
-            _state = WorkspacePageState.Capture(this);
-            IsVisible = false;
-        }
-
         public void Resume(Func<bool> isCurrent)
         {
-            _state?.Restore(this, isCurrent);
-            _state = null;
+            var state = SavedState;
+            SavedState = null;
+            state?.Restore(this, isCurrent);
         }
     }
 }
