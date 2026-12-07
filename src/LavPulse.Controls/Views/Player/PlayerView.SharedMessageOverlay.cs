@@ -7,6 +7,9 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerView
 {
     private UiOverlayHost? _sharedOverlayHost;
+#if LAVPULSE_SHARED_UI_126124
+    private VisualElement? _sharedOverlayRoot;
+#endif
     private UiOverlaySession? _sharedActionSession;
     private bool _sharedActionOpening;
 
@@ -14,21 +17,59 @@ public sealed partial class PlayerView
         _sharedActionSession is { } session && !session.Completion.IsCompleted;
 
     /// <summary>Uses the workspace's own modal and overlay input targets.</summary>
-    public void AttachSharedOverlayHost(UiOverlayHost host)
+    public void AttachSharedOverlayHost(UiOverlayHost host
+#if LAVPULSE_SHARED_UI_126124
+        , View root
+#endif
+        )
     {
         ArgumentNullException.ThrowIfNull(host);
         if (_sharedOverlayHost is not null)
             throw new InvalidOperationException("The player's shared overlay host is already attached.");
+#if LAVPULSE_SHARED_UI_126124
+        ArgumentNullException.ThrowIfNull(root);
+        host.ModalBackdropOpacity = MenuBackdropOpacity;
+        _sharedOverlayRoot = root;
+#endif
         _sharedOverlayHost = host;
     }
 
     private void StopSharedOverlayHost()
     {
         _sharedOverlayHost = null;
+#if LAVPULSE_SHARED_UI_126124
+        _sharedOverlayRoot = null;
+#endif
         TryDismissSharedActionOverlay();
     }
 
     private bool TryDismissSharedActionOverlay() => _sharedActionSession?.Close() == true;
+
+#if LAVPULSE_SHARED_UI_126124
+    private void SyncSharedBackdropOpacity()
+    {
+        if (_sharedOverlayHost is { } host) host.ModalBackdropOpacity = MenuBackdropOpacity;
+    }
+
+    // List gestures report coordinates relative to PlayerView, whereas
+    // UiOverlayOptions.AnchorPoint is relative to the embedded workspace root.
+    private Point? ToSharedOverlayPoint(Point point)
+    {
+        if (_sharedOverlayRoot is not View root || root.Window != Window || !root.IsLoaded) return null;
+        try
+        {
+            if (GetDropdownAnchor(root) is not { } bounds) return null;
+            var mapped = SharedOverlayCoordinates.Map(point.X, point.Y, bounds.X, bounds.Y,
+                bounds.Width, bounds.Height, root.Width, root.Height);
+            return mapped is { } position ? new Point(position.X, position.Y) : null;
+        }
+        catch (Exception failure)
+        {
+            System.Diagnostics.Debug.WriteLine(failure);
+            return null;
+        }
+    }
+#endif
 
     private async Task<bool> ShowSharedMessageAsync(string title, string message, string accept,
         string? cancel, CancellationToken token)
