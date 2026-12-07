@@ -57,7 +57,7 @@ internal sealed class PlayerWorkspaceView : ContentView
         Content = content;
     }
 
-    internal UiWorkspaceWindow Attach(Window window, UiScope scope, UiNotificationHost notificationHost)
+    internal UiWorkspaceWindow Attach(Window window, UiScope scope, UiNotificationHost notificationHost, IUiDispatcher? owner = null)
     {
         if (_workspace is not null || !ReferenceEquals(Content, _content))
             throw new InvalidOperationException("The player workspace host is already attached.");
@@ -71,7 +71,7 @@ internal sealed class PlayerWorkspaceView : ContentView
         var definition = builder.Fallback("player", profile => profile.Place(new(UiWorkspaceSlots.Content))).Build();
         Content = null;
         var workspace = new UiWorkspaceFactory(definition)
-            .AttachOwnedIn(window, scope, this, new MauiUiDispatcher(Dispatcher));
+            .AttachOwnedIn(window, scope, this, owner ?? new MauiUiDispatcher(Dispatcher));
         _workspace = workspace;
         workspace.LayoutChanged += OnLayoutChanged;
         try

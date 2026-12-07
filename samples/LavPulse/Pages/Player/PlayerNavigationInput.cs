@@ -13,12 +13,13 @@ internal sealed class PlayerNavigationInput : IDisposable
     private readonly CancellationToken _stopping;
     private readonly IDisposable[] _registrations;
     private int _routing, _disposed;
+    private UiNavigationService? _coordinator;
 
     internal UiInputRouter Router { get; }
 
     internal PlayerNavigationInput(IUiDispatcher owner, CancellationToken stopping,
         Func<bool> available, Func<bool> dismissOverlay, Func<bool> dismissFocus,
-        Func<bool> backFromChild, Func<bool> backFromPanel, Func<bool> forward)
+        Func<bool> backFromChild, Func<bool> backFromPanel, Func<ValueTask<bool>> forward)
     {
         _owner = owner;
         _stopping = stopping;
@@ -33,24 +34,64 @@ internal sealed class PlayerNavigationInput : IDisposable
             Register(UiInputLayer.Focus, UiInputAction.Back, dismissFocus),
             Register(UiInputLayer.NestedScope, UiInputAction.Back, backFromChild),
             Register(UiInputLayer.PageScope, UiInputAction.Back, backFromPanel),
-            Register(UiInputLayer.Workspace, UiInputAction.Forward, forward)
+            RegisterAsync(UiInputLayer.Workspace, UiInputAction.Forward, forward)
         ];
 
         IDisposable Register(UiInputLayer layer, UiInputAction action, Func<bool> callback) =>
-            Router.Register(layer, (input, token) =>
+            RegisterAsync(layer, action, () => ValueTask.FromResult(callback()));
+
+        IDisposable RegisterAsync(UiInputLayer layer, UiInputAction action, Func<ValueTask<bool>> callback) =>
+            Router.Register(layer, async (input, token) =>
             {
                 if (Volatile.Read(ref _disposed) != 0 || _stopping.IsCancellationRequested || !available() || token.IsCancellationRequested)
-                    return ValueTask.FromResult(new UiInputOutcome(UiInputStatus.Cancelled));
-                return ValueTask.FromResult(new UiInputOutcome(input.Action == action && callback()
-                    ? UiInputStatus.Handled : UiInputStatus.NotHandled));
+                    return new UiInputOutcome(UiInputStatus.Cancelled);
+                if (input.Action != action) return new UiInputOutcome(UiInputStatus.NotHandled);
+                bool handled = await callback().ConfigureAwait(false);
+                return new UiInputOutcome(_stopping.IsCancellationRequested || token.IsCancellationRequested
+                    ? UiInputStatus.Cancelled : handled ? UiInputStatus.Handled : UiInputStatus.NotHandled);
             });
+    }
+
+    // The existing screen handlers remain authoritative until they have reversible
+    // presenters. Do not initialize a parallel history or accept absolute page requests.
+    internal void AttachCoordinator(Func<UiNavigationScope, UiNavigationService> attach)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (_coordinator is not null) throw new InvalidOperationException("The input coordinator is already attached.");
+        var root = new UiNavigationScope(new CommandOnlyPresenter(),
+            new UiNavigationOptions { Mode = UiNavigationMode.Selection });
+        try { _coordinator = attach(root); }
+        catch
+        {
+            root.RequestStop();
+            throw;
+        }
+    }
+
+    internal Task StopAsync() => _coordinator?.DisposeAsync().AsTask() ?? Task.CompletedTask;
+
+    private sealed class CommandOnlyPresenter : IUiNavigationPresenter
+    {
+        public ValueTask<IUiNavigationActivation> PrepareAsync(UiNavigationPresentation transition, CancellationToken token) =>
+            ValueTask.FromException<IUiNavigationActivation>(
+                new InvalidOperationException("The player visual presenter has not been migrated."));
     }
 
     internal bool TryRoute(UiInputAction action, UiInputSource source, UiInputGesture? gesture = null)
     {
         if (Volatile.Read(ref _disposed) != 0 || _stopping.IsCancellationRequested || _owner.IsDispatchRequired)
             return false;
-        // Native handlers must not recurse or block the owning dispatcher.
+        // The managed service owns admission and reentrancy for every source,
+        // including requests from the synchronous Windows adapter.
+        if (_coordinator is not null)
+        {
+            var managed = Router.RouteAsync(new(action, source) { Gesture = gesture }, _stopping);
+            if (managed.IsCompletedSuccessfully) return Consume(managed.Result);
+            _ = ObserveAsync(managed, releaseBridge: false);
+            return true;
+        }
+
+        // Before coordinator attachment, guard the synchronous bridge itself.
         if (Interlocked.CompareExchange(ref _routing, 1, 0) != 0) return true;
         bool deferred = false;
         try
@@ -59,7 +100,7 @@ internal sealed class PlayerNavigationInput : IDisposable
             if (route.IsCompletedSuccessfully) return Consume(route.Result);
             // Do not fall through to native Back while a request is still in flight.
             deferred = true;
-            _ = ObserveAsync(route);
+            _ = ObserveAsync(route, releaseBridge: true);
             return true;
         }
         finally
@@ -68,11 +109,11 @@ internal sealed class PlayerNavigationInput : IDisposable
         }
     }
 
-    private async Task ObserveAsync(ValueTask<UiInputOutcome> route)
+    private async Task ObserveAsync(ValueTask<UiInputOutcome> route, bool releaseBridge)
     {
         try { Consume(await route.ConfigureAwait(false)); }
         catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
-        finally { Volatile.Write(ref _routing, 0); }
+        finally { if (releaseBridge) Volatile.Write(ref _routing, 0); }
     }
 
     private static bool Consume(UiInputOutcome outcome)
@@ -85,6 +126,7 @@ internal sealed class PlayerNavigationInput : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _coordinator?.RequestStop();
         foreach (var registration in _registrations) registration.Dispose();
     }
 }

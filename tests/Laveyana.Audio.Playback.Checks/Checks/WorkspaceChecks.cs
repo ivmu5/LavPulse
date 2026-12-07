@@ -189,7 +189,9 @@ internal static partial class Program
         }
         using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), lifetime.Token,
             () => true, () => Try("overlay", ref overlays), () => Try("focus", ref focus),
-            () => Try("child", ref children), () => Try("panel", ref panels), () => Try("forward", ref forward));
+            () => Try("child", ref children), () => Try("panel", ref panels), () => ValueTask.FromResult(Try("forward", ref forward)));
+        input.AttachCoordinator(root => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, root,
+            ownerStopping: lifetime.Token));
         bool Back() => input.TryRoute(Laveyana.Maui.UI.Input.UiInputAction.Back,
             Laveyana.Maui.UI.Input.UiInputSource.SystemBack);
         Require(Back() && visits.SequenceEqual(new[] { "overlay" }), "Back bypassed the overlay.");
@@ -223,12 +225,42 @@ internal static partial class Program
             "Direct native adapter ignored window cancellation.");
         input.Dispose();
         Require(!Back(), "A disposed router accepted native Back.");
+        input.StopAsync().GetAwaiter().GetResult();
         using var failing = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
             () => true, () => throw new InvalidOperationException("injected input failure"),
             () => throw new Exception("must not reach focus"),
-            () => false, () => false, () => false);
+            () => false, () => false, () => ValueTask.FromResult(false));
         Require(failing.TryRoute(Laveyana.Maui.UI.Input.UiInputAction.Back,
             Laveyana.Maui.UI.Input.UiInputSource.SystemBack), "A failed handler fell through to native Back.");
+        CheckCoordinatedInputAsync().GetAwaiter().GetResult();
+    }
+
+    private static async Task CheckCoordinatedInputAsync()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int back = 0;
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () => false, () => false, () => false, () => { back++; return true; },
+            () => { entered.TrySetResult(); return new ValueTask<bool>(release.Task); });
+        input.AttachCoordinator(root => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, root));
+        try
+        {
+            var forward = input.Router.RouteAsync(new(Laveyana.Maui.UI.Input.UiInputAction.Forward)).AsTask();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var later = input.Router.RouteAsync(new(Laveyana.Maui.UI.Input.UiInputAction.Back,
+                Laveyana.Maui.UI.Input.UiInputSource.PredictiveBack)).AsTask();
+            Require(back == 0 && !later.IsCompleted, "Native Back overtook the unfinished Forward command.");
+            release.TrySetResult(true);
+            var results = await Task.WhenAll(forward, later).WaitAsync(TimeSpan.FromSeconds(5));
+            Require(back == 1 && results.All(result => result.Status == Laveyana.Maui.UI.Input.UiInputStatus.Handled),
+                "The coordinator lost or duplicated a queued command.");
+        }
+        finally
+        {
+            release.TrySetResult(false);
+            await input.StopAsync();
+        }
     }
 #endif
 
