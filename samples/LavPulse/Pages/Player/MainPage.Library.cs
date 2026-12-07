@@ -25,9 +25,15 @@ public sealed partial class MainPage
         library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
         library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,
             ShowCatalogTrackActionsAsync, OpenArtistAsync);
-        library.ImportFolderOpened += RecordOpeningScreen;
+        library.ImportFolderOpened += () =>
+        {
+            if (!_closed && ReferenceEquals(_view.Panel, library)) RecordOpeningScreen();
+        };
         library.ImportFolderClosed += root =>
-            _forwardNavigation.Push(() => _view.Panel is TrackLibraryPanel panel && panel.TryReopenImportFolder(root));
+        {
+            if (!_closed && ReferenceEquals(_view.Panel, library))
+                _forwardNavigation.Push(PlayerRoute.Import(root));
+        };
         _ = library.InitializeAsync();
         return true;
     }
