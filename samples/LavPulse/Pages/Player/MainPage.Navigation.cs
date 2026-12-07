@@ -64,7 +64,17 @@ public sealed partial class MainPage
 #endif
             return _view.TryNavigateQueueBack();
         }
-        if (_view.Panel is TrackLibraryPanel library && library.TryNavigateBack()) return true;
+        if (_view.Panel is TrackLibraryPanel library)
+        {
+#if LAVPULSE_OWNED_WORKSPACE
+            if (library.ManagedImportRequested is not null)
+            {
+                if (library.TryNavigateImportTransientBack()) return true;
+            }
+            else
+#endif
+            if (library.TryNavigateBack()) return true;
+        }
         if (_view.Panel is PlayerSettingsPanel settings
 #if LAVPULSE_OWNED_WORKSPACE
             && settings.PaletteNavigationRequested is null

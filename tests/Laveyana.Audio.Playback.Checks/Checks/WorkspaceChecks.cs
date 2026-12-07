@@ -238,6 +238,7 @@ internal static partial class Program
         CheckManagedPrimaryHistoryAsync().GetAwaiter().GetResult();
         CheckManagedQueueScopeAsync().GetAwaiter().GetResult();
         CheckManagedPaletteScopeAsync().GetAwaiter().GetResult();
+        CheckManagedImportScopeAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -423,6 +424,54 @@ internal static partial class Program
             await root.ForwardAsync();
             Require(rootPresenter.Visible == "settings" && palettePresenter.Visible == "normal",
                 "A retired palette branch reopened on a replacement settings panel.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private static async Task CheckManagedImportScopeAsync()
+    {
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("import-test");
+        var home = key.At("home");
+        var library = key.At("library");
+        var saved = key.At("saved");
+        var first = key.At("first");
+        var second = key.At("second");
+        var rootPresenter = new TestPrimaryPresenter(key);
+        var importPresenter = new TestPrimaryPresenter(key);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter, new()
+        { StartPage = home, HistoryLimit = 2 });
+        bool enabled = true;
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () => false, () => false, () => false, () => false, () => ValueTask.FromResult(false));
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        var child = service.CreateScope(new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("import-test"),
+            importPresenter, () => enabled && root.Snapshot.Current?.Page.Equals(library) == true,
+            new() { StartPage = saved, HistoryLimit = 2 });
+        try
+        {
+            await root.StartAsync();
+            await root.NavigateAsync(library);
+            await child.StartAsync();
+            await child.NavigateAsync(first);
+            importPresenter.Fail = true;
+            Require((await child.ReplaceAsync(second)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                importPresenter.Visible == "first" && child.Snapshot.Current?.Page.Equals(first) == true,
+                "Failed import replacement lost the active root.");
+            importPresenter.Fail = false;
+            Require((await child.ReplaceAsync(second)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                child.Snapshot.History.Count == 2, "Replacing import lost the saved library entry.");
+            await service.BackAsync();
+            Require(importPresenter.Visible == "saved" && child.CanGoForward && rootPresenter.Visible == "library",
+                "Import Back left the library or lost Forward.");
+            await service.ForwardAsync();
+            Require(importPresenter.Visible == "second", "Import Forward replayed the replaced root.");
+            await service.BackAsync();
+            await service.BackAsync();
+            Require(rootPresenter.Visible == "home", "Exhausted import Back did not return to the parent.");
+            enabled = false;
+            await service.ForwardAsync();
+            Require(rootPresenter.Visible == "library" && importPresenter.Visible == "saved",
+                "A retired import branch intercepted root Forward.");
         }
         finally { await input.StopAsync(); }
     }
