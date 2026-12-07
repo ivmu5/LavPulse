@@ -1,0 +1,86 @@
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Core;
+using Laveyana.Maui.UI.Input;
+
+namespace Laveyana.LavPulse;
+
+/// <summary>Routes native synchronous Back/Forward through the window's shared input layers.</summary>
+/// <remarks>The existing player owns its screens and history until their separate navigation migration.</remarks>
+internal sealed class PlayerNavigationInput : IDisposable
+{
+    private readonly IUiDispatcher _owner;
+    private readonly CancellationToken _stopping;
+    private readonly IDisposable[] _registrations;
+    private int _routing, _disposed;
+
+    internal UiInputRouter Router { get; }
+
+    internal PlayerNavigationInput(IUiDispatcher owner, CancellationToken stopping,
+        Func<bool> available, Func<bool> dismissOverlay, Func<bool> dismissFocus,
+        Func<bool> backFromChild, Func<bool> backFromPanel, Func<bool> forward)
+    {
+        _owner = owner;
+        _stopping = stopping;
+        Router = new UiInputRouter(owner);
+        _registrations =
+        [
+            Register(UiInputLayer.Overlay, UiInputAction.Back, dismissOverlay),
+            Register(UiInputLayer.Focus, UiInputAction.Back, dismissFocus),
+            Register(UiInputLayer.NestedScope, UiInputAction.Back, backFromChild),
+            Register(UiInputLayer.PageScope, UiInputAction.Back, backFromPanel),
+            Register(UiInputLayer.Workspace, UiInputAction.Forward, forward)
+        ];
+
+        IDisposable Register(UiInputLayer layer, UiInputAction action, Func<bool> callback) =>
+            Router.Register(layer, (input, token) =>
+            {
+                if (Volatile.Read(ref _disposed) != 0 || !available() || token.IsCancellationRequested)
+                    return ValueTask.FromResult(new UiInputOutcome(UiInputStatus.Cancelled));
+                return ValueTask.FromResult(new UiInputOutcome(input.Action == action && callback()
+                    ? UiInputStatus.Handled : UiInputStatus.NotHandled));
+            });
+    }
+
+    internal bool TryRoute(UiInputAction action, UiInputSource source, UiInputGesture? gesture = null)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _stopping.IsCancellationRequested || _owner.IsDispatchRequired)
+            return false;
+        // Native handlers must not recurse or block the owning dispatcher.
+        if (Interlocked.CompareExchange(ref _routing, 1, 0) != 0) return true;
+        bool deferred = false;
+        try
+        {
+            var route = Router.RouteAsync(new(action, source) { Gesture = gesture }, _stopping);
+            if (route.IsCompletedSuccessfully) return Consume(route.Result);
+            // Do not fall through to native Back while a request is still in flight.
+            deferred = true;
+            _ = ObserveAsync(route);
+            return true;
+        }
+        finally
+        {
+            if (!deferred) Volatile.Write(ref _routing, 0);
+        }
+    }
+
+    private async Task ObserveAsync(ValueTask<UiInputOutcome> route)
+    {
+        try { Consume(await route.ConfigureAwait(false)); }
+        catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        finally { Volatile.Write(ref _routing, 0); }
+    }
+
+    private static bool Consume(UiInputOutcome outcome)
+    {
+        if (outcome.Error is { } error)
+            System.Diagnostics.Debug.WriteLine($"LavPulse navigation input: {error.Message}");
+        return outcome.Status != UiInputStatus.NotHandled;
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        foreach (var registration in _registrations) registration.Dispose();
+    }
+}
+#endif
