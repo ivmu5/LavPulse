@@ -10,13 +10,20 @@ public sealed partial class MainPage
     private readonly Stack<Func<bool>> _forwardNavigation = new();
     private bool _navigatingForward;
 
-    protected override bool OnBackButtonPressed() =>
-#if LAVPULSE_OWNED_WORKSPACE
-        TryNavigateBack(UiInputSource.SystemBack, UiInputGesture.SystemBack) ||
-#else
-        TryNavigateBack() ||
+    protected override bool OnBackButtonPressed()
+    {
+#if ANDROID && LAVPULSE_OWNED_WORKSPACE
+        // AndroidX already routed this command before passing an exhausted Back
+        // to MAUI. Do not execute the player route twice.
+        if (Window?.Handler?.PlatformView is MainActivity { HasNavigationInput: true })
+            return base.OnBackButtonPressed();
 #endif
-        base.OnBackButtonPressed();
+#if LAVPULSE_OWNED_WORKSPACE
+        return TryNavigateBack(UiInputSource.SystemBack, UiInputGesture.SystemBack) || base.OnBackButtonPressed();
+#else
+        return TryNavigateBack() || base.OnBackButtonPressed();
+#endif
+    }
 
     internal bool TryDismissOverlay() => _view.TryDismissActionOverlay()
 #if LAVPULSE_NEXT_SHARED_UI
@@ -32,10 +39,11 @@ public sealed partial class MainPage
 
 #if LAVPULSE_OWNED_WORKSPACE
     private PlayerNavigationInput? _navigationInput;
+    internal UiInputRouter? NavigationRouter => _navigationInput?.Router;
 
     internal bool TryNavigateBack() => TryNavigateBack(UiInputSource.Programmatic);
 
-    private bool TryNavigateBack(UiInputSource source, UiInputGesture? gesture = null) =>
+    internal bool TryNavigateBack(UiInputSource source, UiInputGesture? gesture = null) =>
         !_closed && (_navigationInput is { } input
             ? input.TryRoute(UiInputAction.Back, source, gesture)
             : TryNavigateBackCore());
@@ -63,6 +71,13 @@ public sealed partial class MainPage
             :
 #endif
         TryNavigateForwardCore();
+
+#if LAVPULSE_OWNED_WORKSPACE
+    internal bool TryNavigateForward(UiInputSource source, UiInputGesture? gesture = null) =>
+        !_closed && (_navigationInput is { } input
+            ? input.TryRoute(UiInputAction.Forward, source, gesture)
+            : TryNavigateForwardCore());
+#endif
 
     private bool TryNavigateForwardCore()
     {
