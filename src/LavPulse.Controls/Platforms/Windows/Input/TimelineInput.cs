@@ -47,9 +47,12 @@ internal static partial class TimelineInput
             if (sender is UIElement native && pointer == args.Pointer.PointerId)
             {
                 pointer = null;
-                end(Position(native, args));
-                native.ReleasePointerCapture(args.Pointer);
-                args.Handled = true;
+                try { end(Position(native, args)); }
+                finally
+                {
+                    native.ReleasePointerCapture(args.Pointer);
+                    args.Handled = true;
+                }
             }
         }
 
