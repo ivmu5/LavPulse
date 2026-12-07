@@ -75,6 +75,7 @@ public sealed partial class PlayerView
             });
             _sharedActionSession = session;
             _sharedActionOpening = false;
+            BeginSharedOverlayReveal(session, card);
             await session.Completion.WaitAsync(token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -90,6 +91,7 @@ public sealed partial class PlayerView
             }
             finally
             {
+                if (session is not null) FinishSharedOverlayReveal(session);
                 if (ReferenceEquals(_sharedActionSession, session)) _sharedActionSession = null;
                 // The caller's view is borrowed, not owned by the card.
                 layout.Children.Remove(content);
