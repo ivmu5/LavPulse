@@ -156,7 +156,8 @@ public sealed partial class TrackLibraryPanel : ContentView
             if (ManagedImportRequested is { } request)
             {
                 TrackFolderSource? picked = null;
-                await RunAsync(async () => picked = await _pickFolder(), "Не удалось открыть папку");
+                if (!CanNavigateImport) return;
+                await RunAsync(async () => { picked = await _pickFolder(); }, "Не удалось открыть папку");
                 if (picked is not null && !_closed && !_token.IsCancellationRequested)
                     await request(picked);
                 return;
@@ -550,6 +551,15 @@ public sealed partial class TrackLibraryPanel : ContentView
     private void UpdateActions()
     {
         _pick.IsEnabled = _edit.IsEnabled = !_busy;
+#if LAVPULSE_OWNED_WORKSPACE
+        if (ManagedImportRequested is not null)
+        {
+            _pick.IsEnabled = CanNavigateImport;
+#if LAVPULSE_NEXT_SHARED_UI
+            _listQuery.IsEnabled = !_busy;
+#endif
+        }
+#endif
         _catalogModeButton.IsVisible = _catalogBrowser is not null && _local && _scanBatch is null;
         _catalogModeButton.IsEnabled = !_busy && !_editing;
         _catalogModeButton.Text = _catalogMode ? "Папки" : "Композиции";
