@@ -47,7 +47,7 @@ public sealed partial class MainPage
     private bool CanReplayChild(PlayerRoute route) => route.Kind switch
     {
         PlayerRouteKind.QueueEditor => _queueNavigation is null && _view.Panel is null,
-        PlayerRouteKind.PaletteEditor => _view.Panel is PlayerSettingsPanel,
+        PlayerRouteKind.PaletteEditor => _paletteNavigation is null && _view.Panel is PlayerSettingsPanel,
         PlayerRouteKind.ImportFolder => _view.Panel is TrackLibraryPanel,
         _ => false
     };
@@ -161,6 +161,8 @@ public sealed partial class MainPage
             if (!_applied || page._closed) return;
             // The navigation engine publishes its snapshot before disposing the activation.
             page._primaryForwardSuppressed = false;
+            if (previous is PlayerSettingsPanel || candidate is PlayerSettingsPanel)
+                page._paletteScopePanel = null;
             if (action == UiNavigationAction.Navigate)
                 page._forwardNavigation.Clear();
             if (candidate is not null)
