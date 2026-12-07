@@ -114,9 +114,7 @@ internal static partial class MixerStyle
         if (icon is not null)
         {
             UseIcon(button, Microsoft.Maui.Controls.Button.ImageSourceProperty, icon);
-            button.ContentLayout = new(stacked ? Microsoft.Maui.Controls.Button.ButtonContentLayout.ImagePosition.Top
-                : Microsoft.Maui.Controls.Button.ButtonContentLayout.ImagePosition.Left, 3);
-            SetNativeButtonIconSize(button);
+            ConfigureButtonIconLayout(button, stacked);
         }
         if (stacked)
         {
@@ -124,6 +122,13 @@ internal static partial class MixerStyle
         }
         ApplyDisabledOpacity(button);
         return button;
+    }
+
+    internal static void ConfigureButtonIconLayout(Button button, bool stacked = false)
+    {
+        button.ContentLayout = new(stacked ? Microsoft.Maui.Controls.Button.ButtonContentLayout.ImagePosition.Top
+            : Microsoft.Maui.Controls.Button.ButtonContentLayout.ImagePosition.Left, 3);
+        SetNativeButtonIconSize(button);
     }
 
     public static void SetListEditButton(Button button, bool editing)

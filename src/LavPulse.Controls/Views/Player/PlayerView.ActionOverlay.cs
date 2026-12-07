@@ -8,6 +8,8 @@ public sealed record ActionMenuOption(string Value, string Label, string? Icon =
 
 public sealed partial class PlayerView
 {
+    private const int EagerMenuOptionLimit = 12;
+
     private ContentView _actionOverlayHost = new() { IsVisible = false, ZIndex = 100 };
     private TaskCompletionSource<string?>? _actionOverlayResult;
     private Action? _customOverlayClosed;
@@ -168,7 +170,7 @@ public sealed partial class PlayerView
             RequestCloseTrackDetail();
         }
         View panel;
-        if (choices.Count <= 12 || choices.Any(choice => choice.Icon is not null))
+        if (choices.Count <= EagerMenuOptionLimit)
         {
             var stack = new VerticalStackLayout { Spacing = 2 };
             foreach (var choice in choices)
@@ -179,30 +181,48 @@ public sealed partial class PlayerView
             }
             panel = new ScrollView { Content = stack };
         }
-        else
-        {
-            panel = new CollectionView
-            {
-                ItemsSource = choices,
-                ItemTemplate = new DataTemplate(() =>
-                {
-                    var button = CreateMenuOption(new("", ""));
-                    button.Margin = new Thickness(0, 0, 0, 2);
-                    button.BindingContextChanged += (_, _) =>
-                    {
-                        if (button.BindingContext is ActionMenuOption item) ApplyMenuOption(button, item);
-                    };
-                    button.Clicked += (_, _) =>
-                    {
-                        if (button.BindingContext is ActionMenuOption item) Select(item);
-                    };
-                    return button;
-                })
-            };
-        }
-        double height = Math.Min(420, 62 + 46 * choices.Count);
-        await ShowTrackDetailAsync(panel, title, CancellationToken.None, 320, height, anchor, dismissOutside: true);
+        else panel = CreateVirtualMenuOptions(choices.ToArray(), Select);
+
+        double height = Math.Min(420, 62 + 46d * choices.Count);
+        try { await ShowTrackDetailAsync(panel, title, CancellationToken.None, 320, height, anchor, dismissOutside: true); }
+        finally { if (panel is CollectionView list) list.ItemsSource = null; }
         return selected;
+    }
+
+    private static CollectionView CreateVirtualMenuOptions(ActionMenuOption[] items, Action<ActionMenuOption> select)
+    {
+        var empty = new ActionMenuOption("", "");
+        return new CollectionView
+        {
+            SelectionMode = SelectionMode.None,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Default,
+            ItemTemplate = new DataTemplate(() =>
+            {
+                var button = CreateMenuOption(empty);
+                button.IsEnabled = false;
+                button.Margin = new Thickness(0, 0, 0, 2);
+                MixerStyle.ConfigureButtonIconLayout(button);
+                string? previousIcon = null;
+                button.BindingContextChanged += (_, _) =>
+                {
+                    var item = button.BindingContext as ActionMenuOption;
+                    if (previousIcon != item?.Icon)
+                    {
+                        MixerStyle.ClearButtonIcon(button);
+                        previousIcon = item?.Icon;
+                        if (previousIcon is not null) MixerStyle.UseIcon(button, Button.ImageSourceProperty, previousIcon);
+                    }
+                    ApplyMenuOption(button, item ?? empty);
+                    button.IsEnabled = item is not null;
+                };
+                button.Clicked += (_, _) =>
+                {
+                    if (button.BindingContext is ActionMenuOption item) select(item);
+                };
+                return button;
+            }),
+            ItemsSource = items
+        };
     }
 
     private static Button CreateMenuOption(ActionMenuOption choice)

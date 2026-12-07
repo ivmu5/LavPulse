@@ -6,7 +6,7 @@ Track and artist details open as workspace pages and leave the underlying editor
 
 Android uses the native workspace container to block descendant focus and accessibility while a modal view owns input. Holding a radial trigger keeps its existing capture. Closing restores the prior input and focus state on the same handler. Windows also restores the keyboard focus of the underlying layer. Media file and folder selection, permissions and OS sharing use the platform UI.
 
-The composition and artist-role selectors in the metadata editor use the same style and input ownership. Long text-only lists use native CollectionView virtualization. Sector outlines are cached per slot by exact geometry and released when a wheel or chart closes.
+The composition and artist-role selectors in the metadata editor use the same style and input ownership. The shared choice overlay and the compatibility editor dropdown use native CollectionView virtualization above 12 options, including rows with icons. Recycled rows update their text, selection, tint and icon from the current item. Sector outlines are cached per slot by exact geometry and released when a wheel or chart closes.
 
 ## Русская версия
 
@@ -14,4 +14,10 @@ The composition and artist-role selectors in the metadata editor use the same st
 
 Карточки треков и исполнителей открываются в рабочей области и сохраняют черновик редактора. Меню открываются поверх рабочей области. Back и Escape закрывают верхнее действие, затем возвращают к предыдущей странице. Привязанные меню, настройки поиска и сортировки и круговое меню закрываются нажатием снаружи. Подтверждения используют собственные действия.
 
-При открытии прямоугольного оверлея Android ограничивает фокус и доступность на уровне нативного контейнера. Круговое меню оставляет захват жеста исходной кнопке. Обработчики отвязываются от сменившегося нативного представления. Длинные списки текстовых вариантов используют виртуализацию. Пути диаграмм переиспользуются при неизменной геометрии и освобождаются при закрытии.
+При открытии прямоугольного оверлея Android ограничивает фокус и доступность на уровне нативного контейнера. Круговое меню оставляет захват жеста исходной кнопке. Обработчики отвязываются от сменившегося нативного представления. Общий оверлей и совместимый список редактора используют виртуализацию CollectionView при числе вариантов больше 12, в том числе для строк со значками. При повторном использовании строки обновляются текст, выделение, цвет и значок. Пути диаграмм переиспользуются при неизменной геометрии и освобождаются при закрытии.
+
+## Device acceptance / Приёмка на устройствах
+
+Open an anchored dropdown with at least 100 options and mixed icons. Scroll in both directions, activate a recycled row by pointer and keyboard, then reopen and dismiss with Back. Repeat in a palette or metadata editor, in a short landscape window, and with large system text. Check the selected value, focus restoration and that dismissal leaves the parent editor open.
+
+Откройте привязанный список из 100 и более вариантов со значками и без них. Прокрутите список в обе стороны, выберите переиспользованную строку указателем и клавиатурой, затем откройте список снова и закройте через Back. Повторите в редакторе палитры или метаданных, в низком альбомном окне и с крупным системным шрифтом. Проверьте выбранное значение, возврат фокуса и сохранение открытого редактора.

@@ -31,27 +31,40 @@ public sealed partial class PlayerView
 
         // A compact snapshot avoids observing a mutable source after the menu opens.
         var items = choices.ToArray();
-        var buttons = new VerticalStackLayout { Spacing = 2 };
-        var subscriptions = new List<(Button Button, EventHandler Handler)>(items.Length);
-        foreach (var item in items)
+        if (items.Length == 0) return null;
+        void Select(ActionMenuOption item)
         {
-            var button = CreateMenuOption(item);
-            EventHandler clicked = (_, _) =>
+            if (session is not { } exact || !ReferenceEquals(_sharedActionSession, exact) ||
+                exact.Completion.IsCompleted) return;
+            try
             {
-                if (session is not { } exact || !ReferenceEquals(_sharedActionSession, exact) ||
-                    exact.Completion.IsCompleted) return;
-                try
-                {
-                    if (decision.TryAccept(exact.Close)) selected = item.Value;
-                }
-                catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
-            };
-            button.Clicked += clicked;
-            subscriptions.Add((button, clicked));
-            buttons.Add(button);
+                if (decision.TryAccept(exact.Close)) selected = item.Value;
+            }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
 
-        var body = new ScrollView { Content = buttons, VerticalScrollBarVisibility = ScrollBarVisibility.Default };
+        View body;
+        View initialFocus;
+        List<(Button Button, EventHandler Handler)>? subscriptions = null;
+        if (items.Length > EagerMenuOptionLimit)
+        {
+            body = initialFocus = CreateVirtualMenuOptions(items, Select);
+        }
+        else
+        {
+            var buttons = new VerticalStackLayout { Spacing = 2 };
+            subscriptions = new(items.Length);
+            foreach (var item in items)
+            {
+                var button = CreateMenuOption(item);
+                EventHandler clicked = (_, _) => Select(item);
+                button.Clicked += clicked;
+                subscriptions.Add((button, clicked));
+                buttons.Add(button);
+            }
+            initialFocus = subscriptions[0].Button;
+            body = new ScrollView { Content = buttons, VerticalScrollBarVisibility = ScrollBarVisibility.Default };
+        }
         var layout = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)],
@@ -102,6 +115,8 @@ public sealed partial class PlayerView
                     headingHeight - footer - (dismiss is null ? 5 : 10) - 4);
                 if (card.MaximumHeightRequest != maximum) card.MaximumHeightRequest = maximum;
                 if (body.MaximumHeightRequest != bodyHeight) body.MaximumHeightRequest = bodyHeight;
+                // A finite viewport lets the native list measure only realized rows.
+                if (body is CollectionView && body.HeightRequest != bodyHeight) body.HeightRequest = bodyHeight;
             }
         }
 
@@ -138,7 +153,7 @@ public sealed partial class PlayerView
 #if LAVPULSE_SHARED_OVERLAY_EXIT
                 ExitFadeSeconds = SharedExitFadeSeconds,
 #endif
-                InitialFocus = subscriptions[0].Button
+                InitialFocus = initialFocus
             });
             _sharedActionSession = session;
             _sharedActionOpening = false;
@@ -168,15 +183,17 @@ public sealed partial class PlayerView
                 dismiss.SizeChanged -= Resize;
                 dismiss.Clicked -= Dismiss;
             }
-            foreach (var (button, clicked) in subscriptions) button.Clicked -= clicked;
             try
             {
                 if (session is not null && !session.Completion.IsCompleted) session.Close();
             }
             finally
             {
-                if (session is not null) FinishSharedOverlayReveal(session);
                 if (ReferenceEquals(_sharedActionSession, session)) _sharedActionSession = null;
+                if (session is not null) FinishSharedOverlayReveal(session);
+                if (body is CollectionView list) list.ItemsSource = null;
+                if (subscriptions is not null)
+                    foreach (var (button, clicked) in subscriptions) button.Clicked -= clicked;
             }
         }
     }
