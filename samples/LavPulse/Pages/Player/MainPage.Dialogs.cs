@@ -95,7 +95,7 @@ public sealed partial class MainPage
 
     private void ClosePanel()
     {
-        if (_view.Panel is not { } panel) return;
+        if (_view.Panel is not { } panel || panel is not (TrackLibraryPanel or PlayerSettingsPanel or EqualizerPanel)) return;
         ++_informationRequest;
         try
         {
@@ -155,7 +155,12 @@ public sealed partial class MainPage
     private void RunPanelPostCommit(Action action)
     {
         try { action(); }
-        catch (Exception failure) { RecordDiagnosticFailure("ui.panel-cleanup", failure); }
+        catch (Exception failure)
+        {
+            // Post-commit reporting cannot retroactively turn a successful transition into a failure.
+            try { RecordDiagnosticFailure("ui.panel-cleanup", failure); }
+            catch (Exception reporting) { System.Diagnostics.Debug.WriteLine(reporting); }
+        }
     }
 
     private void SaveOpenEqualizer()
