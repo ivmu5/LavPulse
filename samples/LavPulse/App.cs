@@ -3,6 +3,9 @@ using Laveyana.LavPulse.Tracks;
 #if LAVEYANA_SHARED_UI
 using Laveyana.Maui.UI.Core;
 #endif
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Input;
+#endif
 #if WINDOWS
 using Laveyana.LavPulse.Controls;
 #endif
@@ -55,7 +58,14 @@ public sealed class App : Application
         {
             if (window.Handler?.PlatformView is Microsoft.UI.Xaml.Window native)
             {
+#if LAVPULSE_OWNED_WORKSPACE
+                WindowsMouseNavigation.Attach(native,
+                    () => page.TryNavigateBack(UiInputSource.Mouse, UiInputGesture.MouseBack),
+                    () => page.TryNavigateForward(UiInputSource.Mouse, UiInputGesture.MouseForward),
+                    () => page.TryNavigateBack(UiInputSource.Keyboard, UiInputGesture.Escape));
+#else
                 WindowsMouseNavigation.Attach(native, page.TryNavigateBack, page.TryNavigateForward);
+#endif
                 native.VisibilityChanged += OnVisibilityChanged;
                 window.Destroying += (_, _) => native.VisibilityChanged -= OnVisibilityChanged;
             }
@@ -70,13 +80,21 @@ public sealed class App : Application
             {
                 activity.PlayerVisibilityChanged += page.SetWindowVisible;
                 activity.DisplayClockRefreshRequested += page.RefreshDisplayClock;
-                activity.OverlayDismissRequested = page.TryDismissOverlay;
+#if LAVPULSE_OWNED_WORKSPACE
+                if (page.NavigationRouter is { } router)
+                    activity.AttachNavigationInput(router);
+                else
+#endif
+                    activity.OverlayDismissRequested = page.TryDismissOverlay;
                 activity.SetPlayerOnLockScreen(page.ShowOnLockScreen);
                 page.SetWindowVisible(activity.IsPlayerVisible);
                 window.Destroying += (_, _) =>
                 {
                     activity.PlayerVisibilityChanged -= page.SetWindowVisible;
                     activity.DisplayClockRefreshRequested -= page.RefreshDisplayClock;
+#if LAVPULSE_OWNED_WORKSPACE
+                    activity.DetachNavigationInput();
+#endif
                     activity.OverlayDismissRequested = null;
                 };
             }
