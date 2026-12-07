@@ -272,9 +272,10 @@ internal static partial class Program
         var settings = new PlayerRoute(PlayerRouteKind.Settings);
         var folder = new TrackFolderSource("test", "Import", _ => Task.FromResult(TrackFolder.FromFiles("Import", [])));
         var import = PlayerRoute.Import(folder);
-        Require(history.Begin() is null, "Empty history began a forward request.");
+        Require(history.Peek() is null && history.Begin() is null, "Empty history began a forward request.");
         history.Push(import);
         history.Push(library);
+        Require(history.Peek() == library && !history.IsReopening, "Inspecting child history reserved a command.");
         var first = history.Begin() ?? throw new Exception("Missing library history.");
         Require(first.Route == library && history.IsReopening && history.Begin() is null,
             "Forward history must reserve its newest route once.");
