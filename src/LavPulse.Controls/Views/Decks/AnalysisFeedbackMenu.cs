@@ -57,7 +57,8 @@ internal sealed class AnalysisFeedbackMenu : Grid
     private (int Kind, int Index) Hit(Point point)
     {
         var layout = _wheel.Layout;
-        if (layout.Radius <= 0) return (-1, -1);
+        if (_anchor is null || _released || _surface.Width <= 0 || _surface.Height <= 0 ||
+            !double.IsFinite(point.X) || !double.IsFinite(point.Y) || layout.Radius <= 0) return (-1, -1);
         if (AnalysisFeedbackWheel.IsCenter(layout, point.X, point.Y)) return (0, 0);
         int count = AnalysisFeedbackReasons.All.Count;
         if (_selected >= 0)
