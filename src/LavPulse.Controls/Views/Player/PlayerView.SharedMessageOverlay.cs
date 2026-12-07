@@ -185,6 +185,7 @@ public sealed partial class PlayerView
             });
             _sharedActionSession = session;
             _sharedActionOpening = false;
+            BeginSharedOverlayReveal(session, card);
             var reason = await session.Completion.WaitAsync(token);
             token.ThrowIfCancellationRequested();
             return decision.IsAccepted(reason == UiOverlayCloseReason.Programmatic && session.CloseError is null);
@@ -203,6 +204,7 @@ public sealed partial class PlayerView
             }
             finally
             {
+                if (session is not null) FinishSharedOverlayReveal(session);
                 if (ReferenceEquals(_sharedActionSession, session)) _sharedActionSession = null;
             }
         }
