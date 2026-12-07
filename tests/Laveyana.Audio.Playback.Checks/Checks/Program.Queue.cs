@@ -65,14 +65,24 @@ internal static partial class Program
         queue.Clear();
         Require(queue.CaptureTracks().Count == 0 && moved.Count == 4, "Clearing modified a previously published snapshot.");
 
+        queue.AddRange(files);
         var snapshot = queue.CaptureTracks();
+        const int iterations = 100_000;
+        // Warm the same loop that records the sample, including tiered compilation.
+        MeasureQueueSnapshotReads(queue, snapshot, iterations);
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100_000; i++)
-            if (!ReferenceEquals(snapshot, queue.CaptureTracks())) throw new Exception("A stable snapshot changed.");
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = MeasureQueueSnapshotReads(queue, snapshot, iterations);
+        Console.WriteLine($"Queue snapshot sample: {iterations:N0} reads in {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2} ms, {bytes} managed bytes.");
         Require(bytes == 0, "Reading an unchanged queue snapshot allocated managed memory.");
-        Console.WriteLine($"OK: queue snapshots and rollback. 100,000 reads in {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2} ms, {bytes} managed bytes.");
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static long MeasureQueueSnapshotReads(PlaybackQueue queue, IReadOnlyList<TrackFile> snapshot, int iterations)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++)
+            if (!ReferenceEquals(snapshot, queue.CaptureTracks())) throw new Exception("A stable snapshot changed.");
+        return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
     private static void CheckQueueClear()
