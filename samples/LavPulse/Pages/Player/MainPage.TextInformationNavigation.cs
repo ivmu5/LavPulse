@@ -8,76 +8,88 @@ namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
-    private static readonly UiKey<UiNavigationScope> TextInformationScopeKey = new("player.information.text");
-    private static readonly UiPageKey<bool> TextInformationPageKey = new("player.information.text.open");
-    private UiNavigationScope? _textInformationNavigation;
-    private PlayerSettingsPanel? _textInformationParent;
-    private View? _textInformationPage;
-    private (string Title, string Text)? _pendingTextInformation;
-    private bool _textInformationOpening;
+    private const int InformationDepthLimit = 50;
+    private static readonly UiKey<UiNavigationScope> InformationScopeKey = new("player.information");
+    private static readonly UiPageKey<long> InformationPageKey = new("player.information.entry");
+    private UiNavigationScope? _informationNavigation;
+    // Only attached pages are indexed; history holds scalar identities, not views or data.
+    private readonly Dictionary<long, View> _managedInformationPages = new();
+    private View? _informationParent;
+    private long _nextInformationEntry;
+    private PendingInformation? _pendingInformation;
+    private sealed record PendingInformation(long Entry, View Candidate, View? Origin);
 
-    private bool IsManagedTextInformationCurrent => _textInformationPage is { } page &&
-        ReferenceEquals(_view.Panel, page);
+    private bool IsManagedInformationCurrent => _informationNavigation?.Snapshot.Current?.Page.Get(InformationPageKey) is { } id &&
+        _managedInformationPages.TryGetValue(id, out var current) && ReferenceEquals(_view.Panel, current);
 
-    // A legacy editor can temporarily cover this page. In that case the existing
-    // editor stack owns Back until the exact managed text page is visible again.
-    private bool IsTextInformationSelected => !_closed && _textInformationParent is { } parent &&
-        (_textInformationPage is not null ? IsManagedTextInformationCurrent :
-            _textInformationOpening && ReferenceEquals(_view.Panel, parent));
+    private bool IsInformationSelected => !_closed && (IsManagedInformationCurrent ||
+        (_managedInformationPages.Count == 0 && _pendingInformation is { } pending &&
+            ReferenceEquals(_view.Panel, pending.Origin)));
 
-    private void AttachTextInformationNavigation(IUiDispatcher owner, UiNavigationService navigation)
+    private void AttachInformationNavigation(IUiDispatcher owner, UiNavigationService navigation)
     {
-        _textInformationNavigation = navigation.CreateScope(TextInformationScopeKey,
-            new TextInformationPresenter(this, owner), () => IsTextInformationSelected &&
-                navigation.Root.Snapshot.Current?.Page.Get(PrimaryKey) == PrimaryPage.Settings,
-            new UiNavigationOptions { Mode = UiNavigationMode.History, HistoryLimit = 2,
-                StartPage = TextInformationPageKey.At(false) });
+        _informationNavigation = navigation.CreateScope(InformationScopeKey,
+            new InformationPresenter(this, owner), () => IsInformationSelected,
+            new UiNavigationOptions { Mode = UiNavigationMode.History, HistoryLimit = InformationDepthLimit + 1,
+                StartPage = InformationPageKey.At(0L) });
+        _view.ManagedInformationOpenRequested = RequestInformationOpen;
     }
 
-    private async Task OpenTextInformationAsync(PlayerSettingsPanel parent, string title, string text)
+    private Task<bool>? RequestInformationOpen(View candidate, View? origin, CancellationToken token)
     {
-        if (_closed || !_windowVisible || _textInformationOpening || _textInformationPage is not null ||
-            !ReferenceEquals(_view.Panel, parent) || _view.HasActionOverlay ||
-            _textInformationNavigation is not { } scope || _primaryNavigation is not { } navigation ||
-            navigation.OutstandingCount != 0 ||
-            navigation.Root.Snapshot.Current?.Page.Get(PrimaryKey) != PrimaryPage.Settings) return;
+        // Do not insert managed entries into a legacy editor/result session.
+        // Its existing local stack owns all pages above that editor until it closes.
+        if (_view.IsInformationPageOpen && !IsManagedInformationCurrent) return null;
+        if (_closed || !_windowVisible || _pendingInformation is not null ||
+            !ReferenceEquals(_view.Panel, origin) || _view.HasActionOverlay ||
+            _informationNavigation is not { } scope || _primaryNavigation is not { } navigation ||
+            navigation.OutstandingCount != 0 || _managedInformationPages.Count >= InformationDepthLimit)
+            return Task.FromResult(false);
+        return OpenInformationAsync(scope, new(++_nextInformationEntry, candidate, origin), token);
+    }
 
-        _textInformationOpening = true;
-        _textInformationParent = parent;
-        _pendingTextInformation = (title, text);
+    private async Task<bool> OpenInformationAsync(UiNavigationScope scope, PendingInformation pending, CancellationToken token)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        bool first = _managedInformationPages.Count == 0;
+        _pendingInformation = pending;
+        if (first) _informationParent = pending.Origin;
         try
         {
-            // Previous text routes are deliberately non-replayable. Reset a
-            // retired branch before admitting a new report, retaining no text.
-            var reset = await scope.ResetAsync(TextInformationPageKey.At(false), _lifetime.Token);
-            ReportTextInformation(reset);
-            if (reset.Status is not (UiNavigationStatus.Applied or UiNavigationStatus.Unchanged) ||
-                _closed || !_textInformationOpening || !ReferenceEquals(_textInformationParent, parent) ||
-                !ReferenceEquals(_view.Panel, parent)) return;
-            var opened = await scope.NavigateAsync(TextInformationPageKey.At(true),
-                cancellationToken: _lifetime.Token);
-            ReportTextInformation(opened);
+            if (first)
+            {
+                var reset = await scope.ResetAsync(InformationPageKey.At(0L), linked.Token);
+                ReportInformationNavigation(reset);
+                if (reset.Status is not (UiNavigationStatus.Applied or UiNavigationStatus.Unchanged)) return false;
+            }
+            if (_closed || !ReferenceEquals(_pendingInformation, pending) ||
+                !ReferenceEquals(_view.Panel, pending.Origin)) return false;
+            var opened = await scope.NavigateAsync(InformationPageKey.At(pending.Entry), cancellationToken: linked.Token);
+            ReportInformationNavigation(opened);
+            return opened.Status == UiNavigationStatus.Applied &&
+                _managedInformationPages.TryGetValue(pending.Entry, out var current) && ReferenceEquals(current, pending.Candidate);
         }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested) { return false; }
         catch (Exception failure)
         {
             if (!_closed) RecordDiagnosticFailure("ui.navigation-information", failure);
+            return false;
         }
         finally
         {
-            _pendingTextInformation = null;
-            _textInformationOpening = false;
-            if (_textInformationPage is null) _textInformationParent = null;
+            if (ReferenceEquals(_pendingInformation, pending)) _pendingInformation = null;
+            if (_managedInformationPages.Count == 0) _informationParent = null;
         }
     }
 
-    private async Task RequestTextInformationBackAsync(View expected)
+    private async Task RequestInformationBackAsync(View expected)
     {
-        if (_closed || !ReferenceEquals(_textInformationPage, expected) ||
-            !IsManagedTextInformationCurrent || _primaryNavigation is not { } navigation) return;
+        if (_closed || !ReferenceEquals(_view.Panel, expected) || !IsManagedInformationCurrent ||
+            _primaryNavigation is not { } navigation || navigation.OutstandingCount != 0) return;
         try
         {
-            ReportTextInformation(await navigation.ExecuteAsync(new(UiInputAction.Back,
-                UiNavigationTarget.Scope(TextInformationScopeKey), Source: UiInputSource.Control), _lifetime.Token));
+            ReportInformationNavigation(await navigation.ExecuteAsync(new(UiInputAction.Back,
+                UiNavigationTarget.Scope(InformationScopeKey), Source: UiInputSource.Control), _lifetime.Token));
         }
         catch (Exception failure)
         {
@@ -85,60 +97,61 @@ public sealed partial class MainPage
         }
     }
 
-    private void ReportTextInformation(UiNavigationOutcome outcome)
+    private void ReportInformationNavigation(UiNavigationOutcome outcome)
     {
         if (!_closed && outcome.Error is { } error)
             _view.Status.Text = $"Не удалось выполнить переход. {error.Message}";
     }
 
-    private void RetireTextInformation()
+    private void RetireInformationBranch()
     {
-        _textInformationPage = null;
-        _textInformationParent = null;
-        _pendingTextInformation = null;
-        _textInformationOpening = false;
+        _managedInformationPages.Clear();
+        _informationParent = null;
+        _pendingInformation = null;
     }
 
-    private void OnTextInformationOpened(View page)
+    private void OnInformationOpened(long id, View candidate)
     {
-        if (_closed || _textInformationNavigation is null || !ReferenceEquals(_view.Panel, page)) return;
-        _textInformationPage = page;
-        _pendingTextInformation = null;
+        if (_closed || _informationNavigation is null || !ReferenceEquals(_view.Panel, candidate)) return;
+        _managedInformationPages.Add(id, candidate);
         InformationPageOpened();
     }
 
-    private void OnTextInformationClosed(View page)
+    private void OnInformationClosed(long id, View candidate)
     {
-        if (!ReferenceEquals(_textInformationPage, page)) return;
-        // The same retirement runs for a forced lifecycle close. Never leave a
-        // detached report selected or retain its potentially large text.
-        RetireTextInformation();
+        if (!_managedInformationPages.TryGetValue(id, out var current) || !ReferenceEquals(current, candidate)) return;
+        _managedInformationPages.Remove(id);
+        if (_managedInformationPages.Count == 0) RetireInformationBranch();
         ++_informationRequest;
         RefreshAfterInformationPageClosed();
     }
 
-    private sealed class TextInformationPresenter(MainPage page, IUiDispatcher owner) : IUiNavigationPresenter
+    private sealed class InformationPresenter(MainPage page, IUiDispatcher owner) : IUiNavigationPresenter
     {
+        private bool CanTransition(UiNavigationPresentation transition)
+        {
+            if (!page.IsInformationSelected || !page._windowVisible || page._view.HasActionOverlay ||
+                transition.Next is null) return false;
+            long next = transition.Next.Page.Get(InformationPageKey);
+            long previous = transition.Previous?.Page.Get(InformationPageKey) ?? 0L;
+            return transition.Action switch
+            {
+                UiNavigationAction.Reset => next == 0 && page._managedInformationPages.Count == 0 &&
+                    page._pendingInformation is not null,
+                UiNavigationAction.Navigate => page._pendingInformation is { } pending && pending.Entry == next &&
+                    ReferenceEquals(page._view.Panel, pending.Origin) &&
+                    (previous == 0 ? page._managedInformationPages.Count == 0 : page.IsManagedInformationCurrent),
+                UiNavigationAction.Back => previous != 0 && page.IsManagedInformationCurrent &&
+                    (next == 0 || page._managedInformationPages.ContainsKey(next)),
+                // Closed pages are not replayed until a descriptor/factory can recreate them.
+                _ => false
+            };
+        }
+
         public async ValueTask<bool> CanLeaveAsync(UiNavigationPresentation transition, CancellationToken token)
         {
             bool allowed = false;
-            await owner.InvokeAsync(() =>
-            {
-                // Refuse departure to the primary scope while this child is
-                // selected. Back must commit the report's own removal first.
-                if (!page.IsTextInformationSelected || !page._windowVisible ||
-                    page._view.HasActionOverlay || transition.Next is null) return;
-                bool next = transition.Next.Page.Get(TextInformationPageKey);
-                allowed = transition.Action switch
-                {
-                    UiNavigationAction.Reset => !next && page._textInformationOpening &&
-                        page._textInformationPage is null,
-                    UiNavigationAction.Navigate => next && page._textInformationOpening &&
-                        page._pendingTextInformation is not null && page._textInformationPage is null,
-                    UiNavigationAction.Back => !next && page.IsManagedTextInformationCurrent,
-                    _ => false
-                };
-            }, token).ConfigureAwait(false);
+            await owner.InvokeAsync(() => allowed = CanTransition(transition), token).ConfigureAwait(false);
             return allowed;
         }
 
@@ -149,23 +162,22 @@ public sealed partial class MainPage
             await owner.InvokeAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-                if (!page.IsTextInformationSelected || transition.Next is null ||
-                    page._textInformationParent is not { } parent || page._view.HasActionOverlay)
-                    throw new InvalidOperationException("The report parent is no longer available.");
-                bool next = transition.Next.Page.Get(TextInformationPageKey);
-                if (next && transition.Action == UiNavigationAction.Navigate &&
-                    page._pendingTextInformation is { } payload && page._textInformationPage is null)
-                    activation = page._view.PrepareInformationTextPage(parent, payload.Title, payload.Text, owner,
-                        candidate => _ = page.RequestTextInformationBackAsync(candidate),
-                        page.OnTextInformationOpened, page.OnTextInformationClosed);
-                else if (!next && transition.Action == UiNavigationAction.Back &&
-                    page._textInformationPage is { } current && page.IsManagedTextInformationCurrent)
-                    activation = page._view.PrepareInformationPageClose(current, owner);
-                else if (!next && page._textInformationPage is null && page._textInformationOpening &&
-                    transition.Action == UiNavigationAction.Reset)
+                if (!CanTransition(transition))
+                    throw new InvalidOperationException("Unsupported or stale information route.");
+                long next = transition.Next!.Page.Get(InformationPageKey);
+                long previous = transition.Previous?.Page.Get(InformationPageKey) ?? 0L;
+                if (transition.Action == UiNavigationAction.Reset)
                     activation = new NoChangeActivation();
-                else
-                    throw new InvalidOperationException("Unsupported or stale text information route.");
+                else if (transition.Action == UiNavigationAction.Navigate && page._pendingInformation is { } pending)
+                    activation = page._view.PrepareInformationPageOpen(pending.Candidate, pending.Origin, owner,
+                        candidate => _ = page.RequestInformationBackAsync(candidate),
+                        candidate => page.OnInformationOpened(next, candidate),
+                        candidate => page.OnInformationClosed(next, candidate));
+                else if (transition.Action == UiNavigationAction.Back &&
+                    page._managedInformationPages.TryGetValue(previous, out var current))
+                    activation = page._view.PrepareInformationPageClose(current,
+                        next == 0 ? page._informationParent : page._managedInformationPages[next], owner);
+                else throw new InvalidOperationException("Unsupported information presentation.");
             }, token).ConfigureAwait(false);
             return activation!;
         }
