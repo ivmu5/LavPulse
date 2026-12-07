@@ -10,15 +10,13 @@ public sealed partial class PlayerView
 {
     private const int EagerMenuOptionLimit = 12;
 
-    private ContentView _actionOverlayHost = new() { IsVisible = false, ZIndex = 100 };
+    private ContentView? _actionOverlayHost;
     private TaskCompletionSource<string?>? _actionOverlayResult;
     private Action? _customOverlayClosed;
     private bool _navigationOwnedCustomOverlay;
     private OverlayRevealMotion? _overlayReveal;
-    private readonly Grid _actionMenuChrome = new() { SafeAreaEdges = SafeAreaEdges.All };
-    // A nonzero alpha keeps the entire scrim hit-testable on native hosts.
-    private readonly BoxView _actionMenuScrim = new() { Color = Color.FromRgba(0, 0, 0, 1) };
-    private readonly Border _actionMenuCard = new();
+    private Grid? _actionMenuChrome;
+    private Border? _actionMenuCard;
     private Action? _placeActionMenu;
     private bool _dismissMenuOutside;
 #if LAVPULSE_NEXT_SHARED_UI
@@ -96,20 +94,29 @@ public sealed partial class PlayerView
     private readonly int[] _anchorRootLocation = new int[2];
 #endif
 
-    private void InitializeActionMenu()
+    private (Grid Chrome, Border Card) GetLegacyActionMenu()
     {
+        if (_actionMenuChrome is { } chrome && _actionMenuCard is { } card) return (chrome, card);
+
+        chrome = new Grid { SafeAreaEdges = SafeAreaEdges.All };
+        card = new Border();
+        // A nonzero alpha keeps the entire scrim hit-testable on native hosts.
+        var scrim = new BoxView { Color = Color.FromRgba(0, 0, 0, 1) };
         var tap = new TapGestureRecognizer();
         tap.Tapped += (_, _) =>
         {
             if (_dismissMenuOutside && _actionOverlayResult is { } result) CompleteOverlay(result, null);
         };
-        _actionMenuScrim.GestureRecognizers.Add(tap);
-        MixerStyle.StyleCard(_actionMenuCard, new Grid());
-        MixerStyle.UseColor(_actionMenuCard, BackgroundColorProperty, MixerColor.Overlay);
-        _actionMenuChrome.Add(_actionMenuScrim);
-        _actionMenuChrome.Add(_actionMenuCard);
-        _actionMenuChrome.SizeChanged += (_, _) => _placeActionMenu?.Invoke();
-        _actionMenuCard.SizeChanged += (_, _) => _placeActionMenu?.Invoke();
+        scrim.GestureRecognizers.Add(tap);
+        MixerStyle.StyleCard(card, new Grid());
+        MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
+        chrome.Add(scrim);
+        chrome.Add(card);
+        chrome.SizeChanged += (_, _) => _placeActionMenu?.Invoke();
+        card.SizeChanged += (_, _) => _placeActionMenu?.Invoke();
+        _actionMenuChrome = chrome;
+        _actionMenuCard = card;
+        return (chrome, card);
     }
 
     /// <summary>Displays themed actions within the player window, without an OS dialog.</summary>
@@ -356,13 +363,7 @@ public sealed partial class PlayerView
         _customOverlayClosed = closed;
         _navigationOwnedCustomOverlay = navigationOwned;
         var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        try { PresentActionOverlay(result, view); }
-        catch
-        {
-            if (ReferenceEquals(_actionOverlayResult, result)) CompleteOverlay(result, null);
-            else { _customOverlayClosed = null; _navigationOwnedCustomOverlay = false; }
-            throw;
-        }
+        PresentActionOverlay(result, view);
         return true;
     }
 
@@ -370,7 +371,7 @@ public sealed partial class PlayerView
 #if LAVPULSE_ADAPTIVE_OVERLAYS
         IsOnlySharedCustomOverlay(view) ||
 #endif
-        ReferenceEquals(_actionOverlayHost.Content, view) && _actionOverlayResult is not null && _closeTrackDetail is null;
+        ReferenceEquals(_actionOverlayHost?.Content, view) && _actionOverlayResult is not null && _closeTrackDetail is null;
 
     /// <summary>Dismiss ordinary overlays; leave a navigation-owned editor to its scope.</summary>
     public bool TryDismissNavigationOverlay()
@@ -389,7 +390,7 @@ public sealed partial class PlayerView
         if (_sharedCustom is { } custom && ReferenceEquals(custom.View, view))
             return CloseSharedCustomOverlay(custom);
 #endif
-        if (!ReferenceEquals(_actionOverlayHost.Content, view) || _actionOverlayResult is not { } result) return false;
+        if (!ReferenceEquals(_actionOverlayHost?.Content, view) || _actionOverlayResult is not { } result) return false;
         CompleteOverlay(result, null);
         return true;
     }
@@ -467,7 +468,7 @@ public sealed partial class PlayerView
             layout.Add(footer, row: 2);
         }
 
-        var card = _actionMenuCard;
+        var (overlay, card) = GetLegacyActionMenu();
         card.HorizontalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
         card.VerticalOptions = anchored ? LayoutOptions.Start : LayoutOptions.Center;
         card.Opacity = anchored ? 0 : 1;
@@ -475,7 +476,6 @@ public sealed partial class PlayerView
         card.TranslationX = card.TranslationY = 0;
         card.Padding = compact ? new Thickness(7, 6) : new Thickness(15, 13);
         card.Content = layout;
-        var overlay = _actionMenuChrome;
         // Keep the outside hit target full-window, including the edge of a centered menu.
         overlay.Padding = new Thickness(0);
         _dismissMenuOutside = compact;
@@ -597,17 +597,41 @@ public sealed partial class PlayerView
         _actionOverlayResult = null;
         _actionCoversDetail = false;
         _placeActionMenu = null;
-        FinishOverlayReveal();
-        _actionOverlayHost.IsVisible = false;
-        _actionOverlayHost.Content = null;
-        _actionMenuCard.Content = null;
-        _actionInput?.Dispose();
-        _actionInput = null;
         var closed = _customOverlayClosed;
+        var input = _actionInput;
         _customOverlayClosed = null;
         _navigationOwnedCustomOverlay = false;
-        SyncUiFrames();
-        result.TrySetResult(choice);
-        closed?.Invoke();
+        _actionInput = null;
+        try
+        {
+            FinishOverlayReveal();
+            if (_actionOverlayHost is { } host)
+            {
+                host.IsVisible = false;
+                host.Content = null;
+                Children.Remove(host);
+            }
+            if (_actionMenuCard is { } card) card.Content = null;
+        }
+        catch (Exception failure)
+        {
+            choice = null;
+            System.Diagnostics.Debug.WriteLine(failure);
+        }
+        finally
+        {
+            try
+            {
+                input?.Dispose();
+                SyncUiFrames();
+            }
+            catch (Exception failure)
+            {
+                choice = null;
+                System.Diagnostics.Debug.WriteLine(failure);
+            }
+            result.TrySetResult(choice);
+            closed?.Invoke();
+        }
     }
 }

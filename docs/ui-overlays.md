@@ -21,3 +21,9 @@ The composition and artist-role selectors in the metadata editor use the same st
 Open an anchored dropdown with at least 100 options and mixed icons. Scroll in both directions, activate a recycled row by pointer and keyboard, then reopen and dismiss with Back. Repeat in a palette or metadata editor, in a short landscape window, and with large system text. Check the selected value, focus restoration and that dismissal leaves the parent editor open.
 
 Откройте привязанный список из 100 и более вариантов со значками и без них. Прокрутите список в обе стороны, выберите переиспользованную строку указателем и клавиатурой, затем откройте список снова и закройте через Back. Повторите в редакторе палитры или метаданных, в низком альбомном окне и с крупным системным шрифтом. Проверьте выбранное значение, возврат фокуса и сохранение открытого редактора.
+
+## Compatibility overlay lifecycle / Жизненный цикл совместимого оверлея
+
+The compatibility action host attaches when a legacy action opens and detaches on close. Its menu controls are created on the first legacy menu. Reopen a legacy editor or confirmation twice and verify that the old content is released, its focus is restored, and the next opening receives input.
+
+Совместимый хост действий присоединяется при открытии и удаляется из дерева при закрытии. Элементы меню создаются при первом обращении к совместимому меню. Дважды откройте и закройте совместимый редактор или подтверждение. Проверьте отсоединение старого содержимого, возврат фокуса и доступность ввода при повторном открытии.

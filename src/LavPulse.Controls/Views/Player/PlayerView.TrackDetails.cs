@@ -338,7 +338,8 @@ public sealed partial class PlayerView
             using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DetailAttach");
 #endif
             if (!radial)
-                input = BlockOverlayInput(_actionOverlayResult is null ? _workspace : _actionOverlayHost);
+                input = BlockOverlayInput(_actionOverlayResult is not null && _actionOverlayHost is { } actionHost
+                    ? actionHost : _workspace);
             _trackDetailHost.Content = overlay;
             _trackDetailHost.IsVisible = true;
             SyncUiFrames();
