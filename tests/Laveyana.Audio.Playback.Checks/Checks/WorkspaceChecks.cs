@@ -203,6 +203,16 @@ internal static partial class Program
         Require(input.TryRoute(Laveyana.Maui.UI.Input.UiInputAction.Forward,
             Laveyana.Maui.UI.Input.UiInputSource.Mouse) && visits.SequenceEqual(new[] { "forward" }),
             "Forward ran Back handlers.");
+        // A native adapter submits directly to the same router, without a second history.
+        panels = 1;
+        visits.Clear();
+        var native = input.Router.RouteAsync(new(Laveyana.Maui.UI.Input.UiInputAction.Back,
+            Laveyana.Maui.UI.Input.UiInputSource.PredictiveBack)
+            { Gesture = Laveyana.Maui.UI.Input.UiInputGesture.SystemBack });
+        Require(native.IsCompletedSuccessfully &&
+            native.Result.Status == Laveyana.Maui.UI.Input.UiInputStatus.Handled &&
+            visits.SequenceEqual(new[] { "overlay", "focus", "child", "panel" }),
+            "The native adapter route bypassed the common input layers.");
         lifetime.Cancel();
         Require(!Back(), "A cancelled window accepted native Back.");
         input.Dispose();
