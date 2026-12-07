@@ -14,12 +14,19 @@ public sealed partial class PlayerView
     private bool _sharedActionOpening;
 
     private bool HasSharedActionOverlay => _sharedActionOpening ||
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+        _sharedCustom is not null ||
+#endif
         _sharedActionSession is { } session && !session.Completion.IsCompleted;
 
     internal bool CanUseSharedEditorOverlay => _sharedOverlayHost is not null && !HasLegacyActionOverlay;
 
     private Task? ActiveSharedOverlayCompletion =>
-        _sharedActionSession is { } session && !session.Completion.IsCompleted ? session.Completion : null;
+        _sharedActionSession is { } session && !session.Completion.IsCompleted ? session.Completion :
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+        _sharedCustom is { } custom && !custom.Session.Completion.IsCompleted ? custom.Session.Completion :
+#endif
+        null;
 
     /// <summary>Uses the workspace's own modal and overlay input targets.</summary>
     public void AttachSharedOverlayHost(UiOverlayHost host
@@ -45,10 +52,23 @@ public sealed partial class PlayerView
 #if LAVPULSE_SHARED_UI_126124
         _sharedOverlayRoot = null;
 #endif
-        TryDismissSharedActionOverlay();
+        try { TryDismissSharedActionOverlay(); }
+        finally
+        {
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+            if (_sharedCustom is { } custom) CloseSharedCustomOverlay(custom);
+#endif
+        }
     }
 
-    private bool TryDismissSharedActionOverlay() => _sharedActionSession?.Close() == true;
+    private bool TryDismissSharedActionOverlay()
+    {
+        if (_sharedActionSession?.Close() == true) return true;
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+        if (_sharedCustom is { } custom) return CloseSharedCustomOverlay(custom);
+#endif
+        return false;
+    }
 
 #if LAVPULSE_SHARED_UI_126124
     private void SyncSharedBackdropOpacity()
