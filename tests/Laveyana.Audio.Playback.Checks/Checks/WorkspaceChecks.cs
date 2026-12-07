@@ -861,7 +861,7 @@ internal static partial class Program
         var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter,
             new() { StartPage = rootKey.At("home") });
         var information = new ReplayTestPresenter(owner, key);
-        bool retained = true, pending = false;
+        bool retained = false, pending = false;
         var sibling = new SiblingCommitTestPresenter(owner, key, () => retained = false);
         using var input = new PlayerNavigationInput(owner, default, () => true,
             () => false, () => false, () => false, () => false, forward: null);
@@ -873,6 +873,7 @@ internal static partial class Program
         try
         {
             await root.StartAsync();
+            retained = true;
             await infoScope.ResetAsync(key.At(0L));
             await infoScope.NavigateAsync(key.At(1L));
             await service.BackAsync();
