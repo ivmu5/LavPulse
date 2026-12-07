@@ -279,12 +279,28 @@ public sealed partial class PlayerView
     }
 
     /// <summary>Waits for an owned confirmation without leaving its overlay behind on cancellation.</summary>
-    public async Task<bool> ConfirmActionAsync(string title, string message, string accept, string cancel,
-        CancellationToken token)
+    public Task<bool> ConfirmActionAsync(string title, string message, string accept, string cancel,
+        CancellationToken token) =>
+        ConfirmActionCoreAsync(title, message, accept, cancel, token, departureConfirmation: false);
+
+    // Only the dirty-page departure guard requests the narrow out-of-queue
+    // dismissal. Other confirmations keep ordinary input routing.
+    private Task<bool> ConfirmDepartureActionAsync(string title, string message, string accept, string cancel,
+        CancellationToken token) =>
+        ConfirmActionCoreAsync(title, message, accept, cancel, token, departureConfirmation: true);
+
+    private async Task<bool> ConfirmActionCoreAsync(string title, string message, string accept, string cancel,
+        CancellationToken token, bool departureConfirmation)
     {
         token.ThrowIfCancellationRequested();
 #if LAVPULSE_OWNED_WORKSPACE
-        if (!HasLegacyActionOverlay) return await ShowSharedMessageAsync(title, message, accept, cancel, token);
+        if (!HasLegacyActionOverlay)
+            return await ShowSharedMessageAsync(title, message, accept, cancel, token, departureConfirmation);
+#if LAVPULSE_SHARED_GUARD_DISMISSAL
+        // Never start a blocking legacy confirmation behind a different
+        // input owner while a managed departure is waiting.
+        if (departureConfirmation) return false;
+#endif
 #endif
         var pending = ShowActionOverlayAsync(title, message, [], accept, cancel);
         var owned = _actionOverlayResult is { } result && ReferenceEquals(result.Task, pending) ? result : null;
