@@ -51,7 +51,9 @@ public sealed partial class MainPage
             // retired branch before admitting a new report, retaining no text.
             var reset = await scope.ResetAsync(TextInformationPageKey.At(false), _lifetime.Token);
             ReportTextInformation(reset);
-            if (reset.Status is not (UiNavigationStatus.Applied or UiNavigationStatus.Unchanged)) return;
+            if (reset.Status is not (UiNavigationStatus.Applied or UiNavigationStatus.Unchanged) ||
+                _closed || !_textInformationOpening || !ReferenceEquals(_textInformationParent, parent) ||
+                !ReferenceEquals(_view.Panel, parent)) return;
             var opened = await scope.NavigateAsync(TextInformationPageKey.At(true),
                 cancellationToken: _lifetime.Token);
             ReportTextInformation(opened);
@@ -99,9 +101,10 @@ public sealed partial class MainPage
 
     private void OnTextInformationOpened(View page)
     {
+        if (_closed || _textInformationNavigation is null || !ReferenceEquals(_view.Panel, page)) return;
         _textInformationPage = page;
         _pendingTextInformation = null;
-        if (!_closed) InformationPageOpened();
+        InformationPageOpened();
     }
 
     private void OnTextInformationClosed(View page)
