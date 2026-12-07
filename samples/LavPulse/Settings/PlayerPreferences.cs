@@ -7,13 +7,14 @@ namespace Laveyana.LavPulse.Settings;
 internal static class PlayerPreferences
 {
     /// <summary>Loads the saved master EQ without changing the default bypass for new installs.</summary>
-    public static EqualizerSettings LoadEqualizer()
+    public static EqualizerSettings LoadEqualizer(IPreferences? store = null)
     {
-        var settings = EqualizerSettings.Flat.WithEnabled(Preferences.Default.Get("equalizer-enabled", false))
-            .WithOutputGain(Preferences.Default.Get("equalizer-output-gain", 0d));
+        var preferences = store ?? Preferences.Default;
+        var settings = EqualizerSettings.Flat.WithEnabled(Read(preferences, "equalizer-enabled", false))
+            .WithOutputGain(Read(preferences, "equalizer-output-gain", 0d));
         for (int band = 0; band < EqualizerSettings.Frequencies.Count; band++)
         {
-            settings = settings.WithGain(band, Preferences.Default.Get($"equalizer-gain-{band}", 0d));
+            settings = settings.WithGain(band, Read(preferences, $"equalizer-gain-{band}", 0d));
         }
         return settings;
     }
@@ -28,71 +29,79 @@ internal static class PlayerPreferences
         }
     }
 
-    public static PlayerSettings Load()
+    public static PlayerSettings Load(IPreferences? store = null)
     {
+        var preferences = store ?? Preferences.Default;
+        T ReadSetting<T>(string key, T fallback) => Read(preferences, key, fallback);
+        Color LoadPaletteColor(string key, Color fallback)
+        {
+            var color = Color.FromInt(ReadSetting(key, fallback.ToInt()));
+            return color.Alpha == 1 ? color : fallback;
+        }
+
         var defaults = new PlayerSettings();
-        var spectrumFrameRate = (SpectrumFrameRate)Preferences.Default.Get(
+        var spectrumFrameRate = (SpectrumFrameRate)ReadSetting(
             "spectrum-frame-rate", (int)defaults.SpectrumFrameRate);
         return new PlayerSettings
         {
-            QueueSwipeRight = (ListSwipeAction)Math.Clamp(Preferences.Default.Get("queue-swipe-right",(int)defaults.QueueSwipeRight),0,(int)ListSwipeAction.Menu),
-            QueueSwipeLeft = (ListSwipeAction)Math.Clamp(Preferences.Default.Get("queue-swipe-left",(int)defaults.QueueSwipeLeft),0,(int)ListSwipeAction.Menu),
-            LibrarySwipeRight = (ListSwipeAction)Math.Clamp(Preferences.Default.Get("library-swipe-right",(int)defaults.LibrarySwipeRight),0,(int)ListSwipeAction.Menu),
-            LibrarySwipeLeft = (ListSwipeAction)Math.Clamp(Preferences.Default.Get("library-swipe-left",(int)defaults.LibrarySwipeLeft),0,(int)ListSwipeAction.Menu),
-            FadeInMilliseconds = Math.Clamp(Preferences.Default.Get("fade-in-ms", defaults.FadeInMilliseconds), 0, 3000),
-            FadeOutMilliseconds = Math.Clamp(Preferences.Default.Get("fade-out-ms", defaults.FadeOutMilliseconds), 0, 3000),
-            CrossfadeMilliseconds = Math.Clamp(Preferences.Default.Get("crossfade-ms", defaults.CrossfadeMilliseconds), 0, 12000),
-            VisualDelayMilliseconds = Math.Clamp(Preferences.Default.Get("visual-delay-ms", defaults.VisualDelayMilliseconds), 0, 1500),
-            AutoMix = Preferences.Default.Get("automix", defaults.AutoMix),
-            NormalizeLoudness = Preferences.Default.Get("normalize-loudness", defaults.NormalizeLoudness),
-            StorageDirectory = Preferences.Default.Get("library-storage-requested", defaults.StorageDirectory),
-            AnalysisParallelism = Math.Clamp(Preferences.Default.Get("analysis-parallelism", defaults.AnalysisParallelism),
+            QueueSwipeRight = (ListSwipeAction)Math.Clamp(ReadSetting("queue-swipe-right",(int)defaults.QueueSwipeRight),0,(int)ListSwipeAction.Menu),
+            QueueSwipeLeft = (ListSwipeAction)Math.Clamp(ReadSetting("queue-swipe-left",(int)defaults.QueueSwipeLeft),0,(int)ListSwipeAction.Menu),
+            LibrarySwipeRight = (ListSwipeAction)Math.Clamp(ReadSetting("library-swipe-right",(int)defaults.LibrarySwipeRight),0,(int)ListSwipeAction.Menu),
+            LibrarySwipeLeft = (ListSwipeAction)Math.Clamp(ReadSetting("library-swipe-left",(int)defaults.LibrarySwipeLeft),0,(int)ListSwipeAction.Menu),
+            FadeInMilliseconds = Math.Clamp(ReadSetting("fade-in-ms", defaults.FadeInMilliseconds), 0, 3000),
+            FadeOutMilliseconds = Math.Clamp(ReadSetting("fade-out-ms", defaults.FadeOutMilliseconds), 0, 3000),
+            CrossfadeMilliseconds = Math.Clamp(ReadSetting("crossfade-ms", defaults.CrossfadeMilliseconds), 0, 12000),
+            VisualDelayMilliseconds = Math.Clamp(ReadSetting("visual-delay-ms", defaults.VisualDelayMilliseconds), 0, 1500),
+            AutoMix = ReadSetting("automix", defaults.AutoMix),
+            NormalizeLoudness = ReadSetting("normalize-loudness", defaults.NormalizeLoudness),
+            StorageDirectory = ReadSetting("library-storage-requested", defaults.StorageDirectory),
+            AnalysisParallelism = Math.Clamp(ReadSetting("analysis-parallelism", defaults.AnalysisParallelism),
                 PlayerSettings.DefaultAnalysisParallelism, PlayerSettings.MaximumAnalysisParallelism),
-            QueueAnalysisLookahead = Math.Clamp(Preferences.Default.Get("queue-analysis-lookahead", defaults.QueueAnalysisLookahead),
+            QueueAnalysisLookahead = Math.Clamp(ReadSetting("queue-analysis-lookahead", defaults.QueueAnalysisLookahead),
                 0, PlayerSettings.MaximumQueueAnalysisLookahead),
-            QueuePcmLookahead = Math.Clamp(Preferences.Default.Get("queue-pcm-lookahead", defaults.QueuePcmLookahead),
+            QueuePcmLookahead = Math.Clamp(ReadSetting("queue-pcm-lookahead", defaults.QueuePcmLookahead),
                 1, PlayerSettings.MaximumQueuePcmLookahead),
-            QueueReturnSeconds = Math.Clamp(Preferences.Default.Get("queue-return-seconds", defaults.QueueReturnSeconds),
+            QueueReturnSeconds = Math.Clamp(ReadSetting("queue-return-seconds", defaults.QueueReturnSeconds),
                 0, PlayerSettings.MaximumQueueReturnSeconds),
-            ScanReturnSeconds = Math.Clamp(Preferences.Default.Get("scan-return-seconds", defaults.ScanReturnSeconds),
+            ScanReturnSeconds = Math.Clamp(ReadSetting("scan-return-seconds", defaults.ScanReturnSeconds),
                 0, PlayerSettings.MaximumScanReturnSeconds),
-            ShowOnLockScreen = Preferences.Default.Get("show-player-on-lock-screen", defaults.ShowOnLockScreen),
-            HideStatusBar = Preferences.Default.Get("hide-status-bar", defaults.HideStatusBar),
-            WaveformOverview = Preferences.Default.Get("waveform-overview", defaults.WaveformOverview),
-            WaveformOverviewBeatGrid = Preferences.Default.Get("waveform-overview-beat-grid", defaults.WaveformOverviewBeatGrid),
+            ShowOnLockScreen = ReadSetting("show-player-on-lock-screen", defaults.ShowOnLockScreen),
+            HideStatusBar = ReadSetting("hide-status-bar", defaults.HideStatusBar),
+            WaveformOverview = ReadSetting("waveform-overview", defaults.WaveformOverview),
+            WaveformOverviewBeatGrid = ReadSetting("waveform-overview-beat-grid", defaults.WaveformOverviewBeatGrid),
             DetailedWaveform = (DeckWaveformMode)Math.Clamp(
-                Preferences.Default.Get("detailed-waveform-mode", (int)defaults.DetailedWaveform),
+                ReadSetting("detailed-waveform-mode", (int)defaults.DetailedWaveform),
                 0, (int)DeckWaveformMode.Transients),
-            WaveformDetailSeconds = Math.Clamp(Preferences.Default.Get("waveform-detail-seconds", defaults.WaveformDetailSeconds),
+            WaveformDetailSeconds = Math.Clamp(ReadSetting("waveform-detail-seconds", defaults.WaveformDetailSeconds),
                 PlayerSettings.MinimumWaveformDetailSeconds, PlayerSettings.MaximumWaveformDetailSeconds),
-            Theme = (PlayerTheme)Math.Clamp(Preferences.Default.Get("interface-theme", (int)defaults.Theme), 0, (int)PlayerTheme.Light),
-            NotificationPosition = (NotificationCorner)Math.Clamp(Preferences.Default.Get("notification-corner", (int)defaults.NotificationPosition), 0, (int)NotificationCorner.BottomRight),
-            PinnedNotificationSeconds = Math.Clamp(Preferences.Default.Get("notification-pinned-seconds", defaults.PinnedNotificationSeconds), 3, 60),
-            TransientNotificationSeconds = Math.Clamp(Preferences.Default.Get("notification-transient-seconds", defaults.TransientNotificationSeconds), 3, 60),
-            DarkBackground = (DarkBackground)Math.Clamp(Preferences.Default.Get("dark-background", (int)defaults.DarkBackground),
+            Theme = (PlayerTheme)Math.Clamp(ReadSetting("interface-theme", (int)defaults.Theme), 0, (int)PlayerTheme.Light),
+            NotificationPosition = (NotificationCorner)Math.Clamp(ReadSetting("notification-corner", (int)defaults.NotificationPosition), 0, (int)NotificationCorner.BottomRight),
+            PinnedNotificationSeconds = Math.Clamp(ReadSetting("notification-pinned-seconds", defaults.PinnedNotificationSeconds), 3, 60),
+            TransientNotificationSeconds = Math.Clamp(ReadSetting("notification-transient-seconds", defaults.TransientNotificationSeconds), 3, 60),
+            DarkBackground = (DarkBackground)Math.Clamp(ReadSetting("dark-background", (int)defaults.DarkBackground),
                 0, (int)DarkBackground.Amoled),
-            Palette = (PlayerPalette)Math.Clamp(Preferences.Default.Get("palette", (int)defaults.Palette), 0, (int)PlayerPalette.Mint),
+            Palette = (PlayerPalette)Math.Clamp(ReadSetting("palette", (int)defaults.Palette), 0, (int)PlayerPalette.Mint),
             CustomColors = new PlayerColors(
                 LoadPaletteColor("custom-palette-accent", defaults.CustomColors.Accent),
                 LoadPaletteColor("custom-palette-alternate", defaults.CustomColors.Alternate),
                 LoadPaletteColor("custom-palette-low", defaults.CustomColors.WaveLow),
                 LoadPaletteColor("custom-palette-mid", defaults.CustomColors.WaveMid)),
-            SpectrumColors = (SpectrumColorMode)Math.Clamp(Preferences.Default.Get("spectrum-colors", (int)defaults.SpectrumColors),
+            SpectrumColors = (SpectrumColorMode)Math.Clamp(ReadSetting("spectrum-colors", (int)defaults.SpectrumColors),
                 0, (int)SpectrumColorMode.Monochrome),
             SpectrumFrameRate = Enum.IsDefined(spectrumFrameRate) ? spectrumFrameRate : defaults.SpectrumFrameRate,
-            SpectrumLevelBrightness = Preferences.Default.Get("spectrum-level-brightness", defaults.SpectrumLevelBrightness),
+            SpectrumLevelBrightness = ReadSetting("spectrum-level-brightness", defaults.SpectrumLevelBrightness),
             SpectrumMinimumBrightnessPercent = Math.Clamp(
-                Preferences.Default.Get("spectrum-minimum-brightness", defaults.SpectrumMinimumBrightnessPercent), 0, 100),
+                ReadSetting("spectrum-minimum-brightness", defaults.SpectrumMinimumBrightnessPercent), 0, 100),
             SpectrumFullBrightnessPercent = Math.Clamp(
-                Preferences.Default.Get("spectrum-full-brightness", defaults.SpectrumFullBrightnessPercent), 1, 100),
+                ReadSetting("spectrum-full-brightness", defaults.SpectrumFullBrightnessPercent), 1, 100),
             SpectrumTopPaddingRows = Math.Clamp(
-                Preferences.Default.Get("spectrum-top-padding", defaults.SpectrumTopPaddingRows), 0, PlayerSettings.MaximumSpectrumPaddingRows),
+                ReadSetting("spectrum-top-padding", defaults.SpectrumTopPaddingRows), 0, PlayerSettings.MaximumSpectrumPaddingRows),
             SpectrumBottomPaddingRows = Math.Clamp(
-                Preferences.Default.Get("spectrum-bottom-padding", defaults.SpectrumBottomPaddingRows), 0, PlayerSettings.MaximumSpectrumPaddingRows),
+                ReadSetting("spectrum-bottom-padding", defaults.SpectrumBottomPaddingRows), 0, PlayerSettings.MaximumSpectrumPaddingRows),
             SpectrumWidthPercent = Math.Clamp(
-                Preferences.Default.Get("spectrum-width", defaults.SpectrumWidthPercent), 0, PlayerSettings.MaximumSpectrumWidthPercent),
-            ShowSpectrum = Preferences.Default.Get("show-spectrum", defaults.ShowSpectrum),
-            ShowPeaks = Preferences.Default.Get("show-peaks", defaults.ShowPeaks)
+                ReadSetting("spectrum-width", defaults.SpectrumWidthPercent), 0, PlayerSettings.MaximumSpectrumWidthPercent),
+            ShowSpectrum = ReadSetting("show-spectrum", defaults.ShowSpectrum),
+            ShowPeaks = ReadSetting("show-peaks", defaults.ShowPeaks)
         };
     }
 
@@ -142,9 +151,20 @@ internal static class PlayerPreferences
         Preferences.Default.Set("show-peaks", settings.ShowPeaks);
     }
 
-    private static Color LoadPaletteColor(string key, Color fallback)
+    private static T Read<T>(IPreferences store, string key, T fallback)
     {
-        var color = Color.FromInt(Preferences.Default.Get(key, fallback.ToInt()));
-        return color.Alpha == 1 ? color : fallback;
+        try
+        {
+            var stored = store.Get(key, fallback);
+            return stored is null ? fallback : stored;
+        }
+        catch (Exception failure) when (failure is InvalidCastException or FormatException or OverflowException
+#if ANDROID
+            or global::Java.Lang.ClassCastException
+#endif
+            )
+        {
+            return fallback;
+        }
     }
 }

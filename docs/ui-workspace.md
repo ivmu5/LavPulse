@@ -48,3 +48,9 @@ Window shutdown detaches external subscriptions, requests cancellation, and drai
 While the player is in the background, system notifications show running operations and up to eight recent results, including cancellation. The oldest completed result is removed first. A failed update of a terminal result clears any stale progress for that operation. Returning to the player dismisses the system notifications for that window.
 
 В фоне системные уведомления показывают активные операции и до восьми последних результатов, включая отмену. Сначала удаляется самый старый завершённый результат. Если финальное уведомление не удалось показать, устаревший прогресс этой операции удаляется. При возврате в плеер системные уведомления этого окна закрываются.
+
+## Stored player preferences / Сохранённые настройки плеера
+
+When a stored player or equalizer value has an incompatible type, loading uses the default for that key. Other keys keep their values and existing range validation. Saving continues to use the current preference keys and formats.
+
+Если сохранённая настройка плеера или эквалайзера имеет несовместимый тип, при загрузке используется значение по умолчанию для этого ключа. Остальные настройки сохраняют свои значения и прежнюю проверку диапазонов. Запись использует текущие ключи и форматы.
