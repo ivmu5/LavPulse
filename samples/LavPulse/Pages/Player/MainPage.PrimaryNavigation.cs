@@ -48,7 +48,7 @@ public sealed partial class MainPage
     {
         PlayerRouteKind.QueueEditor => _queueNavigation is null && _view.Panel is null,
         PlayerRouteKind.PaletteEditor => _paletteNavigation is null && _view.Panel is PlayerSettingsPanel,
-        PlayerRouteKind.ImportFolder => _view.Panel is TrackLibraryPanel,
+        PlayerRouteKind.ImportFolder => _importNavigation is null && _view.Panel is TrackLibraryPanel,
         _ => false
     };
 
@@ -74,6 +74,8 @@ public sealed partial class MainPage
                     previous == page.VisiblePrimaryPage && next is not null &&
                     (previous == next || previous == PrimaryPage.Home || next == PrimaryPage.Home) &&
                     (next != PrimaryPage.Library || !page._pickerOpen) &&
+                    (page._view.Panel is not TrackLibraryPanel library ||
+                        library.CanLeaveLibrary && !library.IsImportFolderOpen) &&
                     (transition.Action != UiNavigationAction.Forward ||
                         !page._primaryForwardSuppressed && !page._view.IsQueueEditorOpen);
             }, token).ConfigureAwait(false);
@@ -163,6 +165,8 @@ public sealed partial class MainPage
             page._primaryForwardSuppressed = false;
             if (previous is PlayerSettingsPanel || candidate is PlayerSettingsPanel)
                 page._paletteScopePanel = null;
+            if (previous is TrackLibraryPanel || candidate is TrackLibraryPanel)
+                page._importScopePanel = null;
             if (action == UiNavigationAction.Navigate)
                 page._forwardNavigation.Clear();
             if (candidate is not null)
