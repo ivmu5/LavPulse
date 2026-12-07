@@ -4,6 +4,17 @@ using Laveyana.Audio.Playback;
 
 namespace Laveyana.LavPulse.Controls;
 
+#if LAVPULSE_OWNED_WORKSPACE
+/// <summary>Data-only information replay; never contains a view, callback, or result session.</summary>
+public abstract record InformationReplay
+{
+    private InformationReplay() { }
+    public sealed record Text(string Title, string Body) : InformationReplay;
+    public sealed record Storage(TrackStorageReport Report) : InformationReplay;
+    public sealed record Analysis(TrackStorageReport Report, int Positive, int Negative) : InformationReplay;
+}
+#endif
+
 public sealed partial class PlayerView
 {
     private readonly Grid _informationHost = new() { IsVisible = false, IsClippedToBounds = true };
@@ -33,6 +44,24 @@ public sealed partial class PlayerView
 
     /// <summary>Submits an exact-page close; a supplied approval applies only to this command.</summary>
     public Func<View, Func<bool>?, Action?, CancellationToken, Task<bool>>? ManagedInformationCloseRequested { get; set; }
+
+    public InformationReplay? GetInformationReplay(View candidate) =>
+        (candidate as InformationPage)?.Replay;
+
+    public View CreateInformationReplayPage(InformationReplay replay, Action close) => replay switch
+    {
+        InformationReplay.Text text => CreateTextInformationPage(text.Title, text.Body, close),
+        InformationReplay.Storage storage => CreateStoragePage(storage.Report, close),
+        InformationReplay.Analysis analysis => CreateAnalysisInformationPage(analysis.Report,
+            analysis.Positive, analysis.Negative, close),
+        _ => throw new ArgumentOutOfRangeException(nameof(replay))
+    };
+
+    public void AbandonInformationCandidate(View candidate)
+    {
+        if (candidate is InformationPage page && !_informationHost.Children.Contains(page))
+            page.Abandon();
+    }
 
     public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationPageOpen(
         View candidate, View? expectedOrigin, Laveyana.Maui.UI.Core.IUiDispatcher owner,
@@ -71,8 +100,16 @@ public sealed partial class PlayerView
     /// <summary>Shows a report or history in the workspace with its own scrolling.</summary>
     public Task<bool> ShowInformationTextPageAsync(string title, string text, Action close,
         CancellationToken token, Action? opened = null) =>
-        PushBrowsableInformationPageAsync(new(title, new ScrollView { Content = MixerStyle.RoleLabel(text, MixerTextRole.Body) },
-            close), token, opened);
+        PushBrowsableInformationPageAsync(CreateTextInformationPage(title, text, close), token, opened);
+
+    private InformationPage CreateTextInformationPage(string title, string text, Action close) =>
+        new(title, new ScrollView { Content = MixerStyle.RoleLabel(text, MixerTextRole.Body) }, close)
+        {
+#if LAVPULSE_OWNED_WORKSPACE
+            // Retain a bounded snapshot, not an arbitrarily large diagnostic archive.
+            Replay = (long)title.Length + text.Length <= 32768 ? new InformationReplay.Text(title, text) : null
+#endif
+        };
 
     /// <summary>Returns to the preceding information page or the original player panel.</summary>
     public bool TryCloseInformationPage()
@@ -366,8 +403,8 @@ public sealed partial class PlayerView
                     case "related": if (showRelated is { } related) await related(); break;
                     case "storage": await PushBrowsableInformationPageAsync(CreateStoragePage(report, close), token); break;
                     case "analysis":
-                        await PushBrowsableInformationPageAsync(new("Анализ трека",
-                            new ScrollView { Content = CreateAnalysisDetails(report, positiveRatings, negativeRatings) }, close), token);
+                        await PushBrowsableInformationPageAsync(CreateAnalysisInformationPage(report,
+                            positiveRatings, negativeRatings, close), token);
                         break;
                 }
             }
@@ -501,6 +538,14 @@ public sealed partial class PlayerView
         static void Add(VerticalStackLayout target, string text) => target.Add(MixerStyle.RoleLabel(text, MixerTextRole.Body));
     }
 
+    private InformationPage CreateAnalysisInformationPage(TrackStorageReport report, int positive, int negative, Action close) =>
+        new("Анализ трека", new ScrollView { Content = CreateAnalysisDetails(report, positive, negative) }, close)
+        {
+#if LAVPULSE_OWNED_WORKSPACE
+            Replay = new InformationReplay.Analysis(report, positive, negative)
+#endif
+        };
+
     private InformationPage CreateStoragePage(TrackStorageReport report, Action close, Action? onClosed = null)
     {
         var body = new VerticalStackLayout { Spacing = 9 };
@@ -519,7 +564,14 @@ public sealed partial class PlayerView
             : "Размеры указаны по длине файлов. Общие файлы хранятся для всей медиатеки.", MixerTextRole.Hint));
         if (onClosed is not null)
             body.Add(new MixerDisclosure("Результаты анализа", () => CreateAnalysisDetails(report)));
-        return new("Хранилище трека", new ScrollView { Content = body }, close) { Chart = chart, OnClosed = onClosed };
+        return new("Хранилище трека", new ScrollView { Content = body }, close)
+        {
+            Chart = chart, OnClosed = onClosed,
+#if LAVPULSE_OWNED_WORKSPACE
+            // Awaited storage pages are result-bearing and must never replay.
+            Replay = onClosed is null ? new InformationReplay.Storage(report) : null
+#endif
+        };
     }
 
     /// <summary>Opens related recordings in the existing virtualized catalogue browser.</summary>
@@ -552,6 +604,9 @@ public sealed partial class PlayerView
         public Action? ManagedBack { get; set; }
         public Action? ManagedClosed { get; set; }
         public Action? OnAbandoned { get; init; }
+#if LAVPULSE_OWNED_WORKSPACE
+        public InformationReplay? Replay { get; init; }
+#endif
         public bool WasAttached { get; set; }
         private bool _abandoned;
         public void RequestBack() => (ManagedBack ?? _back)();
