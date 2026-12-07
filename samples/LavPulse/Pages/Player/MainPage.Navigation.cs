@@ -81,19 +81,36 @@ public sealed partial class MainPage
 
     private bool TryNavigateForwardCore()
     {
-        if (_closed || !_windowVisible || _view.HasActionOverlay) return false;
-        if (_forwardNavigation.IsReopening) return true;
-        if (_forwardNavigation.Begin() is not { } attempt) return false;
+        var route = NavigateForwardCoreAsync();
+        if (route.IsCompletedSuccessfully) return route.Result;
+        // The legacy synchronous entry point still consumes an admitted async request.
+        _ = ObserveForwardAsync(route);
+        return true;
+    }
+
+    private async Task ObserveForwardAsync(ValueTask<bool> route)
+    {
+        try { await route; }
+        catch (Exception failure)
+        {
+            if (!_closed) RecordDiagnosticFailure("ui.navigation-forward", failure);
+        }
+    }
+
+    private ValueTask<bool> NavigateForwardCoreAsync()
+    {
+        if (_closed || !_windowVisible || _view.HasActionOverlay) return ValueTask.FromResult(false);
+        if (_forwardNavigation.IsReopening) return ValueTask.FromResult(true);
+        if (_forwardNavigation.Begin() is not { } attempt) return ValueTask.FromResult(false);
 
         if (attempt.Route is { Kind: PlayerRouteKind.ImportFolder, Folder: { } folder })
         {
             if (_view.Panel is not TrackLibraryPanel library)
             {
                 _forwardNavigation.Complete(attempt, false);
-                return false;
+                return ValueTask.FromResult(false);
             }
-            _ = ReopenImportFolderAsync(library, folder, attempt);
-            return true;
+            return new ValueTask<bool>(ReopenImportFolderAsync(library, folder, attempt));
         }
 
         bool opened = false;
@@ -109,7 +126,7 @@ public sealed partial class MainPage
                 PlayerRouteKind.PaletteEditor => _view.Panel is PlayerSettingsPanel panel && panel.TryOpenPaletteEditor(),
                 _ => false
             };
-            return opened;
+            return ValueTask.FromResult(opened);
         }
         finally
         {
@@ -118,7 +135,7 @@ public sealed partial class MainPage
         }
     }
 
-    private async Task ReopenImportFolderAsync(TrackLibraryPanel library, Laveyana.Audio.Playback.TrackFolderSource folder,
+    private async Task<bool> ReopenImportFolderAsync(TrackLibraryPanel library, Laveyana.Audio.Playback.TrackFolderSource folder,
         PlayerForwardHistory.Attempt attempt)
     {
         bool opened = false;
@@ -132,6 +149,8 @@ public sealed partial class MainPage
             if (!_closed) RecordDiagnosticFailure("ui.navigation-forward", failure);
         }
         finally { _forwardNavigation.Complete(attempt, opened); }
+        // Even a failed read consumed this command; the history entry is still available.
+        return true;
     }
 
     private void RecordOpeningScreen()
