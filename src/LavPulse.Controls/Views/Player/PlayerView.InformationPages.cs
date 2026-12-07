@@ -17,6 +17,27 @@ public sealed partial class PlayerView
     /// <summary>Whether the current panel is an information page.</summary>
     public bool IsInformationPageOpen => CurrentInformationPage is not null;
 
+    /// <summary>Checks an exact information page without removing it or completing its result.</summary>
+    public async Task<bool> CanCloseInformationPageAsync(View expected, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (CurrentInformationPage is not { } page || !ReferenceEquals(page, expected)) return false;
+        bool allowed = page.Departure is null || await page.Departure.CanLeaveAsync(token);
+        token.ThrowIfCancellationRequested();
+        return allowed && ReferenceEquals(CurrentInformationPage, page);
+    }
+
+#if LAVPULSE_OWNED_WORKSPACE
+    /// <summary>Prepares removal of the exact approved page; the coordinator owns commit.</summary>
+    public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationPageClose(
+        View expected, Laveyana.Maui.UI.Core.IUiDispatcher owner)
+    {
+        if (CurrentInformationPage is not { } page || !ReferenceEquals(page, expected))
+            throw new InvalidOperationException("The information page is no longer current.");
+        return new InformationNavigationActivation(owner, PrepareInformationPagePop(page));
+    }
+#endif
+
     /// <summary>Runs the same Back action as the current page header.</summary>
     public bool TryNavigateInformationBack()
     {
@@ -428,6 +449,7 @@ public sealed partial class PlayerView
         public Action? OnClosed { get; init; }
         public Func<bool>? UnfocusSearch { get; init; }
         public Action RequestBack { get; }
+        public InformationDepartureGuard? Departure { get; init; }
         public WorkspacePageState? SavedState { get; set; }
 
         public InformationPage(string title, View content, Action close, View? footer = null)
