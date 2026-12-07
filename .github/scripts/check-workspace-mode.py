@@ -52,3 +52,32 @@ with tempfile.TemporaryDirectory() as directory:
             if (values["EnableOwnedWorkspace"] == "true") != owned or symbol != owned:
                 raise SystemExit(f"{name}: wrong mode or compile symbol: {values}")
         print(f"OK: {name}")
+
+    # Exercise the new API independently from the existing workspace switch.
+    for name, version, mode, source, opt_in, expected, symbol in [
+        ("published old package stays compatible", "1.26.12.3", "true", "", "", True, False),
+        ("new package enables candidate APIs", "1.26.12.4", "true", "", "", True, True),
+        ("legacy mode excludes candidate APIs", "1.26.12.4", "false", "", "", True, False),
+        ("older package rejects explicit new API opt-in", "1.26.12.3", "true", "", "true", False, False),
+        ("compatible source explicit opt-in", "1.26.12.3", "true", "candidate-source", "true", True, True),
+        ("source without opt-in stays compatible", "1.26.12.4", "true", "candidate-source", "", True, False),
+        ("new package explicit opt-out", "1.26.12.4", "true", "", "false", True, False),
+    ]:
+        args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
+                f"-p:LaveyanaMauiUiVersion={version}", f"-p:EnableOwnedWorkspace={mode}",
+                f"-p:LaveyanaMauiUiSource={source}", "-p:UseSharedLaveyanaUi=true"]
+        if opt_in:
+            args.append(f"-p:EnableSharedUi126124={opt_in}")
+        result = subprocess.run(args + ["-t:ValidateOwnedWorkspaceDependencies"], cwd=ROOT, env=clean_env,
+                                text=True, capture_output=True)
+        if (result.returncode == 0) != expected:
+            raise SystemExit(f"{name}: unexpected validation {result.returncode}\n{result.stdout}\n{result.stderr}")
+        if not expected and "EnableSharedUi126124 requires" not in result.stdout + result.stderr:
+            raise SystemExit(f"{name}: wrong validation error\n{result.stdout}\n{result.stderr}")
+        if expected:
+            evaluation = subprocess.run(args + ["-getProperty:EnableSharedUi126124,DefineConstants"],
+                                        cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
+            values = json.loads(evaluation.stdout)["Properties"]
+            if ("LAVPULSE_SHARED_UI_126124" in values["DefineConstants"].split(";")) != symbol:
+                raise SystemExit(f"{name}: wrong candidate API symbol: {values}")
+        print(f"OK: {name}")
