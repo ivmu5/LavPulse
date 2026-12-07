@@ -36,3 +36,9 @@ Consecutive additions from the saved library extend one transient notification. 
 The queue publishes a read-only row order for the player and editor. Playback position and metadata refresh reuse that order. Successful additions, removals and moves publish a new order so a current search or sort can rebuild its index. The list retains rows by track identity and reuses the visible views. When a successor change fails, the queue restores its previous order and playback boundary.
 
 Очередь передаёт плееру и редактору снимок порядка треков. Обновление позиции воспроизведения и метаданных использует тот же снимок. После успешного добавления, удаления или перемещения редактор получает новый порядок и обновляет индекс текущего поиска или сортировки. Список переиспользует видимые строки по идентификатору трека. Если не удаётся переключить следующий трек, очередь восстанавливает прежний порядок и границу воспроизведения.
+
+## Window shutdown / Закрытие окна
+
+Window shutdown detaches external subscriptions, requests cancellation, and drains navigation, playback, analysis and pending saves. Failure in a visual cleanup step is recorded while subsequent cleanup continues. The page releases its compatibility notification host, and the owned Workspace releases the host it adopted. Shutdown errors are recorded before diagnostic storage closes.
+
+При закрытии окна приложение снимает внешние подписки, запрашивает отмену и ждёт окончания навигации, воспроизведения, анализа и сохранения. Ошибка при закрытии визуального компонента записывается, остальные операции очистки продолжаются. Страница освобождает совместимый хост уведомлений, а управляемый Workspace освобождает переданный ему хост. Ошибки завершения записываются перед закрытием диагностики.

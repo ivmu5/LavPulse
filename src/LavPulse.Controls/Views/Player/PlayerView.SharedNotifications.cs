@@ -163,4 +163,15 @@ public sealed partial class PlayerView
         _operations.Clear();
         _notificationHost?.ClearNotifications();
     }
+
+    /// <summary>Releases the notification host when the player owns its lifetime.</summary>
+    public void ReleaseNotifications()
+    {
+        var host = _notificationHost;
+        _notificationHost = null;
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_notificationsOwnedByWorkspace) return;
+#endif
+        host?.Dispose();
+    }
 }

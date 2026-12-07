@@ -87,61 +87,84 @@ public sealed partial class MainPage
     private async Task CloseCoreAsync()
     {
         _closed = true;
+        var failures = new List<Exception>();
+
+        void Finish(Action step)
+        {
+            try { step(); }
+            catch (Exception failure) { failures.Add(failure); }
+        }
+
+#if LAVPULSE_OWNED_WORKSPACE
+        Task StopNavigation()
+        {
+            try { return _navigationInput?.StopAsync() ?? Task.CompletedTask; }
+            catch (Exception failure) { return Task.FromException(failure); }
+        }
+#endif
+
 #if !LAVPULSE_OWNED_WORKSPACE
         _forwardNavigation.Clear();
 #endif
-        StopPerformanceRun();
-        _view.TryDismissActionOverlay();
         _trackStore.TrackStorageChanged -= OnTrackStorageChanged;
-        try { SaveOpenEqualizer(); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-        if (_view.Panel is TrackLibraryPanel library) library.Cancel();
-        try { _lifetime.Cancel(); }
-        catch (AggregateException error) { System.Diagnostics.Debug.WriteLine(error); }
-        CloseOperationNotifications();
-        _view.ClearNotifications();
-        SetSelection(null, null);
-        _positions.Stop();
-        _view.ResetAnimations();
-        StopPlayback();
+        _systemPlayback.CommandReceived -= OnSystemPlaybackCommand;
+        Finish(StopPerformanceRun);
+        Finish(() => _view.TryDismissActionOverlay());
+        Finish(SaveOpenEqualizer);
+        if (_view.Panel is TrackLibraryPanel library) Finish(library.Cancel);
+        Finish(() => _lifetime.Cancel());
+        Finish(CloseOperationNotifications);
+        Finish(_view.ClearNotifications);
+        Finish(() => SetSelection(null, null));
+        Finish(_positions.Stop);
+        Finish(_view.ResetAnimations);
+        Finish(StopPlayback);
+
+        var workers = Task.WhenAll(
+#if LAVPULSE_OWNED_WORKSPACE
+            StopNavigation(),
+#endif
+            _worker ?? Task.CompletedTask, _coverAnimation ?? Task.CompletedTask, _analysisWorker,
+            _restoreQueue ?? Task.CompletedTask, AwaitImportSavesAsync(), _pendingBeatWrites, _libraryNotificationScan
+#if WINDOWS
+            , _reportExportWorker
+#endif
+            );
         try
         {
-            await Task.WhenAll(
-#if LAVPULSE_OWNED_WORKSPACE
-                _navigationInput?.StopAsync() ?? Task.CompletedTask,
-#endif
-                _worker ?? Task.CompletedTask, _coverAnimation ?? Task.CompletedTask, _analysisWorker,
-                _restoreQueue ?? Task.CompletedTask, AwaitImportSavesAsync(), _pendingBeatWrites, _libraryNotificationScan
-#if WINDOWS
-                , _reportExportWorker
-#endif
-                );
+            await workers;
         }
-        catch (Exception)
+        catch (Exception) when (workers.IsFaulted)
         {
-            // Cleanup must also run after cancellation or an output failure.
+            failures.AddRange(workers.Exception!.Flatten().InnerExceptions);
         }
+        catch (OperationCanceledException) when (workers.IsCanceled) { }
         finally
         {
-            _systemPlayback.CommandReceived -= OnSystemPlaybackCommand;
-            try { _systemPlayback.Dispose(); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-            // All navigation operations were joined above; no rollback can now
-            // resurrect a forcibly removed information page.
-            try { while (_view.TryCloseInformationPage()) { } }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-            // All implementations Dispose by stopping their integration.
-            // Always release the independent audio/library resources as well.
-            try { _playback.Dispose(); }
+            Finish(_systemPlayback.Dispose);
+            // Navigation has drained and can no longer restore retired pages.
+            Finish(() => { while (_view.TryCloseInformationPage()) { } });
+            Finish(_playback.Dispose);
+            Finish(_view.ReleaseNotifications);
+            try { await _library.CloseAsync(); }
+            catch (Exception failure) { failures.Add(failure); }
             finally
             {
-                try { await _library.CloseAsync(); }
+                try
+                {
+                    try
+                    {
+                        foreach (var failure in failures) RecordDiagnosticFailure("window.shutdown", failure);
+                    }
+                    finally { await CloseDiagnosticsAsync(); }
+                }
                 finally
                 {
-                    try { await CloseDiagnosticsAsync(); }
-                    finally { _lifetime.Dispose(); }
+                    _lifetime.Dispose();
                 }
             }
         }
+
+        if (failures.Count != 0) throw new AggregateException("Player window shutdown reported failures.", failures);
     }
 }
