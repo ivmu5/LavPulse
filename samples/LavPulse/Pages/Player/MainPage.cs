@@ -101,7 +101,9 @@ public sealed partial class MainPage : ContentPage
         _view.EqualizerToggled += ToggleEqualizer;
         _view.SettingsRequested += () => OpenSettings();
         _view.LibraryRequested += () => OpenTrackLibrary();
+#if !LAVPULSE_OWNED_WORKSPACE
         _view.QueueEditingChanged += OnQueueEditingChanged;
+#endif
         _view.RecommendationsSelected += SelectRecommendations;
         _view.QueueRequested += async file => await ChooseAsync(file);
         _view.HistoryRequested += async file => await ReplayHistoryAsync(file);
