@@ -32,6 +32,7 @@ public sealed partial class MainPage
             navigation.Root.Snapshot.Current?.Page.Get(PrimaryKey) != PrimaryPage.Library ||
             !panel.CanNavigateImport || navigation.OutstandingCount != 0) return;
 
+        if (IsInformationReplayBase) RetireInformationBranch();
         _importRequestPending = true;
         var previousPanel = _importScopePanel;
         _importScopePanel = panel;
