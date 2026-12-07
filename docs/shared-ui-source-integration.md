@@ -74,3 +74,12 @@ In the source-only owned workspace mode, the active library page exports its exi
 ## M03b2 — навигация и действия медиатеки
 
 В режиме Workspace из исходников существующие списки навигации и операций медиатеки передаются в секции Navigation и Actions, когда помещаются симметричные боковые области. Представления не дублируются. При уменьшении окна или смене страницы они возвращаются в панель; компактные действия остаются доступны. Сохраняются прежняя суммарная ширина и центральная область. Проверки перебирают ширины 320–3840 DIP при трёх высотах. Настройки, редактор очереди, уведомления и обычная NuGet-сборка пока не меняются. Нужна проверка на реальных устройствах.
+
+
+## M03b3 — settings navigation and actions
+
+The same workspace rail hosts now serve the active settings panel. Wide layouts reuse the existing section navigation ScrollView and Reset button in Navigation and Actions. Save/Cancel remain in the central footer. Compact layouts return both views to their original containers and use the existing one/two-column policy. Pending numeric edits are committed before native reparenting; the active section view and draft settings are retained, not rebuilt. The geometry policy and its existing portable sweep are shared with the library page. Route switches clear the prior owner's controls before assigning the next owner. The normal NuGet build remains unchanged. Native scroll retention, keyboard focus and pending input across resizing still require device verification.
+
+## M03b3 — боковые секции настроек
+
+Секции Navigation и Actions используются и на странице настроек. При достаточной ширине в них переносятся существующие ScrollView разделов и кнопка сброса. Сохранение и отмена остаются в центральной области. В компактном режиме контролы возвращаются в исходные контейнеры. Числовые поля фиксируются до переподключения; активный редактор и черновик настроек не пересоздаются. Общая геометрия проверяется существующим набором переносимых тестов. Реальное сохранение фокуса и прокрутки требует проверки на устройствах. NuGet-сборка пока неизменна.
