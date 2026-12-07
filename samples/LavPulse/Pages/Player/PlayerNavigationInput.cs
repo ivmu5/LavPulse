@@ -39,7 +39,7 @@ internal sealed class PlayerNavigationInput : IDisposable
         IDisposable Register(UiInputLayer layer, UiInputAction action, Func<bool> callback) =>
             Router.Register(layer, (input, token) =>
             {
-                if (Volatile.Read(ref _disposed) != 0 || !available() || token.IsCancellationRequested)
+                if (Volatile.Read(ref _disposed) != 0 || _stopping.IsCancellationRequested || !available() || token.IsCancellationRequested)
                     return ValueTask.FromResult(new UiInputOutcome(UiInputStatus.Cancelled));
                 return ValueTask.FromResult(new UiInputOutcome(input.Action == action && callback()
                     ? UiInputStatus.Handled : UiInputStatus.NotHandled));
