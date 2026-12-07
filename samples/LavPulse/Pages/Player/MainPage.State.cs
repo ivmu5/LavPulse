@@ -87,6 +87,7 @@ public sealed partial class MainPage
     private async Task CloseCoreAsync()
     {
         _closed = true;
+        _forwardNavigation.Clear();
         StopPerformanceRun();
         _view.TryDismissActionOverlay();
         _trackStore.TrackStorageChanged -= OnTrackStorageChanged;
