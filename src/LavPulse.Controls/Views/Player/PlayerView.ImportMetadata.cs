@@ -436,14 +436,35 @@ public sealed partial class PlayerView
             Refresh();
             if (scroll.ScrollY != offsets[selected]) await scroll.ScrollToAsync(0, offsets[selected], animated: false);
         }
+        string? committedChoice = null;
+        bool finishing = false;
         void FinishEditor(string? choice)
         {
-            if (!ReferenceEquals(_trackEditorResult, completion)) return;
-            // Resolve before removing the page so its close callback cannot overwrite Save.
-            completion.TrySetResult(choice);
-            while (editorPage is not null && _informationHost.Children.Contains(editorPage))
+            if (finishing || !ReferenceEquals(_trackEditorResult, completion)) return;
+            finishing = true;
+            committedChoice = choice;
+            try
             {
-                if (!TryCloseInformationPage()) break;
+                // Only OnClosed can acknowledge the result, after the editor's
+                // actual visual removal. A failed pop leaves the draft editable.
+                while (editorPage is not null && _informationHost.Children.Contains(editorPage))
+                {
+                    if (!TryCloseInformationPage()) break;
+                }
+            }
+            catch (Exception failure)
+            {
+                System.Diagnostics.Debug.WriteLine(failure);
+                if (ReferenceEquals(CurrentInformationPage, editorPage))
+                {
+                    try { _ = NotifyActionAsync("Редактор трека", "Не удалось закрыть редактор. " + failure.Message); }
+                    catch (Exception reporting) { System.Diagnostics.Debug.WriteLine(reporting); }
+                }
+            }
+            finally
+            {
+                committedChoice = null;
+                finishing = false;
             }
         }
         bool confirmingDiscard = false;
@@ -474,7 +495,7 @@ public sealed partial class PlayerView
             OnClosed = () =>
             {
                 if (ReferenceEquals(_trackEditorResult, completion)) _trackEditorResult = null;
-                completion.TrySetResult(null);
+                completion.TrySetResult(committedChoice);
             }
         };
         _trackEditorResult = completion;
