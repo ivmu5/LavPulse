@@ -61,6 +61,9 @@ internal sealed partial class TrackQueueView : Grid
 
     internal event Action<bool>? AnimationChanged;
     internal event Action<bool>? EditingChanged;
+#if LAVPULSE_OWNED_WORKSPACE
+    internal Action<bool>? EditorChangeRequested { get; set; }
+#endif
     internal event Action? LibraryRequested;
     internal bool IsEditing { get; private set; }
 
@@ -107,7 +110,7 @@ internal sealed partial class TrackQueueView : Grid
         _feedSelector = CreateFeedSelector();
         _editorDone.IsVisible = false;
         _editorDone.HorizontalOptions = LayoutOptions.Fill;
-        _editorDone.Clicked += (_, _) => CloseEditor();
+        _editorDone.Clicked += (_, _) => RequestEditorChange(false);
         _clearQueue.HorizontalOptions = LayoutOptions.End;
         _clearQueue.IsEnabled = false;
         SemanticProperties.SetDescription(_clearQueue, "Очистить очередь");
@@ -116,7 +119,7 @@ internal sealed partial class TrackQueueView : Grid
             if (IsEditing && CanEditRows && _dragging is null && _tracks.Count > 0)
                 ClearRequested?.Invoke();
         };
-        _editToolbar = new ListEditToolbar(false, () => CloseEditor(), ExecuteSelectionActionAsync);
+        _editToolbar = new ListEditToolbar(false, () => RequestEditorChange(false), ExecuteSelectionActionAsync);
         _editToolbar.SizeChanged += (_, _) => UpdateQueueViewport();
         UpdateEditorActions();
         var title = MixerStyle.Label("Редактор очереди", MixerStyle.PhoneFont(19, 16), bold: true);
@@ -452,7 +455,7 @@ internal sealed partial class TrackQueueView : Grid
         _queueTab.Clicked += (_, _) =>
         {
             if (_showRecommendations) SelectRecommendations(false);
-            else OpenEditor();
+            else RequestEditorChange(true);
         };
         _recommendationsTab.Clicked += (_, _) => SelectRecommendations(true);
         var library = MixerStyle.IconButton("player_folder.png", 44);
@@ -571,6 +574,51 @@ internal sealed partial class TrackQueueView : Grid
         foreach(var row in _queueScroll.RealizedRows)
             if(row.IsActivePlayback && _queueScroll.IsInViewport(row.Index)) row.InvalidateSpectrum();
     }
+
+    private void RequestEditorChange(bool editing)
+    {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (EditorChangeRequested is { } request)
+        {
+            request(editing);
+            return;
+        }
+#endif
+        if (editing) OpenEditor();
+        else CloseEditor();
+    }
+
+#if LAVPULSE_OWNED_WORKSPACE
+    // A provisional close must not discard the editor selection or saved viewport
+    // if the navigation engine cancels after applying the change.
+    internal Action CaptureEditorRestore()
+    {
+        bool editing = IsEditing, recommendations = _showRecommendations, deleting = _deletingTracks;
+        var checkedTracks = _checkedTracks.ToArray();
+        double offset = _queueScroll.ScrollY, playerOffset = _playerOffset;
+        long? playerInteraction = _lastPlayerInteraction, editorInteraction = _lastEditorInteraction;
+        return () =>
+        {
+            if (IsEditing != editing) SetEditing(editing);
+            SelectRecommendations(recommendations);
+            _checkedTracks.Clear();
+            _checkedTracks.UnionWith(checkedTracks.Where(_tracks.Contains));
+            _deletingTracks = editing && deleting;
+            _playerOffset = playerOffset;
+            _lastPlayerInteraction = playerInteraction;
+            _lastEditorInteraction = editorInteraction;
+            _followingTrack = false;
+            _restorePlayerOffset = offset;
+            _switchingViewport = true;
+            UpdateEditorActions();
+            _queueScroll.Refresh(force: true);
+            ScheduleQueuePosition();
+            ArmQueueReturn();
+        };
+    }
+
+    internal bool CanChangeEditor => _dragging is null && !_selectionActionRunning;
+#endif
 
     internal bool OpenEditor()
     {
