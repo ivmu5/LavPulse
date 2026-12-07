@@ -192,8 +192,8 @@ public sealed partial class MainPage
         public ValueTask ApplyAsync(CancellationToken token) => owner.InvokeAsync(() =>
         {
             token.ThrowIfCancellationRequested();
-            if (page._closed || !ReferenceEquals(page._view.Panel, previous))
-                throw new InvalidOperationException("The previous primary panel changed before apply.");
+            if (page._closed || page._view.HasActionOverlay || !ReferenceEquals(page._view.Panel, previous))
+                throw new InvalidOperationException("The previous primary panel changed or an overlay opened before apply.");
             ++page._informationRequest;
             activation.Apply();
             _applied = true;
