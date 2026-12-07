@@ -1,4 +1,5 @@
 #if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Audio.Playback;
 using Laveyana.LavPulse.Controls;
 using Laveyana.Maui.UI.Core;
 using Laveyana.Maui.UI.Input;
@@ -8,10 +9,12 @@ namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
-    private enum PrimaryPage { Home, Library, Settings, Equalizer }
+    private enum PrimaryPage { Home, Library, Settings, Equalizer, ReportMarker }
     private static readonly UiPageKey<PrimaryPage> PrimaryKey = new("player.primary");
     private UiNavigationService? _primaryNavigation;
     private bool _primaryForwardSuppressed;
+    private ReportMarkerRequest? _pendingReportMarker;
+    private sealed record ReportMarkerRequest(CachedTrack Track, long Position, TrackMarkMode Mode);
 
     private UiNavigationScope CreatePrimaryScope(IUiDispatcher owner) =>
         new(new PrimaryPresenter(this, owner), new UiNavigationOptions
@@ -24,7 +27,8 @@ public sealed partial class MainPage
 
     private bool RequestPrimaryPanel(PrimaryPage destination)
     {
-        if (_closed || _view.Panel is not null || _primaryNavigation is not { } navigation) return false;
+        if (_closed || _view.Panel is not null || _pendingReportMarker is not null ||
+            _primaryNavigation is not { } navigation) return false;
         _ = ObservePrimaryNavigationAsync(navigation.NavigateAsync(PrimaryKey.At(destination),
             UiNavigationTarget.Root, cancellationToken: _lifetime.Token));
         return true;
@@ -44,13 +48,23 @@ public sealed partial class MainPage
         }
     }
 
-    private bool CanReplayChild(PlayerRoute route) => route.Kind switch
+    private async Task RequestReportMarkerAsync(CachedTrack track, long position, TrackMarkMode mode)
     {
-        PlayerRouteKind.QueueEditor => _queueNavigation is null && _view.Panel is null,
-        PlayerRouteKind.PaletteEditor => _paletteNavigation is null && _view.Panel is PlayerSettingsPanel,
-        PlayerRouteKind.ImportFolder => _importNavigation is null && _view.Panel is TrackLibraryPanel,
-        _ => false
-    };
+        if (_closed || _view.Panel is not null || _pendingReportMarker is not null ||
+            _primaryNavigation is not { } navigation || navigation.OutstandingCount != 0 ||
+            navigation.Root.Snapshot.Current?.Page.Get(PrimaryKey) != PrimaryPage.Home) return;
+        var request = new ReportMarkerRequest(track, position, mode);
+        _pendingReportMarker = request;
+        try
+        {
+            await ObservePrimaryNavigationAsync(navigation.NavigateAsync(PrimaryKey.At(PrimaryPage.ReportMarker),
+                UiNavigationTarget.Root, cancellationToken: _lifetime.Token));
+        }
+        finally
+        {
+            if (ReferenceEquals(_pendingReportMarker, request)) _pendingReportMarker = null;
+        }
+    }
 
     private PrimaryPage? VisiblePrimaryPage => _view.Panel switch
     {
@@ -58,6 +72,7 @@ public sealed partial class MainPage
         TrackLibraryPanel => PrimaryPage.Library,
         PlayerSettingsPanel => PrimaryPage.Settings,
         EqualizerPanel => PrimaryPage.Equalizer,
+        TrackReportMarkPanel => PrimaryPage.ReportMarker,
         _ => null
     };
 
@@ -74,6 +89,8 @@ public sealed partial class MainPage
                     previous == page.VisiblePrimaryPage && next is not null &&
                     (previous == next || previous == PrimaryPage.Home || next == PrimaryPage.Home) &&
                     (next != PrimaryPage.Library || !page._pickerOpen) &&
+                    (next != PrimaryPage.ReportMarker || transition.Action == UiNavigationAction.Navigate &&
+                        page._pendingReportMarker is not null) &&
                     (page._view.Panel is not TrackLibraryPanel library ||
                         library.CanLeaveLibrary && !library.IsImportFolderOpen) &&
                     (transition.Action != UiNavigationAction.Forward ||
@@ -108,13 +125,16 @@ public sealed partial class MainPage
                     PrimaryPage.Library => page.CreateTrackLibraryPanel(),
                     PrimaryPage.Settings => page.CreateSettingsPanel(),
                     PrimaryPage.Equalizer => page.CreateEqualizerPanel(),
+                    PrimaryPage.ReportMarker when transition.Action == UiNavigationAction.Navigate &&
+                        page._pendingReportMarker is { } request =>
+                        page.CreateReportMarkerPanel(request.Track, request.Position, request.Mode),
                     _ => throw new ArgumentOutOfRangeException(nameof(next))
                 };
                 try
                 {
                     var prior = page._view.Panel;
                     prepared = new PrimaryActivation(owner, page, page.PreparePrimaryPanel(candidate),
-                        prior, candidate, start, transition.Action);
+                        prior, candidate, start);
                 }
                 catch
                 {
@@ -134,8 +154,7 @@ public sealed partial class MainPage
     }
 
     private sealed class PrimaryActivation(IUiDispatcher owner, MainPage page,
-        PlayerPanelActivation<View> activation, View? previous, View? candidate, long start,
-        UiNavigationAction action) : IUiNavigationActivation
+        PlayerPanelActivation<View> activation, View? previous, View? candidate, long start) : IUiNavigationActivation
     {
         private bool _applied, _disposed;
 
@@ -162,15 +181,14 @@ public sealed partial class MainPage
             activation.Dispose();
             if (!_applied || page._closed) return;
             // The navigation engine publishes its snapshot before disposing the activation.
-            page._primaryForwardSuppressed = false;
+            // Report markers are one-shot editors; history cannot reopen a finished draft.
+            page._primaryForwardSuppressed = previous is TrackReportMarkPanel;
             // Never reopen an information report against a replacement parent.
             page.RetireInformationBranch();
             if (previous is PlayerSettingsPanel || candidate is PlayerSettingsPanel)
                 page._paletteScopePanel = null;
             if (previous is TrackLibraryPanel || candidate is TrackLibraryPanel)
                 page._importScopePanel = null;
-            if (action == UiNavigationAction.Navigate)
-                page._forwardNavigation.Clear();
             if (candidate is not null)
             {
                 // Leaving Home retires its editor branch; no stale child Forward can
