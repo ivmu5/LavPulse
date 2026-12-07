@@ -60,6 +60,9 @@ public sealed partial class MainPage
         if (_view.Panel is null) return _view.TryNavigateQueueBack();
         if (_view.Panel is TrackLibraryPanel library && library.TryNavigateBack()) return true;
         if (_view.Panel is PlayerSettingsPanel settings && settings.TryClosePaletteEditor()) return true;
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_primaryNavigation is not null) return false; // The root scope handles primary Back.
+#endif
         ClosePanel();
         return true;
     }
@@ -101,6 +104,12 @@ public sealed partial class MainPage
     {
         if (_closed || !_windowVisible || _view.HasActionOverlay) return ValueTask.FromResult(false);
         if (_forwardNavigation.IsReopening) return ValueTask.FromResult(true);
+#if LAVPULSE_OWNED_WORKSPACE
+        // Primary routes belong to the library. A retained child entry can only
+        // replay inside its currently displayed parent.
+        if (_primaryNavigation is not null && _forwardNavigation.Peek() is { } pending &&
+            !CanReplayChild(pending)) return ValueTask.FromResult(false);
+#endif
         if (_forwardNavigation.Begin() is not { } attempt) return ValueTask.FromResult(false);
 
         if (attempt.Route is { Kind: PlayerRouteKind.ImportFolder, Folder: { } folder })
@@ -155,11 +164,21 @@ public sealed partial class MainPage
 
     private void RecordOpeningScreen()
     {
-        if (!_navigatingForward) _forwardNavigation.Clear();
+        if (!_navigatingForward)
+        {
+            _forwardNavigation.Clear();
+#if LAVPULSE_OWNED_WORKSPACE
+            if (_primaryNavigation is not null && _view.Panel is null)
+                _primaryForwardSuppressed = true;
+#endif
+        }
     }
 
     private void RecordClosingPanel(View panel)
     {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_primaryNavigation is not null) return;
+#endif
         switch (panel)
         {
             case TrackLibraryPanel: _forwardNavigation.Push(new(PlayerRouteKind.Library)); break;
