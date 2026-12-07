@@ -236,6 +236,7 @@ internal static partial class Program
         CheckCoordinatedInputAsync().GetAwaiter().GetResult();
         CheckManagedPrimaryHistoryAsync().GetAwaiter().GetResult();
         CheckManagedQueueScopeAsync().GetAwaiter().GetResult();
+        CheckManagedPaletteScopeAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -363,6 +364,58 @@ internal static partial class Program
             Require((await service.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
                 rootPresenter.Visible == "panel" && queuePresenter.Visible == "playback",
                 "Retired queue branch intercepted primary Forward.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private static async Task CheckManagedPaletteScopeAsync()
+    {
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("palette-scope-test");
+        var home = key.At("home");
+        var settings = key.At("settings");
+        var normal = key.At("normal");
+        var editing = key.At("editing");
+        var rootPresenter = new TestPrimaryPresenter(key);
+        var palettePresenter = new TestPrimaryPresenter(key);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter, new()
+        { StartPage = home, HomePage = home, HistoryLimit = 2 });
+        bool enabled = true, dropdown = false;
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () =>
+            {
+                if (!dropdown) return false; // Palette is a navigation-owned overlay, not a generic dismissal.
+                dropdown = false;
+                return true;
+            }, () => false, () => false, () => false, () => ValueTask.FromResult(false));
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        var child = service.CreateScope(new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("palette-test"),
+            palettePresenter, () => enabled && root.Snapshot.Current?.Page.Equals(settings) == true,
+            new() { StartPage = normal, HistoryLimit = 2 });
+        try
+        {
+            await root.StartAsync();
+            await root.NavigateAsync(settings);
+            await child.StartAsync();
+            await child.NavigateAsync(editing);
+            dropdown = true;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                !dropdown && palettePresenter.Visible == "editing", "Back skipped a palette dropdown.");
+            palettePresenter.Fail = true;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                palettePresenter.Visible == "editing" && child.Snapshot.Current?.Page.Equals(editing) == true,
+                "Failed palette dismissal lost its editing state.");
+            palettePresenter.Fail = false;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                palettePresenter.Visible == "normal" && rootPresenter.Visible == "settings" && child.CanGoForward,
+                "Palette cancellation left the parent settings page.");
+            await service.ForwardAsync();
+            Require(palettePresenter.Visible == "editing", "Palette Forward did not reopen its scope.");
+            await child.BackAsync();
+            await root.BackAsync();
+            enabled = false; // A detached settings panel retires the palette history.
+            await root.ForwardAsync();
+            Require(rootPresenter.Visible == "settings" && palettePresenter.Visible == "normal",
+                "A retired palette branch reopened on a replacement settings panel.");
         }
         finally { await input.StopAsync(); }
     }
