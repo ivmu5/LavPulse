@@ -42,3 +42,9 @@ The queue publishes a read-only row order for the player and editor. Playback po
 Window shutdown detaches external subscriptions, requests cancellation, and drains navigation, playback, analysis and pending saves. Failure in a visual cleanup step is recorded while subsequent cleanup continues. The page releases its compatibility notification host, and the owned Workspace releases the host it adopted. Shutdown errors are recorded before diagnostic storage closes.
 
 При закрытии окна приложение снимает внешние подписки, запрашивает отмену и ждёт окончания навигации, воспроизведения, анализа и сохранения. Ошибка при закрытии визуального компонента записывается, остальные операции очистки продолжаются. Страница освобождает совместимый хост уведомлений, а управляемый Workspace освобождает переданный ему хост. Ошибки завершения записываются перед закрытием диагностики.
+
+## Background results / Результаты фоновых операций
+
+While the player is in the background, system notifications show running operations and up to eight recent results, including cancellation. The oldest completed result is removed first. A failed update of a terminal result clears any stale progress for that operation. Returning to the player dismisses the system notifications for that window.
+
+В фоне системные уведомления показывают активные операции и до восьми последних результатов, включая отмену. Сначала удаляется самый старый завершённый результат. Если финальное уведомление не удалось показать, устаревший прогресс этой операции удаляется. При возврате в плеер системные уведомления этого окна закрываются.

@@ -1,4 +1,5 @@
 using Laveyana.LavPulse.Controls;
+using Laveyana.LavPulse;
 
 internal static partial class Program
 {
@@ -21,6 +22,23 @@ internal static partial class Program
         registry.Complete(second, "Failed", "Unavailable", OperationOutcome.Failed, null);
         Require(registry.Active.Count() == 0 && captured[^1].Outcome == OperationOutcome.Failed,
             "Failed operations must clear their active state.");
+        var native = new SystemOperationNotices();
+        var running = Guid.NewGuid();
+        native.MarkPublished(running, 12, completed: false);
+        var finished = Enumerable.Range(0, 40).Select(_ => Guid.NewGuid()).ToArray();
+        for (int i = 0; i < finished.Length; i++)
+        {
+            var evicted = native.MarkPublished(finished[i], i, completed: true);
+            int oldest = i - SystemOperationNotices.MaximumCompleted;
+            Require(evicted == (oldest >= 0 ? finished[oldest] : null),
+                "The oldest completed system notification was not retired in order.");
+        }
+        Require(native.PublishedIds.Count() == SystemOperationNotices.MaximumCompleted + 1 &&
+            native.TryGetLastPublication(running, out long timestamp) && timestamp == 12,
+            "The completion budget evicted an active notification or retained old results.");
+        native.Clear();
+        Require(!native.PublishedIds.Any() && native.MarkPublished(Guid.NewGuid(), 50, completed: true) is null,
+            "Foreground cleanup left stale native completion history.");
         Console.WriteLine("OK: operation notifications preserve identity, pause, complete and ignore late progress.");
     }
 }
