@@ -70,7 +70,7 @@ public sealed partial class PlayerView : Grid
         }, () => !IsInformationPageOpen && (_queue.IsEditing || _panelHost.Content is TrackLibraryPanel or PlayerSettingsPanel));
         this.Add(_workspace);
 #if LAVPULSE_OWNED_WORKSPACE
-        SectionTitleChanged += () => _workspace.RefreshGeometry(Panel);
+        SectionTitleChanged += () => _workspace.RefreshGeometry(Panel ?? (_queue.IsEditing ? _queue : null));
 #else
         SectionTitleChanged += _workspace.RefreshGeometry;
 #endif
