@@ -21,6 +21,9 @@
     <EnableSharedUi126124 Condition="'$(EnableSharedUi126124)' == '' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.4'))">true</EnableSharedUi126124>
     <EnableSharedUi126124 Condition="'$(EnableSharedUi126124)' == ''">false</EnableSharedUi126124>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(EnableSharedUi126124)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_UI_126124</DefineConstants>
+    <!-- Source-only until the adaptive overlay contract has a published package. -->
+    <EnableSharedAdaptiveOverlays Condition="'$(EnableSharedAdaptiveOverlays)' == ''">false</EnableSharedAdaptiveOverlays>
+    <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedAdaptiveOverlays)' == 'true'">$(DefineConstants);LAVPULSE_ADAPTIVE_OVERLAYS</DefineConstants>
   </PropertyGroup>
   <Target Name="ValidateOwnedWorkspaceDependencies" BeforeTargets="PrepareForBuild"
           Condition="'$(EnableOwnedWorkspace)' == 'true'">
@@ -30,5 +33,7 @@
            Text="EnableOwnedWorkspace requires a compatible source checkout or Laveyana.Maui.UI $(OwnedWorkspaceMinimumVersion) or later (AttachOwnedIn and AdoptNotifications)." />
     <Error Condition="'$(EnableSharedUi126124)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.4'))"
            Text="EnableSharedUi126124 requires a compatible source checkout or Laveyana.Maui.UI 1.26.12.4 or later." />
+    <Error Condition="'$(EnableSharedAdaptiveOverlays)' == 'true' and ('$(LaveyanaMauiUiSource)' == '' or '$(EnableSharedUi126124)' != 'true')"
+           Text="EnableSharedAdaptiveOverlays requires the compatible source checkout and EnableSharedUi126124=true." />
   </Target>
 </Project>
