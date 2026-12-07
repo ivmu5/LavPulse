@@ -65,31 +65,74 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
 
     private async Task ShowChipMenuAsync(View chip, int index)
     {
-        if (index >= _tokens.Count || PlayerView.FindPlayerFor(chip) is not { } player) return;
+        if (index < 0 || index >= _tokens.Count || PlayerView.FindPlayerFor(chip) is not { } player ||
+            !ReferenceEquals(chip.Parent, _line)) return;
+        var panel = player.Panel;
+        string original = _tokens[index];
+
+        bool IsCurrent() => ReferenceEquals(player.Panel, panel) && IsVisible &&
+            ReferenceEquals(PlayerView.FindPlayerFor(chip), player) &&
+            EditorOverlayTarget.IsCurrent(ReferenceEquals(chip.Parent, _line), index, _tokens, original);
+
+        async Task ApplyChoiceAsync(string? choice)
+        {
+            if (choice is null || !IsCurrent()) return;
+            // Host focus restoration may reset _selected. Always restore the
+            // exact original chip, never apply an action to the newly focused field.
+            _selected = index;
+            switch (choice)
+            {
+                case "left": Move(index, index - 1); break;
+                case "right": Move(index, index + 1); break;
+                case "expand": ExpandSelected(); break;
+                case "split": SplitSelected(); break;
+                case "remove": RemoveSelected(); break;
+                case "copy":
+                    try { await Microsoft.Maui.ApplicationModel.DataTransfer.Clipboard.Default.SetTextAsync(original); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    break;
+            }
+        }
+
+#if LAVPULSE_OWNED_WORKSPACE
+        if (player.CanUseSharedEditorOverlay)
+        {
+            var options = new List<ActionMenuOption>();
+            if (index > 0) options.Add(new("left", "← Переместить влево"));
+            if (index + 1 < _tokens.Count) options.Add(new("right", "→ Переместить вправо"));
+            options.Add(new("expand", "Преобразовать в текст"));
+            options.Add(new("split", "Разделить на слова"));
+            options.Add(new("copy", "Копировать"));
+            options.Add(new("remove", "Удалить блок"));
+            await ApplyChoiceAsync(await PlayerView.ChooseDropdownAsync(chip, original, options));
+            return;
+        }
+#endif
         _selected = index;
+        string? selected = null;
+        void Select(string choice)
+        {
+            if (selected is not null || !IsCurrent()) return;
+            selected = choice;
+            player.DismissTrackDetail();
+        }
         var body = new VerticalStackLayout { Spacing = 4 };
         var arrows = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 4 };
         var left = MixerStyle.Button("←"); var right = MixerStyle.Button("→");
         left.IsEnabled = index > 0; right.IsEnabled = index + 1 < _tokens.Count;
-        left.Clicked += (_, _) => { player.DismissTrackDetail(); Move(index, index - 1); };
-        right.Clicked += (_, _) => { player.DismissTrackDetail(); Move(index, index + 1); };
+        left.Clicked += (_, _) => Select("left");
+        right.Clicked += (_, _) => Select("right");
         arrows.Add(left); arrows.Add(right, 1); body.Add(arrows);
-        Add("Преобразовать в текст", ExpandSelected);
-        Add("Разделить на слова", SplitSelected);
-        var copy = MixerStyle.Button("Копировать");
-        copy.Clicked += async (_, _) =>
-        {
-            string text = _tokens[index]; player.DismissTrackDetail();
-            try { await Microsoft.Maui.ApplicationModel.DataTransfer.Clipboard.Default.SetTextAsync(text); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-        };
-        body.Add(copy);
-        Add("Удалить блок", RemoveSelected);
-        await player.ShowTokenMenuAsync(chip, body, _tokens[index]);
-        void Add(string title, Action action)
+        Add("Преобразовать в текст", "expand");
+        Add("Разделить на слова", "split");
+        Add("Копировать", "copy");
+        Add("Удалить блок", "remove");
+        await player.ShowTokenMenuAsync(chip, body, original);
+        await ApplyChoiceAsync(selected);
+        void Add(string title, string choice)
         {
             var button = MixerStyle.Button(title);
-            button.Clicked += (_, _) => { player.DismissTrackDetail(); action(); };
+            button.Clicked += (_, _) => Select(choice);
             body.Add(button);
         }
     }
