@@ -120,7 +120,11 @@ public sealed partial class DeckView
         }
         _feedbackOpen = true;
         var selection = new FeedbackOverlaySelection();
-        void Cancel() => player.DismissFeedbackMenu(menu);
+        void Cancel()
+        {
+            try { player.DismissFeedbackMenu(menu); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
         void Choose(string reason, string? detail)
         {
             try { selection.TryChoose(reason, detail, () => player.DismissFeedbackMenu(menu)); }
