@@ -439,9 +439,9 @@ public sealed partial class PlayerView
         string? committedChoice = null;
         Task? savePending = null;
         var departure = new InformationDepartureGuard(
-            () => !token.IsCancellationRequested && editorPage is not null &&
-                ReferenceEquals(CurrentInformationPage, editorPage) && ReferenceEquals(_trackEditorResult, completion),
-            () => TrackEditorDrafts.HasChanges(requests, values),
+            () => editorPage is not null && ReferenceEquals(CurrentInformationPage, editorPage) &&
+                ReferenceEquals(_trackEditorResult, completion),
+            () => !token.IsCancellationRequested && TrackEditorDrafts.HasChanges(requests, values),
             async cancellation =>
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, cancellation);
@@ -451,7 +451,9 @@ public sealed partial class PlayerView
         async Task RequestCloseEditorAsync()
         {
             if (editorPage is null || savePending is { IsCompleted: false }) return;
-            try { await CloseExactInformationPageAsync(editorPage, token: token); }
+            // A cancelled import may still have a visible editor if cleanup failed.
+            // Back/Cancel must remain usable; Save is disabled by CanSave.
+            try { await CloseExactInformationPageAsync(editorPage); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
