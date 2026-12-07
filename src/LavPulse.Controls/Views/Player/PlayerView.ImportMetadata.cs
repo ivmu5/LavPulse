@@ -454,7 +454,7 @@ public sealed partial class PlayerView
             async cancellation =>
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, cancellation);
-                return await ConfirmActionAsync("Отменить изменения?", "Изменения в редакторе будут потеряны.",
+                return await ConfirmDepartureActionAsync("Отменить изменения?", "Изменения в редакторе будут потеряны.",
                     "Отменить изменения", "Продолжить редактирование", linked.Token);
             });
         async Task RequestCloseEditorAsync()
