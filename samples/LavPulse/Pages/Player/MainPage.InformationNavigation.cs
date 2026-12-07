@@ -87,12 +87,14 @@ public sealed partial class MainPage
     }
 
     private Task RequestInformationBackAsync(View expected) =>
-        RequestInformationCloseAsync(expected, null, null);
+        RequestInformationCloseAsync(expected, null, null, default);
 
-    private async Task<bool> RequestInformationCloseAsync(View expected, Func<bool>? approval, Action? beforeClosed)
+    private async Task<bool> RequestInformationCloseAsync(View expected, Func<bool>? approval, Action? beforeClosed,
+        CancellationToken token)
     {
-        if (_closed || !ReferenceEquals(_view.Panel, expected) || !IsManagedInformationCurrent ||
-            _primaryNavigation is not { } navigation) return false;
+        if (_closed || token.IsCancellationRequested || !ReferenceEquals(_view.Panel, expected) ||
+            !IsManagedInformationCurrent || _primaryNavigation is not { } navigation) return false;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         try
         {
             Task<UiNavigationOutcome> close;
@@ -101,7 +103,7 @@ public sealed partial class MainPage
             {
                 _informationCloseIntent.Value = new(expected, approval, beforeClosed);
                 close = navigation.ExecuteAsync(new(UiInputAction.Back,
-                    UiNavigationTarget.Scope(InformationScopeKey), Source: UiInputSource.Control), _lifetime.Token);
+                    UiNavigationTarget.Scope(InformationScopeKey), Source: UiInputSource.Control), linked.Token);
             }
             finally { _informationCloseIntent.Value = prior; }
             var result = await close;
@@ -148,12 +150,12 @@ public sealed partial class MainPage
 
     private sealed class InformationPresenter(MainPage page, IUiDispatcher owner) : IUiNavigationPresenter
     {
-        private bool CanTransition(UiNavigationPresentation transition)
+        private bool CanTransition(UiNavigationPresentation transition, InformationCloseIntent? intent)
         {
             if (!page.IsInformationSelected || page._view.HasActionOverlay ||
                 transition.Next is null) return false;
             if (!page._windowVisible && !(transition.Action == UiNavigationAction.Back &&
-                page._informationCloseIntent.Value is { Approval: not null } hiddenClose &&
+                intent is { Approval: not null } hiddenClose &&
                 ReferenceEquals(page._view.Panel, hiddenClose.Expected))) return false;
             long next = transition.Next.Page.Get(InformationPageKey);
             long previous = transition.Previous?.Page.Get(InformationPageKey) ?? 0L;
@@ -177,7 +179,7 @@ public sealed partial class MainPage
             var intent = page._informationCloseIntent.Value;
             await owner.InvokeAsync(() =>
             {
-                if (!CanTransition(transition)) return;
+                if (!CanTransition(transition, intent)) return;
                 if (transition.Action != UiNavigationAction.Back)
                 {
                     pending = Task.FromResult(true);
@@ -196,10 +198,12 @@ public sealed partial class MainPage
             CancellationToken token)
         {
             IUiNavigationActivation? activation = null;
+            // Capture before dispatch: native dispatchers need not flow ExecutionContext.
+            var intent = page._informationCloseIntent.Value;
             await owner.InvokeAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-                if (!CanTransition(transition))
+                if (!CanTransition(transition, intent))
                     throw new InvalidOperationException("Unsupported or stale information route.");
                 long next = transition.Next!.Page.Get(InformationPageKey);
                 long previous = transition.Previous?.Page.Get(InformationPageKey) ?? 0L;
@@ -213,7 +217,6 @@ public sealed partial class MainPage
                 else if (transition.Action == UiNavigationAction.Back &&
                     page._managedInformationPages.TryGetValue(previous, out var current))
                 {
-                    var intent = page._informationCloseIntent.Value;
                     if (intent is not null && (!ReferenceEquals(current, intent.Expected) ||
                         intent.Approval is { } approval && !approval()))
                         throw new InvalidOperationException("The explicit information close is no longer valid.");
