@@ -138,26 +138,23 @@ public sealed partial class PlayerView
     // underlying panel or create a separate native window.
     public static Task<string?> ChooseDropdownAsync(View trigger, string title, IReadOnlyList<ActionMenuOption> choices)
     {
-        for (Element? element = trigger; element is not null; element = element.Parent)
-            if (element is PlayerView player)
-            {
+        if (choices.Count == 0 || FindPlayerFor(trigger) is not { } player)
+            return Task.FromResult<string?>(null);
 #if LAVPULSE_OWNED_WORKSPACE
-                if (!player.HasLegacyActionOverlay && choices.Count != 0)
-                    return player.ShowSharedChoiceAsync(title, choices, trigger);
+        if (!player.HasLegacyActionOverlay)
+            return player.ShowSharedChoiceAsync(title, choices, trigger);
 #endif
-                Rect? anchor = null;
-                try { anchor = player.GetDropdownAnchor(trigger); }
-                catch (Exception ex)
-                {
-                    // The native visual tree may be rearranged during rotation.
-                    // Keep the menu usable with the centered fallback.
-                    System.Diagnostics.Debug.WriteLine(ex);
-                }
-                return player._actionOverlayResult is null
-                    ? player.ShowActionOverlayAsync(title, null, choices, null, null, dropdownAnchor: anchor, dropdownTrigger: trigger)
-                    : player.ChooseOverEditorAsync(title, choices, anchor);
-            }
-        return Task.FromResult<string?>(null);
+        Rect? anchor = null;
+        try { anchor = player.GetDropdownAnchor(trigger); }
+        catch (Exception ex)
+        {
+            // The native visual tree may be rearranged during rotation.
+            // Keep the menu usable with the centered fallback.
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+        return player._actionOverlayResult is null
+            ? player.ShowActionOverlayAsync(title, null, choices, null, null, dropdownAnchor: anchor, dropdownTrigger: trigger)
+            : player.ChooseOverEditorAsync(title, choices, anchor);
     }
 
     private async Task<string?> ChooseOverEditorAsync(string title, IReadOnlyList<ActionMenuOption> choices, Rect? anchor)
