@@ -249,6 +249,7 @@ internal static partial class Program
         CheckManagedInformationResultAsync().GetAwaiter().GetResult();
         CheckInformationReplayAsync().GetAwaiter().GetResult();
         CheckCatalogueReplayPreparationAsync().GetAwaiter().GetResult();
+        CheckSiblingReplayCommitAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -848,6 +849,69 @@ internal static partial class Program
             return new InformationNavigationActivation(owner, new InformationPageTransition(
                 () => Visible = candidate, () => Visible = prior,
                 () => { if (candidate is not null) Initialized++; }));
+        }
+    }
+
+    private static async Task CheckSiblingReplayCommitAsync()
+    {
+        var owner = new InlinePlayerInputDispatcher();
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<long>("sibling-replay");
+        var rootKey = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("sibling-parent");
+        var rootPresenter = new TestPrimaryPresenter(rootKey);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter,
+            new() { StartPage = rootKey.At("home") });
+        var information = new ReplayTestPresenter(owner, key);
+        bool retained = true, pending = false;
+        var sibling = new SiblingCommitTestPresenter(owner, key, () => retained = false);
+        using var input = new PlayerNavigationInput(owner, default, () => true,
+            () => false, () => false, () => false, () => false, forward: null);
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        var siblingScope = service.CreateScope(new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("sibling"),
+            sibling, () => pending || sibling.Visible, new() { StartPage = key.At(0L), HistoryLimit = 2 });
+        var infoScope = service.CreateScope(new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("information"),
+            information, () => retained && !pending, new() { StartPage = key.At(0L), HistoryLimit = 2 });
+        try
+        {
+            await root.StartAsync();
+            await infoScope.ResetAsync(key.At(0L));
+            await infoScope.NavigateAsync(key.At(1L));
+            await service.BackAsync();
+            Require(infoScope.CanGoForward && information.Visible is null, "Information replay was not retained.");
+            pending = true;
+            await siblingScope.ResetAsync(key.At(0L));
+            sibling.Fail = true;
+            Require((await siblingScope.NavigateAsync(key.At(1L))).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed,
+                "Injected sibling failure was not observed.");
+            pending = false;
+            Require(retained && !sibling.Visible && (await service.ForwardAsync()).Status ==
+                Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied && information.Visible is not null,
+                "Failed sibling transition consumed the previous Forward branch.");
+            await service.BackAsync();
+            pending = true;
+            sibling.Fail = false;
+            Require((await siblingScope.NavigateAsync(key.At(1L))).Status ==
+                Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied, "Sibling opening did not commit.");
+            pending = false;
+            Require(!retained && sibling.Visible && information.Visible is null,
+                "Committed sibling did not retire the previous information branch.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private sealed class SiblingCommitTestPresenter(InlinePlayerInputDispatcher owner,
+        Laveyana.Maui.UI.Navigation.UiPageKey<long> key, Action retire)
+        : Laveyana.Maui.UI.Navigation.IUiNavigationPresenter
+    {
+        internal bool Visible, Fail;
+        public ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
+            Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
+        {
+            bool prior = Visible;
+            bool next = transition.Next!.Page.Get(key) != 0L;
+            return ValueTask.FromResult<Laveyana.Maui.UI.Navigation.IUiNavigationActivation>(
+                new InformationNavigationActivation(owner, new InformationPageTransition(
+                    () => { Visible = next; if (Fail) throw new InvalidOperationException("injected sibling failure"); },
+                    () => Visible = prior, () => { if (next) retire(); })));
         }
     }
 
