@@ -52,7 +52,8 @@ public sealed partial class TrackLibraryPanel
         }
         catch
         {
-            EndImportTransition();
+            try { EndImportTransition(); }
+            catch (Exception cleanup) { System.Diagnostics.Debug.WriteLine(cleanup); }
             throw;
         }
     }
