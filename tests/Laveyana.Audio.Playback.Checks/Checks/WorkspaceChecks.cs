@@ -235,6 +235,7 @@ internal static partial class Program
             Laveyana.Maui.UI.Input.UiInputSource.SystemBack), "A failed handler fell through to native Back.");
         CheckCoordinatedInputAsync().GetAwaiter().GetResult();
         CheckManagedPrimaryHistoryAsync().GetAwaiter().GetResult();
+        CheckManagedQueueScopeAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -307,6 +308,61 @@ internal static partial class Program
             Require((await root.NavigateAsync(settings)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
                 root.Snapshot.History.Count == 2 && !root.CanGoForward && presenter.Visible == "settings",
                 "New primary navigation did not replace the previous branch.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private static async Task CheckManagedQueueScopeAsync()
+    {
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("queue-scope-test");
+        var home = key.At("home");
+        var panel = key.At("panel");
+        var playback = key.At("playback");
+        var editor = key.At("editor");
+        var rootPresenter = new TestPrimaryPresenter(key);
+        var queuePresenter = new TestPrimaryPresenter(key);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter, new()
+        { StartPage = home, HomePage = home, HistoryLimit = 2 });
+        bool enabled = true, deleting = false;
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () => false, () => false, () => false, () => false,
+            () => ValueTask.FromResult(false), () =>
+            {
+                if (!deleting) return false;
+                deleting = false;
+                return true;
+            });
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        var childKey = new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("queue-test");
+        var child = service.CreateScope(childKey, queuePresenter,
+            () => enabled && root.Snapshot.Current?.Page.Equals(home) == true,
+            new() { StartPage = playback, HistoryLimit = 2 });
+        try
+        {
+            await root.StartAsync();
+            await child.StartAsync();
+            Require((await child.NavigateAsync(editor)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied,
+                "Queue child failed to open.");
+            deleting = true;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                !deleting && queuePresenter.Visible == "editor", "Back skipped queue deletion mode.");
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                queuePresenter.Visible == "playback" && child.CanGoForward && rootPresenter.Visible == "home",
+                "Queue Back mutated the parent history.");
+            Require((await service.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                queuePresenter.Visible == "editor", "Queue Forward did not reopen its child.");
+            queuePresenter.Fail = true;
+            Require((await child.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                queuePresenter.Visible == "editor" && child.Snapshot.Current?.Page.Equals(editor) == true,
+                "Failed child close changed the committed route.");
+            queuePresenter.Fail = false;
+            await child.BackAsync();
+            await root.NavigateAsync(panel);
+            enabled = false; // Parent commit retires the child's forward branch.
+            await root.BackAsync();
+            Require((await service.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                rootPresenter.Visible == "panel" && queuePresenter.Visible == "playback",
+                "Retired queue branch intercepted primary Forward.");
         }
         finally { await input.StopAsync(); }
     }
