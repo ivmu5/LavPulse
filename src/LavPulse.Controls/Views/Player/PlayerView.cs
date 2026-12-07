@@ -262,6 +262,7 @@ public sealed partial class PlayerView : Grid
         remove => _queue.EditingChanged -= value;
     }
 
+    public bool IsQueueEditorOpen => _queue.IsEditing;
     public bool TryOpenQueueEditor() => Panel is null && _queue.OpenEditor();
     public bool TryNavigateQueueBack() => _queue.ExitDeleteMode() || TryCloseQueueEditor();
     public bool TryCloseQueueEditor() => _queue.CloseEditor() || _queue.DismissDeleteAction();

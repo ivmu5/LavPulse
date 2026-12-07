@@ -30,7 +30,12 @@ public sealed partial class MainPage
     }
 
     private bool OpenEqualizer() =>
-        OpenPanel(() => new EqualizerPanel(_equalizer, ApplyEqualizer, ClosePanel)) is not null;
+#if LAVPULSE_OWNED_WORKSPACE
+        _primaryNavigation is not null ? RequestPrimaryPanel(PrimaryPage.Equalizer) :
+#endif
+        OpenPanel(CreateEqualizerPanel) is not null;
+
+    private EqualizerPanel CreateEqualizerPanel() => new(_equalizer, ApplyEqualizer, ClosePanel);
 
     private void SelectRecommendations(bool enabled)
     {
@@ -39,7 +44,11 @@ public sealed partial class MainPage
         UpdateTransport();
     }
 
-    private bool OpenSettings() => OpenPanel(CreateSettingsPanel) is not null;
+    private bool OpenSettings() =>
+#if LAVPULSE_OWNED_WORKSPACE
+        _primaryNavigation is not null ? RequestPrimaryPanel(PrimaryPage.Settings) :
+#endif
+        OpenPanel(CreateSettingsPanel) is not null;
 
     private PlayerSettingsPanel CreateSettingsPanel()
     {
@@ -96,6 +105,13 @@ public sealed partial class MainPage
     private void ClosePanel()
     {
         if (_view.Panel is not { } panel || panel is not (TrackLibraryPanel or PlayerSettingsPanel or EqualizerPanel)) return;
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_primaryNavigation is { } navigation)
+        {
+            _ = ObservePrimaryNavigationAsync(navigation.Root.BackAsync(_lifetime.Token));
+            return;
+        }
+#endif
         ++_informationRequest;
         try
         {

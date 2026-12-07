@@ -35,6 +35,7 @@ internal sealed class PlayerForwardHistory
 
     internal int Count => _routes.Count;
     internal bool IsReopening => _pending is not null;
+    internal PlayerRoute? Peek() => _routes.Count == 0 ? null : _routes[^1];
 
     internal void Clear()
     {

@@ -32,9 +32,9 @@ internal sealed class PlayerNavigationInput : IDisposable
         [
             Register(UiInputLayer.Overlay, UiInputAction.Back, dismissOverlay),
             Register(UiInputLayer.Focus, UiInputAction.Back, dismissFocus),
+            Register(UiInputLayer.NestedScope, UiInputAction.Back, backFromPanel),
             Register(UiInputLayer.NestedScope, UiInputAction.Back, backFromChild),
-            Register(UiInputLayer.PageScope, UiInputAction.Back, backFromPanel),
-            RegisterAsync(UiInputLayer.Workspace, UiInputAction.Forward, forward)
+            RegisterAsync(UiInputLayer.NestedScope, UiInputAction.Forward, forward)
         ];
 
         IDisposable Register(UiInputLayer layer, UiInputAction action, Func<bool> callback) =>
@@ -52,15 +52,15 @@ internal sealed class PlayerNavigationInput : IDisposable
             });
     }
 
-    // The existing screen handlers remain authoritative until they have reversible
-    // presenters. Do not initialize a parallel history or accept absolute page requests.
-    internal void AttachCoordinator(Func<UiNavigationScope, UiNavigationService> attach)
+    // Production supplies the primary presenter; command-only mode is used by bridge tests.
+    internal UiNavigationService AttachCoordinator(Func<UiNavigationScope, UiNavigationService> attach,
+        UiNavigationScope? primary = null)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (_coordinator is not null) throw new InvalidOperationException("The input coordinator is already attached.");
-        var root = new UiNavigationScope(new CommandOnlyPresenter(),
+        var root = primary ?? new UiNavigationScope(new CommandOnlyPresenter(),
             new UiNavigationOptions { Mode = UiNavigationMode.Selection });
-        try { _coordinator = attach(root); }
+        try { return _coordinator = attach(root); }
         catch
         {
             root.RequestStop();
