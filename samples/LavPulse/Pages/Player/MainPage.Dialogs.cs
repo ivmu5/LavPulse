@@ -62,8 +62,19 @@ public sealed partial class MainPage
                 , performanceReport: CreatePerformanceView, diagnostics: CreateDiagnosticSettings);
         settings.ExportCompactReport = audio => ExportReportZipAsync(audio, compact: true);
         settings.ExportAnnotationsReport = () => ExportReportZipAsync(includeAudio: false, compact: false, annotationsOnly: true);
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_paletteNavigation is not null)
+            settings.PaletteNavigationRequested = (editing, colors) => _ = RequestPaletteEditingAsync(settings, editing, colors);
+#endif
         settings.PaletteEditingChanged += editing =>
         {
+#if LAVPULSE_OWNED_WORKSPACE
+            if (settings.PaletteNavigationRequested is not null)
+            {
+                ObservePaletteVisibility(settings, editing);
+                return;
+            }
+#endif
             if (_closed || !ReferenceEquals(_view.Panel, settings)) return;
             if (editing) RecordOpeningScreen();
             else _forwardNavigation.Push(new(PlayerRouteKind.PaletteEditor));
