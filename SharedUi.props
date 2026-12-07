@@ -28,10 +28,12 @@
     <EnableSharedCapturedPointerOverlays Condition="'$(EnableSharedCapturedPointerOverlays)' == '' and '$(EnableSharedAdaptiveOverlays)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.5'))">true</EnableSharedCapturedPointerOverlays>
     <EnableSharedCapturedPointerOverlays Condition="'$(EnableSharedCapturedPointerOverlays)' == ''">false</EnableSharedCapturedPointerOverlays>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedCapturedPointerOverlays)' == 'true'">$(DefineConstants);LAVPULSE_CAPTURED_POINTER_OVERLAYS</DefineConstants>
-    <!-- Exit transitions are not yet part of a published package contract. -->
+    <!-- 1.26.12.6 packages provide the exit contract. Source candidates explicitly opt in. -->
+    <EnableSharedOverlayExit Condition="'$(EnableSharedOverlayExit)' == '' and '$(EnableSharedUi126124)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.6'))">true</EnableSharedOverlayExit>
     <EnableSharedOverlayExit Condition="'$(EnableSharedOverlayExit)' == ''">false</EnableSharedOverlayExit>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedOverlayExit)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_OVERLAY_EXIT</DefineConstants>
-    <!-- Guard dismissal is source-only until the corresponding package is published. -->
+    <!-- Guard dismissal is independently available in 1.26.12.6 and later packages. -->
+    <EnableSharedGuardDismissal Condition="'$(EnableSharedGuardDismissal)' == '' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.6'))">true</EnableSharedGuardDismissal>
     <EnableSharedGuardDismissal Condition="'$(EnableSharedGuardDismissal)' == ''">false</EnableSharedGuardDismissal>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedGuardDismissal)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_GUARD_DISMISSAL</DefineConstants>
   </PropertyGroup>
@@ -47,9 +49,9 @@
            Text="EnableSharedAdaptiveOverlays requires a compatible source checkout or package 1.26.12.5 or later, and EnableSharedUi126124=true." />
     <Error Condition="'$(EnableSharedCapturedPointerOverlays)' == 'true' and ('$(EnableSharedAdaptiveOverlays)' != 'true' or ('$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.5'))))"
            Text="EnableSharedCapturedPointerOverlays requires a compatible source checkout or package 1.26.12.5 or later, and EnableSharedAdaptiveOverlays=true." />
-    <Error Condition="'$(EnableSharedOverlayExit)' == 'true' and ('$(LaveyanaMauiUiSource)' == '' or '$(EnableSharedUi126124)' != 'true')"
-           Text="EnableSharedOverlayExit requires a compatible source checkout and EnableSharedUi126124=true." />
-    <Error Condition="'$(EnableSharedGuardDismissal)' == 'true' and '$(LaveyanaMauiUiSource)' == ''"
-           Text="EnableSharedGuardDismissal requires a compatible source checkout." />
+    <Error Condition="'$(EnableSharedOverlayExit)' == 'true' and ('$(EnableSharedUi126124)' != 'true' or ('$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.6'))))"
+           Text="EnableSharedOverlayExit requires a compatible source checkout or package 1.26.12.6 or later, and EnableSharedUi126124=true." />
+    <Error Condition="'$(EnableSharedGuardDismissal)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.6'))"
+           Text="EnableSharedGuardDismissal requires a compatible source checkout or package 1.26.12.6 or later." />
   </Target>
 </Project>
