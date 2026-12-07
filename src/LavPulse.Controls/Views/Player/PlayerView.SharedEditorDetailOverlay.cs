@@ -38,11 +38,17 @@ public sealed partial class PlayerView
             if (double.IsFinite(Width) && Width > 32)
             {
                 double nextWidth = Math.Min(width, Width - 32);
+#if LAVPULSE_ADAPTIVE_OVERLAYS && (ANDROID || IOS)
+                if (Height > Width && Width < 836) nextWidth = Width;
+#endif
                 if (card.WidthRequest != nextWidth) card.WidthRequest = nextWidth;
             }
             if (double.IsFinite(Height) && Height > 32)
             {
                 double nextHeight = Math.Min(height, Height - 32);
+#if LAVPULSE_ADAPTIVE_OVERLAYS && (ANDROID || IOS)
+                if (Height > Width && Width < 836) nextHeight = Math.Min(height, Math.Max(1, Height - 36));
+#endif
                 if (card.HeightRequest != nextHeight) card.HeightRequest = nextHeight;
             }
         }
@@ -62,6 +68,9 @@ public sealed partial class PlayerView
             session = host.Show(card, new UiOverlayOptions
             {
                 Anchor = trigger, IsModal = true, DismissOnBack = true,
+#if LAVPULSE_ADAPTIVE_OVERLAYS && (ANDROID || IOS)
+                Placement = UiOverlayPlacementMode.AdaptiveBottomSheet,
+#endif
                 DismissOnOutsideTap = true, InitialFocus = close
             });
             _sharedActionSession = session;

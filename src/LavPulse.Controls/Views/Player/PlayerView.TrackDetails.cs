@@ -58,12 +58,11 @@ public sealed partial class PlayerView
 
     internal Task ShowListSettingsAsync(View trigger, View content, string heading, double height)
     {
-#if LAVPULSE_OWNED_WORKSPACE && (WINDOWS || MACCATALYST)
+#if LAVPULSE_OWNED_WORKSPACE && (WINDOWS || MACCATALYST || LAVPULSE_ADAPTIVE_OVERLAYS)
         if (CanUseSharedEditorOverlay)
             return ShowSharedEditorDetailAsync(trigger, content, heading, 350, height, CancellationToken.None);
 #endif
-        // Android/iOS retain the orientation-dependent bottom sheet until the
-        // common host has an equivalent placement contract.
+        // Older package builds keep the existing mobile bottom sheet.
         return ShowTrackDetailAsync(content, heading, CancellationToken.None, 350, height,
             dismissOutside: true, settingsTrigger: trigger);
     }

@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as directory:
     ET.ElementTree(tree).write(project, encoding="utf-8")
     clean_env = dict(os.environ)
     for key in ("LaveyanaMauiUiVersion", "EnableOwnedWorkspace", "LaveyanaMauiUiSource", "UseSharedLaveyanaUi",
-                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124"):
+                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays"):
         clean_env.pop(key, None)
     for name, version, enabled, source, shared, five_zone, expected, owned in cases:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
@@ -80,4 +80,27 @@ with tempfile.TemporaryDirectory() as directory:
             values = json.loads(evaluation.stdout)["Properties"]
             if ("LAVPULSE_SHARED_UI_126124" in values["DefineConstants"].split(";")) != symbol:
                 raise SystemExit(f"{name}: wrong candidate API symbol: {values}")
+        print(f"OK: {name}")
+
+    for name, source, prior, mode, expected, symbol in [
+        ("adaptive compatible source", "candidate-source", "true", "true", True, True),
+        ("adaptive old package rejected", "", "true", "true", False, False),
+        ("adaptive requires earlier API flag", "candidate-source", "false", "true", False, False),
+        ("adaptive excluded from legacy mode", "candidate-source", "true", "false", True, False),
+    ]:
+        args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
+                "-p:LaveyanaMauiUiVersion=1.26.12.4", f"-p:LaveyanaMauiUiSource={source}",
+                "-p:UseSharedLaveyanaUi=true", f"-p:EnableOwnedWorkspace={mode}",
+                f"-p:EnableSharedUi126124={prior}", "-p:EnableSharedAdaptiveOverlays=true"]
+        result = subprocess.run(args + ["-t:ValidateOwnedWorkspaceDependencies"], cwd=ROOT, env=clean_env,
+                                text=True, capture_output=True)
+        if (result.returncode == 0) != expected:
+            raise SystemExit(f"{name}: unexpected validation {result.returncode}\n{result.stdout}\n{result.stderr}")
+        if not expected and "EnableSharedAdaptiveOverlays requires" not in result.stdout + result.stderr:
+            raise SystemExit(f"{name}: wrong validation error")
+        if expected:
+            evaluation = subprocess.run(args + ["-getProperty:DefineConstants"],
+                                        cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
+            if ("LAVPULSE_ADAPTIVE_OVERLAYS" in evaluation.stdout.strip().split(";")) != symbol:
+                raise SystemExit(f"{name}: wrong adaptive symbol: {evaluation.stdout}")
         print(f"OK: {name}")

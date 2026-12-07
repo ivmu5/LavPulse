@@ -330,6 +330,9 @@ public sealed partial class PlayerView
     }
 
     internal bool HasOnlyCustomActionOverlay(View view) =>
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+        IsOnlySharedCustomOverlay(view) ||
+#endif
         ReferenceEquals(_actionOverlayHost.Content, view) && _actionOverlayResult is not null && _closeTrackDetail is null;
 
     /// <summary>Dismiss ordinary overlays; leave a navigation-owned editor to its scope.</summary>
@@ -345,6 +348,10 @@ public sealed partial class PlayerView
 
     internal bool TryCloseCustomActionOverlay(View view)
     {
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+        if (_sharedCustom is { } custom && ReferenceEquals(custom.View, view))
+            return CloseSharedCustomOverlay(custom);
+#endif
         if (!ReferenceEquals(_actionOverlayHost.Content, view) || _actionOverlayResult is not { } result) return false;
         CompleteOverlay(result, null);
         return true;
