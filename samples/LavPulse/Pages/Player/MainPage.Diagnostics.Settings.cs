@@ -165,7 +165,7 @@ public sealed partial class MainPage
         openArchive.Clicked += async (_, _) => await RunAsync(async () =>
         {
             if (await ReadSavedDiagnosticArchiveAsync() is { } preview)
-                ShowDetails("Сохранённый отчёт", preview);
+                await ShowDetailsAsync("Сохранённый отчёт", preview);
         });
         clear.Clicked += async (_, _) => await ClearAsync(categories);
         clearAll.Clicked += async (_, _) => await ClearAsync(DiagnosticCategory.All);
@@ -247,11 +247,19 @@ public sealed partial class MainPage
             return row;
         }
 
-        void ShowDetails(string title, string text)
+        async Task ShowDetailsAsync(string title, string text)
         {
-            if (_closed || !panel.IsLoaded || _view.Panel is not PlayerSettingsPanel) return;
+            if (_closed || !panel.IsLoaded || _view.Panel is not PlayerSettingsPanel settings) return;
+#if LAVPULSE_OWNED_WORKSPACE
+            if (_textInformationNavigation is not null)
+            {
+                await OpenTextInformationAsync(settings, title, text);
+                return;
+            }
+#endif
             _view.ShowInformationTextPage(title, text, CloseInformationPage);
             InformationPageOpened();
+            await Task.CompletedTask;
         }
 
         void RefreshCaptureControls()
@@ -290,7 +298,7 @@ public sealed partial class MainPage
             string message = summary.Recent.Length == 0 ? "За выбранный период событий нет." :
                 string.Join("\n", summary.Recent.Select(e => $"{e.Utc.ToLocalTime():dd.MM HH:mm:ss} · {e.Event}" +
                     (e.Value is { } value ? $" · {value:0.##}" : "") + (e.Detail is { } detail ? $" · {detail}" : "")));
-            ShowDetails(errorsOnly ? "История ошибок" : "Последние события", message);
+            await ShowDetailsAsync(errorsOnly ? "История ошибок" : "Последние события", message);
         });
 
         Task RefreshAsync(bool trim) => RunAsync(async () =>

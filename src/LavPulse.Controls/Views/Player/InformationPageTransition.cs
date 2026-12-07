@@ -94,7 +94,7 @@ internal sealed class InformationDepartureGuard(Func<bool> isCurrent, Func<bool>
 #if LAVPULSE_OWNED_WORKSPACE
 /// <summary>Adapts the reversible information presentation to the library commit contract.</summary>
 internal sealed class InformationNavigationActivation(
-    Laveyana.Maui.UI.Core.IUiDispatcher owner, InformationPageTransition transition)
+    Laveyana.Maui.UI.Core.IUiDispatcher owner, InformationPageTransition transition, Action? afterCommit = null)
     : Laveyana.Maui.UI.Navigation.IUiNavigationActivation
 {
     private bool _applied, _disposed;
@@ -118,7 +118,11 @@ internal sealed class InformationNavigationActivation(
         _disposed = true;
         // The library calls Rollback on failed/cancelled apply, then always
         // disposes. A prepared but unapplied candidate must be abandoned too.
-        if (_applied) transition.Commit();
+        if (_applied)
+        {
+            transition.Commit();
+            if (afterCommit is not null) InformationPageTransition.AfterCommit(afterCommit);
+        }
         else transition.Rollback();
     });
 }

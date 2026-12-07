@@ -241,6 +241,7 @@ internal static partial class Program
         CheckManagedQueueScopeAsync().GetAwaiter().GetResult();
         CheckManagedPaletteScopeAsync().GetAwaiter().GetResult();
         CheckManagedImportScopeAsync().GetAwaiter().GetResult();
+        CheckManagedTextInformationAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -476,6 +477,84 @@ internal static partial class Program
                 "A retired import branch intercepted root Forward.");
         }
         finally { await input.StopAsync(); }
+    }
+
+    private static async Task CheckManagedTextInformationAsync()
+    {
+        var owner = new InlinePlayerInputDispatcher();
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("information-root-test");
+        var home = key.At("home");
+        var settings = key.At("settings");
+        var parent = new TestPrimaryPresenter(key);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(parent, new()
+        { StartPage = home, HomePage = home, HistoryLimit = 2 });
+        bool enabled = false, overlay = false, covered = false;
+        int legacyBack = 0;
+        var presenter = new TestTextInformationPresenter(owner, () => enabled = false);
+        using var input = new PlayerNavigationInput(owner, default, () => true,
+            () => { if (!overlay) return false; overlay = false; return true; }, () => false,
+            () => { if (!covered) return false; covered = false; legacyBack++; return true; },
+            () => false, () => ValueTask.FromResult(false));
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        var child = service.CreateScope(new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("information-test"),
+            presenter, () => enabled && !covered && parent.Visible == "settings",
+            new() { StartPage = TestTextInformationPresenter.Key.At(false), HistoryLimit = 2 });
+        try
+        {
+            await root.StartAsync();
+            await root.NavigateAsync(settings);
+            enabled = true;
+            await child.ResetAsync(TestTextInformationPresenter.Key.At(false));
+            Require((await child.NavigateAsync(TestTextInformationPresenter.Key.At(true))).Status ==
+                Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied && presenter.Visible is not null,
+                "The managed information page failed to open.");
+            var exact = presenter.Visible;
+            overlay = true;
+            await service.BackAsync();
+            Require(!overlay && ReferenceEquals(presenter.Visible, exact), "Back skipped a report overlay.");
+            covered = true;
+            await service.BackAsync();
+            Require(legacyBack == 1 && ReferenceEquals(presenter.Visible, exact),
+                "A covered information scope stole legacy editor Back.");
+            presenter.Fail = true;
+            var prior = child.Snapshot;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                ReferenceEquals(child.Snapshot, prior) && ReferenceEquals(presenter.Visible, exact) && presenter.Retired == 0,
+                "Failed information close retired the page or changed history.");
+            presenter.Fail = false;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                !enabled && presenter.Visible is null && presenter.Retired == 1 && parent.Visible == "settings",
+                "Committed report close failed to retire only its own page.");
+            await service.BackAsync();
+            Require(parent.Visible == "home", "The retired information branch blocked parent Back.");
+            await service.ForwardAsync();
+            Require(parent.Visible == "settings" && presenter.Visible is null,
+                "A retired report reopened on parent Forward.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private sealed class TestTextInformationPresenter(InlinePlayerInputDispatcher owner, Action retire)
+        : Laveyana.Maui.UI.Navigation.IUiNavigationPresenter
+    {
+        internal static readonly Laveyana.Maui.UI.Navigation.UiPageKey<bool> Key = new("information-text-test");
+        internal object? Visible;
+        internal bool Fail;
+        internal int Retired;
+
+        public ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
+            Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
+        {
+            bool open = transition.Next!.Page.Get(Key);
+            var prior = Visible;
+            object? candidate = open ? new object() : null;
+            var change = new InformationPageTransition(
+                () => { Visible = candidate; if (Fail) throw new InvalidOperationException("injected text presentation failure"); },
+                () => Visible = prior,
+                () => { if (prior is not null && !open) { Retired++; retire(); } });
+            return ValueTask.FromResult<Laveyana.Maui.UI.Navigation.IUiNavigationActivation>(
+                new InformationNavigationActivation(owner, change));
+        }
     }
 
     private sealed class TestPrimaryPresenter(Laveyana.Maui.UI.Navigation.UiPageKey<string> key)

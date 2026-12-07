@@ -24,7 +24,8 @@ public sealed partial class MainPage
 #else
             static () => false,
 #endif
-            _view.TryNavigateInformationBack, TryNavigatePanelBack, NavigateForwardCoreAsync,
+            () => !IsManagedTextInformationCurrent && _view.TryNavigateInformationBack(),
+            () => !IsManagedTextInformationCurrent && TryNavigatePanelBack(), NavigateForwardCoreAsync,
             () => _view.Panel is null && _view.TryDismissQueueTransient());
         UiWorkspaceWindow? workspace = null;
         try
@@ -38,6 +39,7 @@ public sealed partial class MainPage
             AttachQueueNavigation(owner, _primaryNavigation);
             AttachPaletteNavigation(owner, _primaryNavigation);
             AttachImportNavigation(owner, _primaryNavigation);
+            AttachTextInformationNavigation(owner, _primaryNavigation);
             // Admission occurs before native adapters are installed. Any later
             // command is queued behind this initial Home transition.
             _ = ObservePrimaryNavigationAsync(primary.StartAsync(_lifetime.Token));
@@ -63,6 +65,8 @@ public sealed partial class MainPage
             _paletteScopePanel = null;
             _importNavigation = null;
             _importScopePanel = null;
+            _textInformationNavigation = null;
+            RetireTextInformation();
             if (_view.Panel is TrackLibraryPanel library)
             {
                 library.ManagedImportRequested = null;
