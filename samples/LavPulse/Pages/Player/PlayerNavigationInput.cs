@@ -81,7 +81,17 @@ internal sealed class PlayerNavigationInput : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0 || _stopping.IsCancellationRequested || _owner.IsDispatchRequired)
             return false;
-        // Native handlers must not recurse or block the owning dispatcher.
+        // The managed service owns admission and reentrancy for every source,
+        // including requests from the synchronous Windows adapter.
+        if (_coordinator is not null)
+        {
+            var managed = Router.RouteAsync(new(action, source) { Gesture = gesture }, _stopping);
+            if (managed.IsCompletedSuccessfully) return Consume(managed.Result);
+            _ = ObserveAsync(managed, releaseBridge: false);
+            return true;
+        }
+
+        // Before coordinator attachment, guard the synchronous bridge itself.
         if (Interlocked.CompareExchange(ref _routing, 1, 0) != 0) return true;
         bool deferred = false;
         try
@@ -90,7 +100,7 @@ internal sealed class PlayerNavigationInput : IDisposable
             if (route.IsCompletedSuccessfully) return Consume(route.Result);
             // Do not fall through to native Back while a request is still in flight.
             deferred = true;
-            _ = ObserveAsync(route);
+            _ = ObserveAsync(route, releaseBridge: true);
             return true;
         }
         finally
@@ -99,11 +109,11 @@ internal sealed class PlayerNavigationInput : IDisposable
         }
     }
 
-    private async Task ObserveAsync(ValueTask<UiInputOutcome> route)
+    private async Task ObserveAsync(ValueTask<UiInputOutcome> route, bool releaseBridge)
     {
         try { Consume(await route.ConfigureAwait(false)); }
         catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
-        finally { Volatile.Write(ref _routing, 0); }
+        finally { if (releaseBridge) Volatile.Write(ref _routing, 0); }
     }
 
     private static bool Consume(UiInputOutcome outcome)
