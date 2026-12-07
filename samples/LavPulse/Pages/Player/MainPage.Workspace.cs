@@ -75,6 +75,7 @@ public sealed partial class MainPage
             }
             if (_view.Panel is PlayerSettingsPanel settings) settings.PaletteNavigationRequested = null;
             _navigationInput = null;
+            _pendingReportMarker = null;
             _primaryNavigation = null;
             _view.StopOwnedWorkspaceUpdates();
         }
