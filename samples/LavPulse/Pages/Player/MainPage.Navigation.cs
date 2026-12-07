@@ -7,8 +7,10 @@ namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
+#if !LAVPULSE_OWNED_WORKSPACE
     private readonly PlayerForwardHistory _forwardNavigation = new();
     private bool _navigatingForward;
+#endif
 
     protected override bool OnBackButtonPressed()
     {
@@ -44,63 +46,35 @@ public sealed partial class MainPage
     internal bool TryNavigateBack() => TryNavigateBack(UiInputSource.Programmatic);
 
     internal bool TryNavigateBack(UiInputSource source, UiInputGesture? gesture = null) =>
-        !_closed && (_navigationInput is { } input
-            ? input.TryRoute(UiInputAction.Back, source, gesture)
-            : TryNavigateBackCore());
-#else
-    internal bool TryNavigateBack() => TryNavigateBackCore();
-#endif
+        !_closed && _navigationInput is { } input && input.TryRoute(UiInputAction.Back, source, gesture);
 
-    private bool TryNavigateBackCore() => !_closed &&
+    internal bool TryNavigateForward() => TryNavigateForward(UiInputSource.Programmatic);
+
+    internal bool TryNavigateForward(UiInputSource source, UiInputGesture? gesture = null) =>
+        !_closed && _navigationInput is { } input && input.TryRoute(UiInputAction.Forward, source, gesture);
+
+    // Library selection/search state is transient; it does not own screen history.
+    private bool TryNavigateManagedPanelTransientBack()
+    {
+        if (_closed || IsManagedInformationCurrent) return false;
+        ++_informationRequest;
+        return _view.Panel is TrackLibraryPanel library && library.TryNavigateImportTransientBack();
+    }
+#else
+    internal bool TryNavigateBack() => !_closed &&
         WorkspaceBackNavigation.TryBack(TryDismissOverlay, _view.TryNavigateInformationBack, TryNavigatePanelBack);
 
     private bool TryNavigatePanelBack()
     {
         ++_informationRequest;
-        if (_view.Panel is null)
-        {
-#if LAVPULSE_OWNED_WORKSPACE
-            if (_queueNavigation is not null) return false; // Managed queue scope owns editor Back.
-#endif
-            return _view.TryNavigateQueueBack();
-        }
-        if (_view.Panel is TrackLibraryPanel library)
-        {
-#if LAVPULSE_OWNED_WORKSPACE
-            if (library.ManagedImportRequested is not null)
-            {
-                if (library.TryNavigateImportTransientBack()) return true;
-            }
-            else
-#endif
-            if (library.TryNavigateBack()) return true;
-        }
-        if (_view.Panel is PlayerSettingsPanel settings
-#if LAVPULSE_OWNED_WORKSPACE
-            && settings.PaletteNavigationRequested is null
-#endif
-            && settings.TryClosePaletteEditor()) return true;
-#if LAVPULSE_OWNED_WORKSPACE
-        if (_primaryNavigation is not null) return false; // The root scope handles primary Back.
-#endif
+        if (_view.Panel is null) return _view.TryNavigateQueueBack();
+        if (_view.Panel is TrackLibraryPanel library && library.TryNavigateBack()) return true;
+        if (_view.Panel is PlayerSettingsPanel settings && settings.TryClosePaletteEditor()) return true;
         ClosePanel();
         return true;
     }
 
-    internal bool TryNavigateForward() =>
-#if LAVPULSE_OWNED_WORKSPACE
-        _navigationInput is { } input
-            ? !_closed && input.TryRoute(UiInputAction.Forward, UiInputSource.Programmatic)
-            :
-#endif
-        TryNavigateForwardCore();
-
-#if LAVPULSE_OWNED_WORKSPACE
-    internal bool TryNavigateForward(UiInputSource source, UiInputGesture? gesture = null) =>
-        !_closed && (_navigationInput is { } input
-            ? input.TryRoute(UiInputAction.Forward, source, gesture)
-            : TryNavigateForwardCore());
-#endif
+    internal bool TryNavigateForward() => TryNavigateForwardCore();
 
     private bool TryNavigateForwardCore()
     {
@@ -124,12 +98,6 @@ public sealed partial class MainPage
     {
         if (_closed || !_windowVisible || _view.HasActionOverlay) return ValueTask.FromResult(false);
         if (_forwardNavigation.IsReopening) return ValueTask.FromResult(true);
-#if LAVPULSE_OWNED_WORKSPACE
-        // Primary routes belong to the library. A retained child entry can only
-        // replay inside its currently displayed parent.
-        if (_primaryNavigation is not null && _forwardNavigation.Peek() is { } pending &&
-            !CanReplayChild(pending)) return ValueTask.FromResult(false);
-#endif
         if (_forwardNavigation.Begin() is not { } attempt) return ValueTask.FromResult(false);
 
         if (attempt.Route is { Kind: PlayerRouteKind.ImportFolder, Folder: { } folder })
@@ -187,18 +155,11 @@ public sealed partial class MainPage
         if (!_navigatingForward)
         {
             _forwardNavigation.Clear();
-#if LAVPULSE_OWNED_WORKSPACE
-            if (_primaryNavigation is not null && _view.Panel is null)
-                _primaryForwardSuppressed = true;
-#endif
         }
     }
 
     private void RecordClosingPanel(View panel)
     {
-#if LAVPULSE_OWNED_WORKSPACE
-        if (_primaryNavigation is not null) return;
-#endif
         switch (panel)
         {
             case TrackLibraryPanel: _forwardNavigation.Push(new(PlayerRouteKind.Library)); break;
@@ -209,11 +170,9 @@ public sealed partial class MainPage
 
     private void OnQueueEditingChanged(bool editing)
     {
-#if LAVPULSE_OWNED_WORKSPACE
-        if (_queueNavigation is not null) return; // Presenter commits the history, not view events.
-#endif
         if (_closed || !_windowVisible || _view.Panel is not null) return;
         if (editing) RecordOpeningScreen();
         else _forwardNavigation.Push(new(PlayerRouteKind.QueueEditor));
     }
+#endif
 }
