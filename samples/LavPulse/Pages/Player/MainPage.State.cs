@@ -104,7 +104,11 @@ public sealed partial class MainPage
         StopPlayback();
         try
         {
-            await Task.WhenAll(_worker ?? Task.CompletedTask, _coverAnimation ?? Task.CompletedTask, _analysisWorker,
+            await Task.WhenAll(
+#if LAVPULSE_OWNED_WORKSPACE
+                _navigationInput?.StopAsync() ?? Task.CompletedTask,
+#endif
+                _worker ?? Task.CompletedTask, _coverAnimation ?? Task.CompletedTask, _analysisWorker,
                 _restoreQueue ?? Task.CompletedTask, AwaitImportSavesAsync(), _pendingBeatWrites, _libraryNotificationScan
 #if WINDOWS
                 , _reportExportWorker
