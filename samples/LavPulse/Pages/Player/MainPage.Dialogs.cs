@@ -116,11 +116,7 @@ public sealed partial class MainPage
         if (_view.Panel is not { } panel ||
             panel is not (TrackLibraryPanel or PlayerSettingsPanel or EqualizerPanel or TrackReportMarkPanel)) return;
 #if LAVPULSE_OWNED_WORKSPACE
-        if (_primaryNavigation is { } navigation)
-        {
-            _ = ObservePrimaryNavigationAsync(navigation.Root.BackAsync(_lifetime.Token));
-            return;
-        }
+        _ = RequestPrimaryCloseAsync(panel);
 #else
         ++_informationRequest;
         try
