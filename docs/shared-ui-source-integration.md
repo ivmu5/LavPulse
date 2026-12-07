@@ -83,3 +83,12 @@ The same workspace rail hosts now serve the active settings panel. Wide layouts 
 ## M03b3 — боковые секции настроек
 
 Секции Navigation и Actions используются и на странице настроек. При достаточной ширине в них переносятся существующие ScrollView разделов и кнопка сброса. Сохранение и отмена остаются в центральной области. В компактном режиме контролы возвращаются в исходные контейнеры. Числовые поля фиксируются до переподключения; активный редактор и черновик настроек не пересоздаются. Общая геометрия проверяется существующим набором переносимых тестов. Реальное сохранение фокуса и прокрутки требует проверки на устройствах. NuGet-сборка пока неизменна.
+
+
+## M03b4 — queue editor actions
+
+The active queue editor uses the same standard workspace rails when the symmetric layout fits. Actions borrows its existing side-action stack (Clear queue and Done in short landscape, as before). Navigation intentionally reserves empty space because the queue editor has no navigation menu. The list, rows, selection set, query, editor and playback state are not reparented or recreated. The internal rail widths are zero while workspace rails are active; portrait and compact layouts return the original stack to the editor grid. Geometry changes cancel native drag without committing a pending drop and close revealed swipe actions on rail transitions. The previous inline behavior remains the default NuGet path. A portable policy check exercises 24 combinations of viewport layout, editing, short landscape and external ownership. Real-device drag, scroll, focus and continuous playback still require validation.
+
+## M03b4 — редактор очереди
+
+При достаточной ширине активный редактор использует существующую секцию Actions для блока действий. Navigation остаётся симметричным резервом: отдельной навигации редактора нет. Список, строки, выделение и поисковый запрос не пересоздаются. Внутренние боковые колонки обнуляются, а при уменьшении окна блок возвращается в прежний Grid. При смене геометрии незавершённое перетаскивание отменяется без применения перемещения. При смене владельца секции закрываются раскрытые свайпы. Добавлена проверка 24 комбинаций режима редактирования, размеров, ориентации и владения секциями. Нативное поведение требует проверки; обычная NuGet-сборка не меняется.
