@@ -1,4 +1,7 @@
 using Microsoft.Maui.Platform;
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Input;
+#endif
 using Laveyana.Maui.UI.Windows.Windowing;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.UI.Windowing;
@@ -67,7 +70,10 @@ public sealed partial class WindowsWindowChrome
     private readonly NativeButton _maximize;
     private readonly NativeButton _fullscreen;
     private readonly NativeKeyboardAccelerator _fullscreenKey;
-    private readonly NativeKeyboardAccelerator _escapeKey;
+    private readonly NativeKeyboardAccelerator? _escapeKey;
+#if LAVPULSE_OWNED_WORKSPACE
+    private readonly IDisposable? _escapeRoute, _cancelRoute;
+#endif
     private readonly WindowsClientFrame? _legacyFrame;
     private RectInt32? _restoreBounds;
     private bool _restoreMaximized;
@@ -80,7 +86,11 @@ public sealed partial class WindowsWindowChrome
     }
 
     /// <summary>Sets logical window sizes before activation and installs native controls when the root is ready.</summary>
-    public static void Configure(MauiWindow window, Action? systemThemeChanged = null, PlayerView? playerView = null)
+    public static void Configure(MauiWindow window, Action? systemThemeChanged = null, PlayerView? playerView = null
+#if LAVPULSE_OWNED_WORKSPACE
+        , UiInputRouter? input = null
+#endif
+        )
     {
         window.Width = 1120;
         window.Height = 790;
@@ -99,6 +109,9 @@ public sealed partial class WindowsWindowChrome
                 var theme = player?.Theme ?? MixerTheme.Default;
                 var shared = UiWindowsChrome.Attach(window, new UiChromeOptions
                 {
+#if LAVPULSE_OWNED_WORKSPACE
+                    InputRouter = input,
+#endif
                     Title = window.Title ?? "LavPulse",
                     Height = ContentInset,
                     LogoUri = new Uri("ms-appx:///lavpulse_mark.png"),
@@ -113,7 +126,11 @@ public sealed partial class WindowsWindowChrome
                 });
                 if (shared is null)
                 {
-                    _ = new WindowsWindowChrome(window, native, root, windowed, player);
+                    _ = new WindowsWindowChrome(window, native, root, windowed, player
+#if LAVPULSE_OWNED_WORKSPACE
+                        , input
+#endif
+                        );
                 }
                 else
                 {
@@ -196,7 +213,11 @@ public sealed partial class WindowsWindowChrome
         };
     }
 
-    private WindowsWindowChrome(MauiWindow window, NativeWindow native, NativePanel root, OverlappedPresenter windowed, PlayerView? player)
+    private WindowsWindowChrome(MauiWindow window, NativeWindow native, NativePanel root, OverlappedPresenter windowed, PlayerView? player
+#if LAVPULSE_OWNED_WORKSPACE
+        , UiInputRouter? input
+#endif
+        )
     {
         _window = window;
         _native = native;
@@ -254,19 +275,42 @@ public sealed partial class WindowsWindowChrome
 
         _fullscreenKey = new NativeKeyboardAccelerator { Key = VirtualKey.F11 };
         _fullscreenKey.Invoked += (_, args) => { ToggleFullscreen(); args.Handled = true; };
-        _escapeKey = new NativeKeyboardAccelerator { Key = VirtualKey.Escape };
-        _escapeKey.Invoked += (_, args) =>
+#if LAVPULSE_OWNED_WORKSPACE
+        if (input is not null)
         {
-            if (IsFullscreen)
+            _escapeRoute = input.Register(UiInputLayer.Focus, (request, token) =>
             {
+                if (token.IsCancellationRequested || request.Gesture != UiInputGesture.Escape ||
+                    request.Action != UiInputAction.Back || !IsFullscreen)
+                    return ValueTask.FromResult(default(UiInputOutcome));
                 ExitFullscreen();
-                args.Handled = true;
-            }
-        };
+                return ValueTask.FromResult(new UiInputOutcome(UiInputStatus.Handled));
+            });
+            _cancelRoute = input.Register(UiInputLayer.Workspace, (request, token) =>
+            {
+                if (token.IsCancellationRequested || request.Action != UiInputAction.Cancel || !IsFullscreen)
+                    return ValueTask.FromResult(default(UiInputOutcome));
+                ExitFullscreen();
+                return ValueTask.FromResult(new UiInputOutcome(UiInputStatus.Handled));
+            });
+        }
+        else
+#endif
+        {
+            _escapeKey = new NativeKeyboardAccelerator { Key = VirtualKey.Escape };
+            _escapeKey.Invoked += (_, args) =>
+            {
+                if (IsFullscreen)
+                {
+                    ExitFullscreen();
+                    args.Handled = true;
+                }
+            };
+        }
         // The fullscreen button has its own tooltip. Root shortcuts should not label the content area.
         _root.KeyboardAcceleratorPlacementMode = NativeKeyboardAcceleratorPlacementMode.Hidden;
         _root.KeyboardAccelerators.Add(_fullscreenKey);
-        _root.KeyboardAccelerators.Add(_escapeKey);
+        if (_escapeKey is not null) _root.KeyboardAccelerators.Add(_escapeKey);
 
         ConfigureWindowedCaption();
         ApplyMinimumSize();
@@ -460,7 +504,11 @@ public sealed partial class WindowsWindowChrome
         _native.Closed -= OnClosed;
         _dragRegion.Loaded -= OnDragRegionLoaded;
         _root.KeyboardAccelerators.Remove(_fullscreenKey);
-        _root.KeyboardAccelerators.Remove(_escapeKey);
+        if (_escapeKey is not null) _root.KeyboardAccelerators.Remove(_escapeKey);
+#if LAVPULSE_OWNED_WORKSPACE
+        _escapeRoute?.Dispose();
+        _cancelRoute?.Dispose();
+#endif
         _root.Children.Remove(_caption);
     }
 

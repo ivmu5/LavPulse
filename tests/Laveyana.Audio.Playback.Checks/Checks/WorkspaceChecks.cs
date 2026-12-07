@@ -16,6 +16,7 @@ internal static partial class Program
         CheckPreparedLibraryTreeAsync().GetAwaiter().GetResult();
 #if LAVPULSE_OWNED_WORKSPACE
         CheckSharedNavigationInput();
+        CheckNativeGesturePolicy();
 #endif
         var editor = new object();
         var pages = new Stack<object>([editor, new object(), new object()]);
@@ -179,6 +180,33 @@ internal static partial class Program
     {
         public bool IsDispatchRequired => false;
         public bool TryDispatch(Action callback) { callback(); return true; }
+    }
+
+    private static void CheckNativeGesturePolicy()
+    {
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () => false, () => false, () => false, () => false, forward: null);
+        var submitted = new List<Laveyana.Maui.UI.Input.UiInputRequest>();
+        using var presses = new Laveyana.Maui.UI.Input.UiInputPressTracker(input.Router,
+            submit: request => { submitted.Add(request); return ValueTask.CompletedTask; });
+        var back = Laveyana.Maui.UI.Input.UiInputGesture.MouseBack;
+        var source = Laveyana.Maui.UI.Input.UiInputSource.Mouse;
+        Require(presses.Press(back, source) && presses.Press(back, source, repeat: true) &&
+            presses.Release(back) && !presses.Release(back) && submitted.Count == 1 &&
+            submitted[0].Action == Laveyana.Maui.UI.Input.UiInputAction.Back,
+            "Repeated side-button events emitted multiple Back commands.");
+        presses.Press(back, source);
+        presses.CancelAll();
+        Require(!presses.Release(back) && submitted.Count == 1, "Focus loss emitted a delayed mouse command.");
+        var alt = Laveyana.Maui.UI.Input.UiInputGesture.AltRight;
+        var keyboard = Laveyana.Maui.UI.Input.UiInputSource.Keyboard;
+        Require(presses.Press(alt, keyboard) && presses.Release(alt) && submitted.Count == 2 &&
+            submitted[1].Action == Laveyana.Maui.UI.Input.UiInputAction.Forward,
+            "Alt+Right did not use the same Forward gesture policy.");
+        var escape = Laveyana.Maui.UI.Input.UiInputGesture.Escape;
+        Require(presses.Press(escape, keyboard) && presses.Release(escape) && submitted.Count == 3 &&
+            submitted[2].Action == Laveyana.Maui.UI.Input.UiInputAction.Back && submitted[2].Gesture == escape,
+            "Escape lost its original gesture or Back mapping.");
     }
 
     private static void CheckSharedNavigationInput()

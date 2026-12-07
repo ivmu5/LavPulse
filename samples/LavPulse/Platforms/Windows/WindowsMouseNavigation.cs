@@ -1,3 +1,4 @@
+#if !LAVPULSE_OWNED_WORKSPACE
 using System.Runtime.InteropServices;
 using NativeWindow = Microsoft.UI.Xaml.Window;
 
@@ -64,3 +65,4 @@ internal static class WindowsMouseNavigation
     [DllImport("comctl32.dll")]
     private static extern nint DefSubclassProc(nint hwnd, uint message, nuint wParam, nint lParam);
 }
+#endif
