@@ -35,6 +35,7 @@ public sealed partial class MainPage
             _primaryNavigation = input.AttachCoordinator(root => attached.UseNavigation(root, input.Router,
                 new UiNavigationServiceOptions { Capacity = 64 }), primary);
             _navigationInput = input;
+            _view.AttachSharedOverlayHost(attached.UseOverlays());
             AttachQueueNavigation(owner, _primaryNavigation);
             AttachPaletteNavigation(owner, _primaryNavigation);
             AttachImportNavigation(owner, _primaryNavigation);
