@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dependency: [source, package]
+        dependency: [source, package-legacy]
         target: [portable, windows, android, ios, maccatalyst]
         include:
           - target: portable
@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 45
     env:
       EnableFiveZoneWorkspace: 'true'
-      EnableOwnedWorkspace: 'true'
+      EnableOwnedWorkspace: ${{ matrix.dependency == 'source' && 'true' || 'false' }}
       LaveyanaMauiUiSource: ${{ matrix.dependency == 'source' && format('{0}/.shared-ui-source', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@v6
@@ -65,23 +65,23 @@ jobs:
         run: dotnet workload install maui-windows
       - if: matrix.target == 'windows' && matrix.dependency == 'source'
         run: dotnet build samples/LavPulse/LavPulse.csproj -c Release -p:RuntimeIdentifierOverride=win-x64 -p:Platform=x64
-      - if: matrix.target == 'windows' && matrix.dependency == 'package'
-        name: Publish owned-workspace acceptance build (Windows)
+      - if: matrix.target == 'windows' && matrix.dependency == 'package-legacy'
+        name: Publish legacy-workspace acceptance build (Windows)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = Join-Path $env:RUNNER_TEMP 'owned-workspace-windows'
+          $out = Join-Path $env:RUNNER_TEMP 'legacy-workspace-windows'
           dotnet publish samples/LavPulse/LavPulse.csproj -c Release -p:RuntimeIdentifierOverride=win-x64 -p:Platform=x64 -o $out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($file in @('Laveyana.LavPulse.exe', 'Laveyana.LavPulse.Controls.dll', 'coreclr.dll', 'Microsoft.UI.Xaml.dll')) {
             if (!(Test-Path (Join-Path $out $file))) { throw "Missing $file" }
           }
           New-Item -ItemType Directory -Force artifacts | Out-Null
-          Compress-Archive -Path "$out\*" -DestinationPath "artifacts/LavPulse-owned-workspace-windows-x64.zip"
-      - if: matrix.target == 'windows' && matrix.dependency == 'package'
+          Compress-Archive -Path "$out\*" -DestinationPath "artifacts/LavPulse-legacy-workspace-windows-x64.zip"
+      - if: matrix.target == 'windows' && matrix.dependency == 'package-legacy'
         uses: actions/upload-artifact@v4
         with:
-          name: owned-workspace-windows
+          name: legacy-workspace-windows
           path: artifacts/*.zip
           if-no-files-found: error
           retention-days: 14
@@ -104,26 +104,26 @@ jobs:
           dotnet build samples/LavPulse/LavPulse.Android.csproj -c Release
           -p:AndroidSdkDirectory="$ANDROID_HOME"
           -p:JavaSdkDirectory="$JAVA_HOME"
-      - if: matrix.target == 'android' && matrix.dependency == 'package'
-        name: Publish owned-workspace acceptance build (Android, debug signing)
+      - if: matrix.target == 'android' && matrix.dependency == 'package-legacy'
+        name: Publish legacy-workspace acceptance build (Android, debug signing)
         shell: bash
         run: |
           set -euo pipefail
           dotnet publish samples/LavPulse/LavPulse.Android.csproj -c Release \
             -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" \
             -p:AndroidPackageFormats=apk -p:EmbedAssembliesIntoApk=true \
-            -o "$RUNNER_TEMP/owned-workspace-android"
-          apk="$(find "$RUNNER_TEMP/owned-workspace-android" -type f -name '*-Signed.apk' -print -quit)"
+            -o "$RUNNER_TEMP/legacy-workspace-android"
+          apk="$(find "$RUNNER_TEMP/legacy-workspace-android" -type f -name '*-Signed.apk' -print -quit)"
           test -n "$apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$signer"
           "$signer" verify --print-certs "$apk"
           mkdir -p artifacts
-          cp "$apk" artifacts/LavPulse-owned-workspace-android-debug-key.apk
-      - if: matrix.target == 'android' && matrix.dependency == 'package'
+          cp "$apk" artifacts/LavPulse-legacy-workspace-android-debug-key.apk
+      - if: matrix.target == 'android' && matrix.dependency == 'package-legacy'
         uses: actions/upload-artifact@v4
         with:
-          name: owned-workspace-android
+          name: legacy-workspace-android
           path: artifacts/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -140,7 +140,7 @@ jobs:
           -p:LavPulsePlatform=ios -p:RuntimeIdentifier=iossimulator-x64
           -p:EnableCodeSigning=false
       - if: matrix.target == 'ios'
-        name: Launch owned workspace on iPhone simulator
+        name: Launch workspace on iPhone simulator
         run: bash .github/scripts/ios-smoke.sh
       - if: matrix.target == 'maccatalyst'
         run: >-
