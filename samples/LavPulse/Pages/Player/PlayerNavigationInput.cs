@@ -24,7 +24,8 @@ internal sealed class PlayerNavigationInput : IDisposable
     {
         _owner = owner;
         _stopping = stopping;
-        // Home is not yet a managed route. A long Back press must still emit Back.
+        // Preserve the established player gesture policy: a held Back is still Back.
+        // Home remains a separate managed command; do not jump across unsaved editors.
         Router = new UiNavigationConfigurationBuilder()
             .Input(bindings => bindings.DisableHold(UiInputGesture.MouseBack)
                 .DisableHold(UiInputGesture.AltLeft))
