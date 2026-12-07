@@ -491,3 +491,12 @@ Normal builds now restore the three published 1.26.12.6 packages. In an owned Wo
 ## M06g7d — переход на опубликованные пакеты
 
 Штатная сборка восстанавливает три опубликованных пакета 1.26.12.6. Управляемый Workspace по умолчанию использует позиционирование по точке, адаптивные оверлеи, захват указателя, анимацию закрытия и отмену ожидающего подтверждения выхода. Пакетный CI проверяет штатный путь зависимостей. Проверки исходников и изолированного пакетного кандидата доступны для дальнейших изменений библиотеки. Перед удалением кода совместимости проверьте фокус, захват указателя, компоновку и повторный Back на целевых устройствах.
+
+
+## M08 — accumulated library candidate
+
+Both CI paths use library revision `0db81a6e74ff691b3d8b0991ba194e7fcb54995c`, which includes notification batches and theme resource cleanup. The candidate path builds from the source revision, maps the three package IDs to its isolated feed and compares the restored package hashes. Ordinary LavPulse builds still use the published package baseline.
+
+## M08 — накопительный кандидат библиотеки
+
+Обе проверки CI используют ревизию библиотеки `0db81a6e74ff691b3d8b0991ba194e7fcb54995c` с пакетным добавлением уведомлений и обновлением ресурсов темы. Проверка кандидата собирает указанную ревизию, направляет три идентификатора пакетов в изолированный источник и сверяет хеши восстановленных пакетов. Штатные сборки LavPulse используют опубликованные пакеты базовой версии.
