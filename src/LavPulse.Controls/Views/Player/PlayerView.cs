@@ -69,7 +69,11 @@ public sealed partial class PlayerView : Grid
             Children = { _body, _panelHost, _informationHost }
         }, () => !IsInformationPageOpen && (_queue.IsEditing || _panelHost.Content is TrackLibraryPanel or PlayerSettingsPanel));
         this.Add(_workspace);
+#if LAVPULSE_OWNED_WORKSPACE
+        SectionTitleChanged += () => _workspace.RefreshGeometry(Panel as TrackLibraryPanel);
+#else
         SectionTitleChanged += _workspace.RefreshGeometry;
+#endif
 
         _queue.SetMasterSpectrum(Spectrum.QueueDrawable);
         _queue.AnimationChanged += active =>

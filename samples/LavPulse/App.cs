@@ -130,9 +130,14 @@ public sealed class App : Application
             try
             {
 #if LAVPULSE_OWNED_WORKSPACE
-                page?.StopOwnedWorkspaceUpdates();
-#endif
+                try { page?.StopOwnedWorkspaceUpdates(); }
+                finally
+                {
+                    if (workspace is not null) await workspace.DisposeAsync();
+                }
+#else
                 if (workspace is not null) await workspace.DisposeAsync();
+#endif
             }
             catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
             finally
