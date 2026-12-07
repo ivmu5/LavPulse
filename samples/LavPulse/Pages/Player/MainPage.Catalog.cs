@@ -39,12 +39,10 @@ public sealed partial class MainPage
         bool readOnly = _view.HasTrackEditor;
         var profile = await Task.Run(() => _trackStore.ReadArtistProfileAsync(credit, token), token);
         if (!IsCurrentInformationRequest(request, origin, readOnly)) return;
-        var ready = _view.ShowArtistProfilePageAsync(profile, readOnly ? null : EditCatalogTrackAsync,
+        if (await _view.ShowArtistProfilePageAsync(profile, readOnly ? null : EditCatalogTrackAsync,
             readOnly ? null : AddCatalogTrackAsync, readOnly ? null : PlayCatalogTrackAsync, token, CloseInformationPage,
-            readOnly ? null : ShowCatalogTrackActionsAsync);
-        InformationPageOpened();
-        await ready;
-        RecordPageMeasurement(start, "Artist");
+            readOnly ? null : ShowCatalogTrackActionsAsync, InformationPageOpened))
+            RecordPageMeasurement(start, "Artist");
     });
 
     private async Task ShowTrackArtistsAsync(TrackFile file)
@@ -81,17 +79,16 @@ public sealed partial class MainPage
         int positive = ratings.Count(rating => rating.Positive);
         var metadata = await tagsTask;
         var storage = await storageTask;
-        Action<TrackCatalogDraft?, Action?>? update = null;
-        update = _view.ShowRecordingPage(file, metadata, draft, new(metadata.Artwork, storage, storage.LastAnalysis), positive,
+        Action<TrackCatalogDraft?, Func<Task>?>? update = null;
+        update = await _view.ShowRecordingPageAsync(file, metadata, draft, new(metadata.Artwork, storage, storage.LastAnalysis), positive,
             ratings.Length - positive, CloseInformationPage, readOnly ? null : () => RunListActionAsync(EditAndRefreshAsync),
-            OpenRelated(related),
+            OpenRelated(related), token, InformationPageOpened,
             play: readOnly ? null : () => RunListActionAsync(() => PlayCatalogTrackAsync(file)),
             addToQueue: readOnly ? null : () => RunListActionAsync(() => AddCatalogTrackAsync(file)));
-        InformationPageOpened();
-        RecordPageMeasurement(start, "Recording");
+        if (update is not null) RecordPageMeasurement(start, "Recording");
 
-        Action? OpenRelated(CatalogTreeNode[] recordings) => recordings.Length == 0 ? null : () =>
-            _view.ShowRelatedRecordingsPage(recordings,
+        Func<Task>? OpenRelated(CatalogTreeNode[] recordings) => recordings.Length == 0 ? null : () =>
+            _view.ShowRelatedRecordingsPageAsync(recordings,
                 item => RunListActionAsync(() => ShowTrackInfoAsync(item)), CloseInformationPage, token);
 
         async Task EditAndRefreshAsync()
