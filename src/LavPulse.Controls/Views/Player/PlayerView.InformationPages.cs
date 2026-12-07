@@ -70,12 +70,13 @@ public sealed partial class PlayerView
         View candidate, View? expectedOrigin, Laveyana.Maui.UI.Core.IUiDispatcher owner,
         Action<View> requestClose, Action<View> opened, Action<View> closed)
     {
-        if (candidate is not InformationPage page || !ReferenceEquals(Panel, expectedOrigin) ||
+        if (HasActionOverlay || candidate is not InformationPage page || !ReferenceEquals(Panel, expectedOrigin) ||
             _informationHost.Children.Contains(page))
             throw new InvalidOperationException("The information page origin is no longer current.");
         page.ManagedBack = () => requestClose(page);
         page.ManagedClosed = () => closed(page);
-        return new InformationNavigationActivation(owner, PrepareInformationPagePush(page), () => opened(page));
+        return new InformationNavigationActivation(owner, PrepareInformationPagePush(page, requireOverlayFree: true),
+            () => opened(page));
     }
 
     /// <summary>Prepares removal of the exact approved page and verifies its covered predecessor.</summary>
@@ -85,10 +86,10 @@ public sealed partial class PlayerView
     {
         var previous = _informationHost.Children.Count > 1
             ? _informationHost.Children[^2] as View : _panelHost.Content;
-        if (CurrentInformationPage is not { } page || !ReferenceEquals(page, expected) ||
+        if (HasActionOverlay || CurrentInformationPage is not { } page || !ReferenceEquals(page, expected) ||
             !ReferenceEquals(previous, expectedPrevious))
             throw new InvalidOperationException("The information page or its predecessor is no longer current.");
-        return new InformationNavigationActivation(owner, PrepareInformationPagePop(page, beforeClosed));
+        return new InformationNavigationActivation(owner, PrepareInformationPagePop(page, beforeClosed, requireOverlayFree: true));
     }
 #endif
 
@@ -124,7 +125,8 @@ public sealed partial class PlayerView
         return true;
     }
 
-    private InformationPageTransition PrepareInformationPagePop(InformationPage page, Action? beforeClosed = null)
+    private InformationPageTransition PrepareInformationPagePop(InformationPage page, Action? beforeClosed = null,
+        bool requireOverlayFree = false)
     {
         var previous = _informationHost.Children.Count > 1
             ? _informationHost.Children[^2] as InformationPage : null;
@@ -183,7 +185,8 @@ public sealed partial class PlayerView
             {
                 if (!ReferenceEquals(CurrentInformationPage, page) || !ReferenceEquals(_panelHost.Content, panelAtPreparation))
                     throw new InvalidOperationException("The information page changed before removal.");
-            });
+            },
+            hasBlockingOverlay: requireOverlayFree ? () => HasActionOverlay : null);
     }
 
     private async Task<bool> CloseExactInformationPageAsync(InformationPage page, Func<bool>? approval = null,
@@ -229,15 +232,16 @@ public sealed partial class PlayerView
         {
             token.ThrowIfCancellationRequested();
             var origin = Panel;
-            CloseTrackDetail();
-            TryDismissActionOverlay();
-            if (!ReferenceEquals(Panel, origin)) return false;
 #if LAVPULSE_OWNED_WORKSPACE
-            // A stopped or not-yet-attached coordinator must not create an
-            // untracked information page through the compatibility path.
+            // An asynchronous catalogue/report request must never dismiss a
+            // newly opened modal, especially a navigation-owned palette.
+            if (HasActionOverlay) return false;
             return ManagedInformationOpenRequested?.Invoke(page, origin, token) is { } managed &&
                 await managed;
 #else
+            CloseTrackDetail();
+            TryDismissActionOverlay();
+            if (!ReferenceEquals(Panel, origin)) return false;
             PrepareInformationPagePush(page).Execute();
             opened?.Invoke();
             return true;
@@ -251,7 +255,7 @@ public sealed partial class PlayerView
         }
     }
 
-    private InformationPageTransition PrepareInformationPagePush(InformationPage page)
+    private InformationPageTransition PrepareInformationPagePush(InformationPage page, bool requireOverlayFree = false)
     {
         long start = CollectWorkspaceMetrics ? Stopwatch.GetTimestamp() : 0;
         var previous = CurrentInformationPage;
@@ -323,7 +327,8 @@ public sealed partial class PlayerView
                 if (!ReferenceEquals(CurrentInformationPage, previous) || !ReferenceEquals(_panelHost.Content, panelAtPreparation) ||
                     _informationHost.Children.Contains(page))
                     throw new InvalidOperationException("The information page changed before attachment.");
-            });
+            },
+            hasBlockingOverlay: requireOverlayFree ? () => HasActionOverlay : null);
     }
 
     private void RefreshInformationPresentation()
