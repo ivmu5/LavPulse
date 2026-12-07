@@ -9,6 +9,7 @@ internal static partial class Program
     {
         CheckTypedForwardHistory();
         CheckReversiblePrimaryPanels();
+        CheckPreparedLibraryTreeAsync().GetAwaiter().GetResult();
 #if LAVPULSE_OWNED_WORKSPACE
         CheckSharedNavigationInput();
 #endif
@@ -552,5 +553,80 @@ internal static partial class Program
             next => displayed = next, previous => displayed = previous, released.Add))
             close.ApplyOrRestore();
         Require(displayed is null && released.SequenceEqual(new[] { second }), "Closing must retire only the previous panel.");
+    }
+
+    private static async Task CheckPreparedLibraryTreeAsync()
+    {
+        var reads = new List<string>();
+        var liveExpanded = new HashSet<string>(StringComparer.Ordinal) { "root", "expanded" };
+        var oldListing = TrackFolder.FromFiles("old", []);
+        var live = new Dictionary<string, TrackFolder> { ["root"] = oldListing };
+        TrackFolderSource? root = null;
+        var collapsed = new TrackFolderSource("collapsed", "Collapsed",
+            _ => throw new InvalidOperationException("Collapsed folders must remain lazy."));
+        var leaf = new TrackFolderSource("expanded", "Expanded", _ =>
+        {
+            reads.Add("expanded");
+            return Task.FromResult(TrackFolder.FromFiles("Expanded", []) with { Children = [root!] });
+        });
+        root = new("root", "Root", _ =>
+        {
+            reads.Add("root");
+            return Task.FromResult(TrackFolder.FromFiles("Root", []) with { Children = [leaf, collapsed, leaf] });
+        });
+        var prepared = await PreparedLibraryTree.ReadAsync(root, liveExpanded, default);
+        Require(reads.SequenceEqual(new[] { "root", "expanded" }) &&
+            prepared.Listings.Count == 2 && !prepared.Listings.ContainsKey("collapsed") &&
+            prepared.Expanded.SetEquals(liveExpanded) &&
+            !ReferenceEquals(prepared.Expanded, liveExpanded),
+            "Detached folder preparation read a collapsed or repeated folder.");
+        Require(live.Count == 1 && ReferenceEquals(live["root"], oldListing),
+            "Preparing a candidate mutated the published listings.");
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var complete = new TaskCompletionSource<TrackFolder>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = new TrackFolderSource("expanded", "Slow", _ =>
+        {
+            entered.TrySetResult();
+            return complete.Task;
+        });
+        var failingRoot = new TrackFolderSource("root", "Root", _ =>
+            Task.FromResult(TrackFolder.FromFiles("Root", []) with { Children = [slow] }));
+        var pending = PreparedLibraryTree.ReadAsync(failingRoot, liveExpanded, default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Require(!pending.IsCompleted && live.Count == 1 && ReferenceEquals(live["root"], oldListing),
+            "Pending descendant read changed the current tree.");
+        complete.SetException(new IOException("injected folder read failure"));
+        bool failed = false;
+        try { await pending; }
+        catch (IOException) { failed = true; }
+        Require(failed && liveExpanded.SetEquals(new[] { "root", "expanded" }) &&
+            ReferenceEquals(live["root"], oldListing), "Failed descendant read damaged the previous tree.");
+
+        using var cts = new CancellationTokenSource();
+        var late = new TaskCompletionSource<TrackFolder>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelledRoot = new TrackFolderSource("root", "Root", _ => late.Task);
+        var cancelled = PreparedLibraryTree.ReadAsync(cancelledRoot, liveExpanded, cts.Token);
+        cts.Cancel();
+        late.SetResult(TrackFolder.FromFiles("Root", []));
+        bool observed = false;
+        try { await cancelled; }
+        catch (OperationCanceledException) { observed = true; }
+        Require(observed, "A provider that ignored cancellation published a candidate.");
+
+        int calls = 0;
+        var never = new TrackFolderSource("root", "Never", _ =>
+        {
+            calls++;
+            return Task.FromResult(oldListing);
+        });
+        observed = false;
+        try { await PreparedLibraryTree.ReadAsync(never, liveExpanded, cts.Token); }
+        catch (OperationCanceledException) { observed = true; }
+        Require(observed && calls == 0, "A cancelled transition started a folder read.");
+
+        var retry = await PreparedLibraryTree.ReadAsync(root, liveExpanded, default);
+        Require(retry.Listings.Count == 2 && ReferenceEquals(live["root"], oldListing),
+            "A failed or cancelled preparation prevented retry.");
     }
 }
