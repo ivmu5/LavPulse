@@ -4,6 +4,10 @@ using Android.Content.PM;
 using AndroidX.Activity.Result;
 using AndroidX.Activity.Result.Contract;
 using Laveyana.Maui.UI.Android.Display;
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Android.Input;
+using Laveyana.Maui.UI.Input;
+#endif
 using Laveyana.Maui.UI.Android.Windowing;
 using Laveyana.LavPulse.Tracks;
 using AndroidUri = Android.Net.Uri;
@@ -33,8 +37,34 @@ public class MainActivity : MauiAppCompatActivity
     internal event Action? DisplayClockRefreshRequested;
     internal Func<bool>? OverlayDismissRequested { get; set; }
 
+#if LAVPULSE_OWNED_WORKSPACE
+    private UiAndroidInputAdapter? _navigationInput;
+    internal bool HasNavigationInput => _navigationInput is not null;
+
+    internal void AttachNavigationInput(UiInputRouter router)
+    {
+        if (_navigationInput is not null)
+            throw new InvalidOperationException("The activity already owns a navigation adapter.");
+        _navigationInput = new UiAndroidInputAdapter(this, router);
+    }
+
+    internal void DetachNavigationInput()
+    {
+        var input = _navigationInput;
+        _navigationInput = null;
+        input?.Dispose();
+    }
+
+    public override bool DispatchGenericMotionEvent(Android.Views.MotionEvent? e) =>
+        _navigationInput?.ProcessGenericMotion(e) == true || base.DispatchGenericMotionEvent(e);
+#endif
+
     public override bool DispatchKeyEvent(Android.Views.KeyEvent? e)
     {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_navigationInput is { } input)
+            return input.ProcessKey(e) || base.DispatchKeyEvent(e);
+#endif
         if (e is { KeyCode: Android.Views.Keycode.Escape, Action: Android.Views.KeyEventActions.Up } &&
             OverlayDismissRequested?.Invoke() == true) return true;
         return base.DispatchKeyEvent(e);
@@ -74,6 +104,9 @@ public class MainActivity : MauiAppCompatActivity
 
     protected override void OnPause()
     {
+#if LAVPULSE_OWNED_WORKSPACE
+        _navigationInput?.CancelPendingPresses();
+#endif
         _screenMonitor?.SetResumed(false);
         base.OnPause();
     }
@@ -86,6 +119,9 @@ public class MainActivity : MauiAppCompatActivity
 
     protected override void OnDestroy()
     {
+#if LAVPULSE_OWNED_WORKSPACE
+        DetachNavigationInput();
+#endif
         if (_screenMonitor is { } monitor)
         {
             monitor.Dispose();
@@ -98,7 +134,13 @@ public class MainActivity : MauiAppCompatActivity
     public override void OnWindowFocusChanged(bool hasFocus)
     {
         base.OnWindowFocusChanged(hasFocus);
-        if (!hasFocus) return;
+        if (!hasFocus)
+        {
+#if LAVPULSE_OWNED_WORKSPACE
+            _navigationInput?.CancelPendingPresses();
+#endif
+            return;
+        }
         if (_hideStatusBar is { } hide)
             UiAndroidWindow.ApplySystemBars(this, _lightSystemBars, hideStatusBar: hide);
         if (_screenMonitor is { } monitor)
