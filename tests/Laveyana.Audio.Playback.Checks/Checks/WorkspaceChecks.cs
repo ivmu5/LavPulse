@@ -10,10 +10,10 @@ internal static partial class Program
         var decision = new SharedMessageDecision();
         int closes = 0;
         Require(!decision.IsAccepted(true), "Programmatic dismissal without a choice was accepted.");
-        decision.TryAccept(() => { closes++; return false; });
-        Require(!decision.IsAccepted(true), "A stale session accepted a confirmation.");
-        decision.TryAccept(() => { closes++; return true; });
-        decision.TryAccept(() => { closes++; return true; });
+        Require(!decision.TryAccept(() => { closes++; return false; }) &&
+            !decision.IsAccepted(true), "A stale session accepted a confirmation.");
+        Require(decision.TryAccept(() => { closes++; return true; }), "The first valid choice was not accepted.");
+        Require(!decision.TryAccept(() => { closes++; return true; }), "A duplicate choice replaced the first.");
         Require(closes == 2 && decision.IsAccepted(true) && !decision.IsAccepted(false),
             "Confirmation repeated its close or ignored failed cleanup.");
         var failure = new SharedMessageDecision();
