@@ -19,6 +19,33 @@ internal static partial class Program
             "An unmeasured or invalid root admitted a point menu.");
     }
 
+    private static void CheckFeedbackOverlaySession()
+    {
+        var mapped = FeedbackOverlayGeometry.Map(5, 10, 10, 20, 40, 60, 20, 40,
+            20, 30, 200, 200, 100, 100);
+        Require(mapped == (15d, 25d), "Wheel pointer did not account for both native scales and offsets.");
+        Require(FeedbackOverlayGeometry.Map(-5, 30, 10, 20, 40, 60, 20, 40,
+            20, 30, 200, 200, 100, 100) == (5d, 45d), "Pointer outside source was incorrectly clamped.");
+        Require(FeedbackOverlayGeometry.Map(5, 10, 0, 20, 40, 60, 20, 40,
+            20, 30, 200, 200, 100, 100) is null &&
+            FeedbackOverlayGeometry.Map(double.NaN, 10, 10, 20, 40, 60, 20, 40,
+            20, 30, 200, 200, 100, 100) is null, "Unmeasured or invalid wheel accepted a pointer.");
+
+        int closes = 0;
+        var selection = new FeedbackOverlaySelection();
+        selection.TryChoose("tempo", "half", () => { closes++; return true; });
+        selection.TryChoose("phase", "late", () => { closes++; return true; });
+        Require(closes == 1 && selection.Take(true) == ("tempo", "half") && selection.Take(true) is null,
+            "Wheel did not commit the first successful selection exactly once.");
+        var rejected = new FeedbackOverlaySelection();
+        rejected.TryChoose("tempo", null, () => false);
+        Require(rejected.Take(true) is null, "Rejected wheel closure published feedback.");
+        var cancelled = new FeedbackOverlaySelection();
+        cancelled.TryChoose("tempo", null, () => true);
+        Require(cancelled.Take(false) is null && cancelled.Take(true) is null,
+            "Cancelled wheel session published feedback.");
+    }
+
     private static void CheckEditorOverlayTarget()
     {
         var tokens = new List<string> { "Artist", "Remix" };
@@ -62,6 +89,7 @@ internal static partial class Program
         CheckSharedMessageDecision();
         CheckSharedOverlayCoordinates();
         CheckEditorOverlayTarget();
+        CheckFeedbackOverlaySession();
         CheckInformationDepartureAsync().GetAwaiter().GetResult();
         CheckPreparedLibraryTreeAsync().GetAwaiter().GetResult();
 #if LAVPULSE_OWNED_WORKSPACE
