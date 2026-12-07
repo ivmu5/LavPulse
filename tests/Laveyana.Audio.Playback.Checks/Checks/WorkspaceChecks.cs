@@ -7,6 +7,9 @@ internal static partial class Program
 {
     private static void CheckWorkspaceNavigationAndDrafts()
     {
+#if LAVPULSE_OWNED_WORKSPACE
+        CheckSharedNavigationInput();
+#endif
         var editor = new object();
         var pages = new Stack<object>([editor, new object(), new object()]);
         var overlays = new Stack<int>([1, 2]);
@@ -163,4 +166,53 @@ internal static partial class Program
         Console.WriteLine($"OK: workspace Back, drafts and scroll restoration. {measurements:N0} geometry measurements in " +
             $"{Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2} ms, {allocated} managed bytes.");
     }
+
+#if LAVPULSE_OWNED_WORKSPACE
+    private sealed class InlinePlayerInputDispatcher : Laveyana.Maui.UI.Core.IUiDispatcher
+    {
+        public bool IsDispatchRequired => false;
+        public bool TryDispatch(Action callback) { callback(); return true; }
+    }
+
+    private static void CheckSharedNavigationInput()
+    {
+        using var lifetime = new CancellationTokenSource();
+        var visits = new List<string>();
+        int overlays = 1, focus = 1, children = 1, panels = 1, forward = 1;
+        bool Try(string name, ref int remaining)
+        {
+            visits.Add(name);
+            if (remaining == 0) return false;
+            remaining--;
+            return true;
+        }
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), lifetime.Token,
+            () => true, () => Try("overlay", ref overlays), () => Try("focus", ref focus),
+            () => Try("child", ref children), () => Try("panel", ref panels), () => Try("forward", ref forward));
+        bool Back() => input.TryRoute(Laveyana.Maui.UI.Input.UiInputAction.Back,
+            Laveyana.Maui.UI.Input.UiInputSource.SystemBack);
+        Require(Back() && visits.SequenceEqual(new[] { "overlay" }), "Back bypassed the overlay.");
+        visits.Clear();
+        Require(Back() && visits.SequenceEqual(new[] { "overlay", "focus" }), "Back bypassed focused input.");
+        visits.Clear();
+        Require(Back() && visits.SequenceEqual(new[] { "overlay", "focus", "child" }), "Back bypassed the child screen.");
+        visits.Clear();
+        Require(Back() && visits.SequenceEqual(new[] { "overlay", "focus", "child", "panel" }) &&
+            !Back(), "Back bypassed the panel or consumed an exhausted route.");
+        visits.Clear();
+        Require(input.TryRoute(Laveyana.Maui.UI.Input.UiInputAction.Forward,
+            Laveyana.Maui.UI.Input.UiInputSource.Mouse) && visits.SequenceEqual(new[] { "forward" }),
+            "Forward ran Back handlers.");
+        lifetime.Cancel();
+        Require(!Back(), "A cancelled window accepted native Back.");
+        input.Dispose();
+        Require(!Back(), "A disposed router accepted native Back.");
+        using var failing = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () => throw new InvalidOperationException("injected input failure"),
+            () => throw new Exception("must not reach focus"),
+            () => false, () => false, () => false);
+        Require(failing.TryRoute(Laveyana.Maui.UI.Input.UiInputAction.Back,
+            Laveyana.Maui.UI.Input.UiInputSource.SystemBack), "A failed handler fell through to native Back.");
+    }
+#endif
 }
