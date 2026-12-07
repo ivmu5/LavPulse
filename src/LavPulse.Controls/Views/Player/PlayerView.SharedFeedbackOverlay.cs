@@ -13,13 +13,18 @@ public sealed partial class PlayerView
     {
         if (HasActionOverlay || _sharedOverlayHost is not { } host || menu.Parent is not null) return false;
         UiOverlaySession? session = null;
+#if LAVPULSE_SHARED_UI_126124
+        // Capture the subscribed root: StopSharedOverlayHost clears its field
+        // before closing the session.
+        var overlayRoot = _sharedOverlayRoot;
+#endif
         void SyncAnchor(object? sender, EventArgs args) =>
             TryGetFeedbackGeometry(trigger, menu, out _, out _);
 
         void Resize(object? sender, EventArgs args)
         {
 #if LAVPULSE_SHARED_UI_126124
-            var viewport = _sharedOverlayRoot ?? this;
+            var viewport = overlayRoot ?? this;
 #else
             var viewport = this;
 #endif
@@ -38,8 +43,9 @@ public sealed partial class PlayerView
 
         void TriggerUnloaded(object? sender, EventArgs args)
         {
-            if (session is { } exact && ReferenceEquals(_sharedFeedbackSession, exact))
-                exact.Close();
+            if (session is not { } exact || !ReferenceEquals(_sharedFeedbackSession, exact)) return;
+            try { exact.Close(); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
 
         _sharedActionOpening = true;
@@ -48,7 +54,7 @@ public sealed partial class PlayerView
         {
             SizeChanged += Resize;
 #if LAVPULSE_SHARED_UI_126124
-            if (_sharedOverlayRoot is { } root) root.SizeChanged += Resize;
+            if (overlayRoot is { } root) root.SizeChanged += Resize;
 #endif
             trigger.SizeChanged += SyncAnchor;
             trigger.Unloaded += TriggerUnloaded;
@@ -71,7 +77,7 @@ public sealed partial class PlayerView
             _sharedActionOpening = false;
             SizeChanged -= Resize;
 #if LAVPULSE_SHARED_UI_126124
-            if (_sharedOverlayRoot is { } root) root.SizeChanged -= Resize;
+            if (overlayRoot is { } root) root.SizeChanged -= Resize;
 #endif
             trigger.SizeChanged -= SyncAnchor;
             trigger.Unloaded -= TriggerUnloaded;
