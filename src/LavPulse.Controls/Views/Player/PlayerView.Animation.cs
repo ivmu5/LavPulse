@@ -70,7 +70,11 @@ public sealed partial class PlayerView
         const bool notificationFrames = false;
 #endif
         bool needed = !_uiFramesSuspended && (BackdropNeedsFrames || notificationFrames || _overlayReveal is not null || _detailMotion is not null || _storageChart?.NeedsFrames == true ||
-            _feedbackMenu?.NeedsFrames == true || (Panel switch
+            _feedbackMenu?.NeedsFrames == true ||
+#if LAVPULSE_OWNED_WORKSPACE
+            _sharedOverlayReveal is not null ||
+#endif
+            (Panel switch
         {
             TrackLibraryPanel library => library.NeedsScanFrames,
             null => _queueAnimating || _deckEntrance is not null || _deckExit is not null ||
@@ -104,6 +108,9 @@ public sealed partial class PlayerView
         _notificationHost?.AdvanceDisplayFrame(time);
 #endif
         AdvanceOverlayReveal(time);
+#if LAVPULSE_OWNED_WORKSPACE
+        AdvanceSharedOverlayReveal(time);
+#endif
         AdvanceDetailFrames(time);
         if (Panel is TrackLibraryPanel library)
         {
@@ -349,6 +356,9 @@ public sealed partial class PlayerView
         _notificationHost?.PauseDisplayFrames(true);
 #endif
         FinishOverlayReveal();
+#if LAVPULSE_OWNED_WORKSPACE
+        FinishSharedOverlayReveal();
+#endif
         FinishDetailFrames();
         Spectrum.Stop();
         SuspendPlayerAnimations();
