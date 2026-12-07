@@ -467,41 +467,48 @@ public sealed partial class PlayerView
                 finishing = false;
             }
         }
-        bool confirmingDiscard = false;
+        var departure = new InformationDepartureGuard(
+            () => editorPage is not null && ReferenceEquals(CurrentInformationPage, editorPage) &&
+                ReferenceEquals(_trackEditorResult, completion) && !finishing,
+            () => TrackEditorDrafts.HasChanges(requests, values),
+            cancellation => ConfirmActionAsync("Отменить изменения?", "Изменения в редакторе будут потеряны.",
+                "Отменить изменения", "Продолжить редактирование", cancellation));
         async Task RequestCloseEditorAsync()
         {
-            if (confirmingDiscard || !ReferenceEquals(CurrentInformationPage, editorPage)) return;
-            if (!TrackEditorDrafts.HasChanges(requests, values))
-            {
-                FinishEditor(null);
-                return;
-            }
-            confirmingDiscard = true;
+            if (editorPage is null) return;
             try
             {
-                if (await ConfirmActionAsync("Отменить изменения?", "Изменения в редакторе будут потеряны.",
-                    "Отменить изменения", "Продолжить редактирование") &&
-                    ReferenceEquals(CurrentInformationPage, editorPage))
+                if (await CanCloseInformationPageAsync(editorPage, token))
                     FinishEditor(null);
             }
-            finally { confirmingDiscard = false; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
         cancel.Clicked += async (_, _) => await RequestCloseEditorAsync();
-        save.Clicked += (_, _) => FinishEditor("save");
+        save.Clicked += (_, _) =>
+        {
+            if (!token.IsCancellationRequested && !departure.IsPending && save.IsEnabled &&
+                ReferenceEquals(CurrentInformationPage, editorPage))
+                FinishEditor("save");
+        };
         Refresh();
 
+        bool opened = false;
         editorPage = new InformationPage("Редактор трека", layout, () => _ = RequestCloseEditorAsync(), footer)
         {
+            Departure = departure,
             OnClosed = () =>
             {
                 if (ReferenceEquals(_trackEditorResult, completion)) _trackEditorResult = null;
                 completion.TrySetResult(committedChoice);
+                if (opened) pageClosed?.Invoke();
             }
         };
         _trackEditorResult = completion;
         try
         {
             PushInformationPage(editorPage);
+            opened = true;
             pageOpened?.Invoke();
             return await completion.Task.WaitAsync(token) == "save" ? values : null;
         }
@@ -517,7 +524,6 @@ public sealed partial class PlayerView
                 _trackEditorResult = null;
                 completion.TrySetResult(null);
             }
-            pageClosed?.Invoke();
         }
     }
 
