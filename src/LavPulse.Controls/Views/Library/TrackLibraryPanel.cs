@@ -382,9 +382,23 @@ public sealed partial class TrackLibraryPanel : ContentView
 
     public bool TryReopenImportFolder(TrackFolderSource root)
     {
-        if (!_local || _busy || _closed) return false;
-        _ = RunAsync(() => OpenImportRootAsync(root), "Не удалось открыть папку");
+        if (!_local || _busy || _closed || _token.IsCancellationRequested) return false;
+        _ = ReopenImportFolderAsync(root);
         return true;
+    }
+
+    /// <summary>Reopens a prior import folder and reports successful completion, not just admission.</summary>
+    public async Task<bool> ReopenImportFolderAsync(TrackFolderSource root)
+    {
+        if (!_local || _busy || _closed || _token.IsCancellationRequested) return false;
+        bool opened = false;
+        await RunAsync(async () =>
+        {
+            await OpenImportRootAsync(root);
+            _token.ThrowIfCancellationRequested();
+            opened = true;
+        }, "Не удалось открыть папку");
+        return opened && !_closed && !_token.IsCancellationRequested;
     }
 
     public void Cancel()
