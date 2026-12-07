@@ -362,7 +362,8 @@ public sealed partial class PlayerView
 
     public async Task<bool> ShowArtistProfilePageAsync(ArtistProfile profile, Func<TrackFile, Task>? edit,
         Func<TrackFile, Task>? add, Func<TrackFile, Task>? play, CancellationToken token, Action close,
-        Func<TrackFile, Task>? menu = null, Action? opened = null)
+        Func<TrackFile, Task>? menu = null, Action? opened = null,
+        Action<View, Func<Task>?>? prepare = null)
     {
         var avatar = new Border { WidthRequest = 54, HeightRequest = 54, VerticalOptions = LayoutOptions.Start,
             StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 27 },
@@ -411,16 +412,27 @@ public sealed partial class PlayerView
             try { await browser.ReloadAsync(); }
             catch (OperationCanceledException) when (pageToken.IsCancellationRequested) { }
         };
-        if (!await PushBrowsableInformationPageAsync(new("Исполнитель", layout, close)
+        var page = new InformationPage("Исполнитель", layout, close)
         {
 #if LAVPULSE_NEXT_SHARED_UI
             UnfocusSearch = browser.TryUnfocusSearch,
 #endif
+#if LAVPULSE_OWNED_WORKSPACE
+            Replay = profile.Id is { } id ? new InformationReplay.Artist(id, profile.Name) : null,
+#endif
             OnClosed = Release, OnAbandoned = Release
-        }, token, opened)) return false;
-        try { await browser.ReloadAsync(); }
-        catch (OperationCanceledException) when (pageToken.IsCancellationRequested) { }
+        };
+        if (prepare is not null) { prepare(page, InitializeAsync); return true; }
+        if (!await PushBrowsableInformationPageAsync(page, token, opened)) return false;
+        await InitializeAsync();
         return true;
+
+        async Task InitializeAsync()
+        {
+            if (pageToken.IsCancellationRequested) return;
+            try { await browser.ReloadAsync(); }
+            catch (OperationCanceledException) when (pageToken.IsCancellationRequested) { }
+        }
 
         static Task NoAction(TrackFile _) => Task.CompletedTask;
 
