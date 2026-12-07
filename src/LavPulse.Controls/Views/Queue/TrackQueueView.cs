@@ -32,6 +32,11 @@ internal sealed partial class TrackQueueView : Grid
     };
     private bool _wideEditor;
     private bool _doneOnRail;
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+    private ContentView? _externalEditorActions;
+    private AdaptivePanelLayout _lastEditorLayout;
+    private bool _lastEditorShortWindow, _movingEditorRail;
+#endif
     private readonly Button _editorDone = MixerStyle.Button("Готово", primary: true, icon: "player_confirm.png");
     private readonly Label _editorHint = MixerStyle.Label("", 11, MixerColor.Muted);
     private readonly Button _clearQueue = MixerStyle.Button("Очистить");
@@ -179,6 +184,11 @@ internal sealed partial class TrackQueueView : Grid
         this.Add(_right, 2);
         SizeChanged += (_, _) =>
         {
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+            // A resized queue viewport invalidates native drag coordinates,
+            // even when the external rail's internal grid widths stay zero.
+            if (IsEditing && _dragging is not null) EndDrag();
+#endif
             UpdatePlaybackColumns();
             UpdateQueueViewport();
         };
@@ -283,13 +293,58 @@ internal sealed partial class TrackQueueView : Grid
         _incoming.ResizeCover(side, width, compact);
     }
 
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+    /// <summary>Moves the existing editor actions without moving the track list or its rows.</summary>
+    internal void SetWorkspaceRails(ContentView? navigation, ContentView? actions)
+    {
+        if ((navigation is null) != (actions is null))
+            throw new ArgumentException("Both workspace rails must be supplied together.");
+        if (actions is not null && !IsEditing) return;
+        if (ReferenceEquals(_externalEditorActions, actions)) return;
+        if (actions is not null && (actions.Content is not null || navigation!.Content is not null))
+            throw new InvalidOperationException("The workspace rails are already occupied.");
+
+        _movingEditorRail = true;
+        try
+        {
+            EndDrag();
+            DismissDeleteAction();
+            if (_externalEditorActions is not null)
+            {
+                _externalEditorActions.Content = null;
+                _right.Add(_editorSideActions, 2, 0);
+            }
+            _externalEditorActions = actions;
+            if (actions is not null)
+            {
+                _right.Children.Remove(_editorSideActions);
+                actions.Content = _editorSideActions;
+            }
+        }
+        finally { _movingEditorRail = false; }
+
+        // Navigation stays empty and reserves the opposite width so that the
+        // list and its existing track rows remain centered.
+        SetEditorLayout(_lastEditorLayout, _lastEditorShortWindow);
+    }
+#endif
+
     /// <summary>Uses the shared panel rails only while editing.</summary>
     internal void SetEditorLayout(AdaptivePanelLayout layout, bool shortWindow = false)
     {
-        bool wide = IsEditing && layout.IsWide;
-        double left = wide ? layout.LeftColumnWidth(navigation: false) : 0;
-        double right = wide ? layout.RightColumnWidth(navigation: false) : 0;
-        double gap = wide ? layout.ColumnSpacing : 0;
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+        _lastEditorLayout = layout;
+        _lastEditorShortWindow = shortWindow;
+        if (_movingEditorRail) return;
+        bool external = _externalEditorActions is not null;
+#else
+        const bool external = false;
+#endif
+        var policy = QueueEditorRailLayout.Resolve(layout, IsEditing, shortWindow, external);
+        bool wide = policy.Wide;
+        double left = policy.Left;
+        double right = policy.Right;
+        double gap = policy.Gap;
         _clearQueue.LineBreakMode = LineBreakMode.WordWrap;
         bool geometryChanged = _right.ColumnDefinitions[0].Width.Value != left ||
             _right.ColumnDefinitions[2].Width.Value != right || _right.ColumnSpacing != gap;
@@ -300,8 +355,8 @@ internal sealed partial class TrackQueueView : Grid
             _right.ColumnDefinitions[2].Width = new GridLength(right);
             _right.ColumnSpacing = gap;
         }
-        _editorSideActions.Margin = new Thickness(wide ? layout.RailGutter : 0, 0, 0, 0);
-        bool doneOnRail = wide && shortWindow;
+        _editorSideActions.Margin = new Thickness(policy.Gutter, 0, 0, 0);
+        bool doneOnRail = policy.DoneOnRail;
         if (_doneOnRail != doneOnRail)
         {
             _doneOnRail = doneOnRail;

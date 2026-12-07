@@ -105,7 +105,7 @@ internal sealed class PlayerWorkspaceView : ContentView
         bool next = _useRails();
         if (workspace is null) return;
 #if LAVPULSE_FIVE_ZONE_UI
-        panel = panel is TrackLibraryPanel or PlayerSettingsPanel ? panel : null;
+        panel = panel is TrackLibraryPanel or PlayerSettingsPanel or TrackQueueView { IsEditing: true } ? panel : null;
         _requestedPanel = panel;
         bool changedPanel = !ReferenceEquals(_railPanel, panel);
         if (!changedPanel && _railMode == next) return;
@@ -178,6 +178,9 @@ internal sealed class PlayerWorkspaceView : ContentView
                 break;
             case PlayerSettingsPanel settings:
                 settings.SetWorkspaceRails(navigation, actions);
+                break;
+            case TrackQueueView queue:
+                queue.SetWorkspaceRails(navigation, actions);
                 break;
         }
     }
