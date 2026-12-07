@@ -249,17 +249,8 @@ public sealed partial class MainPage
 
         async Task ShowDetailsAsync(string title, string text)
         {
-            if (_closed || !panel.IsLoaded || _view.Panel is not PlayerSettingsPanel settings) return;
-#if LAVPULSE_OWNED_WORKSPACE
-            if (_textInformationNavigation is not null)
-            {
-                await OpenTextInformationAsync(settings, title, text);
-                return;
-            }
-#endif
-            _view.ShowInformationTextPage(title, text, CloseInformationPage);
-            InformationPageOpened();
-            await Task.CompletedTask;
+            if (_closed || !panel.IsLoaded || _view.Panel is not PlayerSettingsPanel) return;
+            await _view.ShowInformationTextPageAsync(title, text, CloseInformationPage, _lifetime.Token, InformationPageOpened);
         }
 
         void RefreshCaptureControls()

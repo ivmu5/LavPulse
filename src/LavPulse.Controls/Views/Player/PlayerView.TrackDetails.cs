@@ -348,9 +348,9 @@ public sealed partial class PlayerView
     private static string Ms(double? value) => value is { } ms && double.IsFinite(ms) && ms >= 0
         ? $"{ms:0.##} мс" : "Неизвестно";
 
-    public async Task ShowArtistProfilePageAsync(ArtistProfile profile, Func<TrackFile, Task>? edit,
+    public async Task<bool> ShowArtistProfilePageAsync(ArtistProfile profile, Func<TrackFile, Task>? edit,
         Func<TrackFile, Task>? add, Func<TrackFile, Task>? play, CancellationToken token, Action close,
-        Func<TrackFile, Task>? menu = null)
+        Func<TrackFile, Task>? menu = null, Action? opened = null)
     {
         var avatar = new Border { WidthRequest = 54, HeightRequest = 54, VerticalOptions = LayoutOptions.Start,
             StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 27 },
@@ -378,7 +378,9 @@ public sealed partial class PlayerView
         SemanticProperties.SetDescription(roles, "Фильтр по роли исполнителя");
         int roleIndex = 0;
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var browser = new CatalogBrowserView(FilterAsync, edit ?? NoAction, add ?? NoAction, play ?? NoAction, lifetime.Token,
+        var pageToken = lifetime.Token;
+        void Release() { try { lifetime.Cancel(); } finally { lifetime.Dispose(); } }
+        var browser = new CatalogBrowserView(FilterAsync, edit ?? NoAction, add ?? NoAction, play ?? NoAction, pageToken,
             profileMode: true, readOnly: edit is null && add is null && play is null, menu: menu, queryAction: roles);
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
         layout.Add(header);
@@ -389,23 +391,24 @@ public sealed partial class PlayerView
             var selected = await ChooseDropdownAsync(roles, "Роль исполнителя",
                 names.Select((name, i) => new ActionMenuOption(i.ToString(), name, Selected: i == roleIndex)).ToArray());
             if (!int.TryParse(selected, out int index) || (uint)index >= (uint)names.Length ||
-                index == roleIndex || lifetime.IsCancellationRequested) return;
+                index == roleIndex || pageToken.IsCancellationRequested) return;
             roleIndex = index;
             count.Text = index == 0 ? counts : counts + " · " + names[index];
             SemanticProperties.SetDescription(roles, "Роль исполнителя · " + names[index]);
             MixerStyle.UseColor(roles, BackgroundColorProperty, index == 0 ? MixerColor.Button : MixerColor.Selected);
             try { await browser.ReloadAsync(); }
-            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (pageToken.IsCancellationRequested) { }
         };
-        PushInformationPage(new("Исполнитель", layout, close)
+        if (!await PushBrowsableInformationPageAsync(new("Исполнитель", layout, close)
         {
 #if LAVPULSE_NEXT_SHARED_UI
             UnfocusSearch = browser.TryUnfocusSearch,
 #endif
-            OnClosed = () => { lifetime.Cancel(); lifetime.Dispose(); }
-        });
+            OnClosed = Release, OnAbandoned = Release
+        }, token, opened)) return false;
         try { await browser.ReloadAsync(); }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (pageToken.IsCancellationRequested) { }
+        return true;
 
         static Task NoAction(TrackFile _) => Task.CompletedTask;
 

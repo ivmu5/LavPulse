@@ -28,25 +28,30 @@ public sealed partial class PlayerView
     }
 
 #if LAVPULSE_OWNED_WORKSPACE
-    /// <summary>Prepares a read-only text page without attaching it before the navigation commit.</summary>
-    public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationTextPage(
-        View expectedPanel, string title, string text, Laveyana.Maui.UI.Core.IUiDispatcher owner,
+    /// <summary>Null means the current legacy editor owns the candidate instead.</summary>
+    public Func<View, View?, CancellationToken, Task<bool>?>? ManagedInformationOpenRequested { get; set; }
+
+    public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationPageOpen(
+        View candidate, View? expectedOrigin, Laveyana.Maui.UI.Core.IUiDispatcher owner,
         Action<View> requestClose, Action<View> opened, Action<View> closed)
     {
-        if (CurrentInformationPage is not null || !ReferenceEquals(_panelHost.Content, expectedPanel))
-            throw new InvalidOperationException("The text page parent is no longer current.");
-        InformationPage? page = null;
-        page = new(title, new ScrollView { Content = MixerStyle.RoleLabel(text, MixerTextRole.Body) },
-            () => requestClose(page!)) { OnClosed = () => closed(page!) };
+        if (candidate is not InformationPage page || !ReferenceEquals(Panel, expectedOrigin) ||
+            _informationHost.Children.Contains(page))
+            throw new InvalidOperationException("The information page origin is no longer current.");
+        page.ManagedBack = () => requestClose(page);
+        page.ManagedClosed = () => closed(page);
         return new InformationNavigationActivation(owner, PrepareInformationPagePush(page), () => opened(page));
     }
 
-    /// <summary>Prepares removal of the exact approved page; the coordinator owns commit.</summary>
+    /// <summary>Prepares removal of the exact approved page and verifies its covered predecessor.</summary>
     public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationPageClose(
-        View expected, Laveyana.Maui.UI.Core.IUiDispatcher owner)
+        View expected, View? expectedPrevious, Laveyana.Maui.UI.Core.IUiDispatcher owner)
     {
-        if (CurrentInformationPage is not { } page || !ReferenceEquals(page, expected))
-            throw new InvalidOperationException("The information page is no longer current.");
+        var previous = _informationHost.Children.Count > 1
+            ? _informationHost.Children[^2] as View : _panelHost.Content;
+        if (CurrentInformationPage is not { } page || !ReferenceEquals(page, expected) ||
+            !ReferenceEquals(previous, expectedPrevious))
+            throw new InvalidOperationException("The information page or its predecessor is no longer current.");
         return new InformationNavigationActivation(owner, PrepareInformationPagePop(page));
     }
 #endif
@@ -60,8 +65,10 @@ public sealed partial class PlayerView
     }
 
     /// <summary>Shows a report or history in the workspace with its own scrolling.</summary>
-    public void ShowInformationTextPage(string title, string text, Action close) =>
-        PushInformationPage(new(title, new ScrollView { Content = MixerStyle.RoleLabel(text, MixerTextRole.Body) }, close));
+    public Task<bool> ShowInformationTextPageAsync(string title, string text, Action close,
+        CancellationToken token, Action? opened = null) =>
+        PushBrowsableInformationPageAsync(new(title, new ScrollView { Content = MixerStyle.RoleLabel(text, MixerTextRole.Body) },
+            close), token, opened);
 
     /// <summary>Returns to the preceding information page or the original player panel.</summary>
     public bool TryCloseInformationPage()
@@ -125,6 +132,7 @@ public sealed partial class PlayerView
                     InformationPageTransition.AfterCommit(() => covered.Restore(panel, () => ReferenceEquals(Panel, panel)));
                 InformationPageTransition.AfterCommit(() => page.Chart?.ReleaseGraphics());
                 InformationPageTransition.AfterCommit(() => page.OnClosed?.Invoke());
+                InformationPageTransition.AfterCommit(() => page.ManagedClosed?.Invoke());
             },
             validate: () =>
             {
@@ -138,6 +146,33 @@ public sealed partial class PlayerView
         CloseTrackDetail();
         TryDismissActionOverlay();
         PrepareInformationPagePush(page).Execute();
+    }
+
+    // Result-bearing pages continue using PushInformationPage until their close protocol is migrated.
+    private async Task<bool> PushBrowsableInformationPageAsync(InformationPage page, CancellationToken token,
+        Action? opened = null)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var origin = Panel;
+            CloseTrackDetail();
+            TryDismissActionOverlay();
+            if (!ReferenceEquals(Panel, origin)) return false;
+#if LAVPULSE_OWNED_WORKSPACE
+            if (ManagedInformationOpenRequested?.Invoke(page, origin, token) is { } managed)
+                return await managed;
+#endif
+            PrepareInformationPagePush(page).Execute();
+            opened?.Invoke();
+            return true;
+        }
+        finally
+        {
+            // Rejected admission and pre-apply cancellation also own detached candidates.
+            if (!_informationHost.Children.Contains(page) && !page.WasAttached)
+                page.Abandon();
+        }
     }
 
     private InformationPageTransition PrepareInformationPagePush(InformationPage page)
@@ -189,7 +224,7 @@ public sealed partial class PlayerView
                 {
                     // A candidate that did not become the active page has no
                     // remaining graphics owner; never signal a committed close.
-                    InformationPageTransition.AfterCommit(() => page.Chart?.ReleaseGraphics());
+                    if (!_informationHost.Children.Contains(page)) page.Abandon();
                     if (previous is not null && outgoingState is not null)
                         outgoingState.Restore(previous, () => ReferenceEquals(CurrentInformationPage, previous));
                     else if (_panelHost.Content is { } panel && panelState is not null)
@@ -198,14 +233,14 @@ public sealed partial class PlayerView
             },
             commit: () =>
             {
+                page.WasAttached = true;
                 if (start != 0)
                     InformationPageTransition.AfterCommit(() => PlaybackUiDiagnostics.Measure("workspace.page.attach",
                         page.Title, Stopwatch.GetElapsedTime(start).TotalMilliseconds));
             },
             abandon: () =>
             {
-                if (!_informationHost.Children.Contains(page))
-                    InformationPageTransition.AfterCommit(() => page.Chart?.ReleaseGraphics());
+                if (!_informationHost.Children.Contains(page)) page.Abandon();
             },
             validate: () =>
             {
@@ -235,9 +270,10 @@ public sealed partial class PlayerView
     }
 
     /// <summary>Opens a recording's metadata, analysis and links to the catalogue and storage.</summary>
-    public Action<TrackCatalogDraft?, Action?> ShowRecordingPage(TrackFile file, TrackMetadata metadata, TrackCatalogDraft? draft,
-        TrackEditorDetails details, int positiveRatings, int negativeRatings, Action close,
-        Func<Task>? edit, Action? showRelated, Func<Task>? play = null, Func<Task>? addToQueue = null)
+    public async Task<Action<TrackCatalogDraft?, Func<Task>?>?> ShowRecordingPageAsync(TrackFile file, TrackMetadata metadata,
+        TrackCatalogDraft? draft, TrackEditorDetails details, int positiveRatings, int negativeRatings, Action close,
+        Func<Task>? edit, Func<Task>? showRelated, CancellationToken token, Action? opened = null,
+        Func<Task>? play = null, Func<Task>? addToQueue = null)
     {
         var report = details.Storage;
         var title = MixerStyle.RoleLabel(draft?.Title ?? metadata.Title, MixerTextRole.TrackTitle);
@@ -272,6 +308,7 @@ public sealed partial class PlayerView
         header.Add(facts, 1);
         var body = new VerticalStackLayout { Spacing = 11, Children = { header } };
 
+        InformationPage? recordingPage = null;
         var actions = new List<View>(4);
         AddAction("Играть", "player_play.png", play, primary: true);
         AddAction("В очередь", "player_queue_add.png", addToQueue);
@@ -279,19 +316,28 @@ public sealed partial class PlayerView
         var more = MixerStyle.Button("Ещё ▾");
         more.Clicked += async (_, _) =>
         {
+            if (recordingPage is null || !ReferenceEquals(CurrentInformationPage, recordingPage) ||
+                token.IsCancellationRequested) return;
             var options = new List<ActionMenuOption>(3);
             if (showRelated is not null) options.Add(new("related", "Связанные записи и версии"));
             options.Add(new("storage", report.TotalBytes is { } size ? "Хранилище · " + Bytes(size) : "Хранилище"));
             options.Add(new("analysis", "Анализ и диагностика"));
-            switch (await ChooseDropdownAsync(more, "Сведения о треке", options))
+            var choice = await ChooseDropdownAsync(more, "Сведения о треке", options);
+            if (!ReferenceEquals(CurrentInformationPage, recordingPage) || token.IsCancellationRequested) return;
+            try
             {
-                case "related": showRelated?.Invoke(); break;
-                case "storage": ShowStoragePage(report, close); break;
-                case "analysis":
-                    PushInformationPage(new("Анализ трека",
-                        new ScrollView { Content = CreateAnalysisDetails(report, positiveRatings, negativeRatings) }, close));
-                    break;
+                switch (choice)
+                {
+                    case "related": if (showRelated is { } related) await related(); break;
+                    case "storage": await PushBrowsableInformationPageAsync(CreateStoragePage(report, close), token); break;
+                    case "analysis":
+                        await PushBrowsableInformationPageAsync(new("Анализ трека",
+                            new ScrollView { Content = CreateAnalysisDetails(report, positiveRatings, negativeRatings) }, close), token);
+                        break;
+                }
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         };
         actions.Add(more);
         body.Add(MixerStyle.ActionRow([.. actions]));
@@ -308,14 +354,15 @@ public sealed partial class PlayerView
             return technical;
         }));
         var page = new InformationPage("Информация о треке", new ScrollView { Content = body }, close);
+        recordingPage = page;
         UpdateMetadata(draft, showRelated);
-        PushInformationPage(page);
+        if (!await PushBrowsableInformationPageAsync(page, token, opened)) return null;
         return (updated, related) =>
         {
             if (_informationHost.Children.Contains(page)) UpdateMetadata(updated, related);
         };
 
-        void UpdateMetadata(TrackCatalogDraft? recording, Action? openRelated)
+        void UpdateMetadata(TrackCatalogDraft? recording, Func<Task>? openRelated)
         {
             showRelated = openRelated;
             title.Text = recording?.Title ?? metadata.Title;
@@ -338,6 +385,8 @@ public sealed partial class PlayerView
             var button = MixerStyle.Button(caption, primary, icon);
             button.Clicked += async (_, _) =>
             {
+                if (recordingPage is null || !ReferenceEquals(CurrentInformationPage, recordingPage) ||
+                    token.IsCancellationRequested) return;
                 button.IsEnabled = false;
                 try { await execute(); }
                 finally { button.IsEnabled = true; }
@@ -417,8 +466,6 @@ public sealed partial class PlayerView
         static void Add(VerticalStackLayout target, string text) => target.Add(MixerStyle.RoleLabel(text, MixerTextRole.Body));
     }
 
-    private void ShowStoragePage(TrackStorageReport report, Action close) => PushInformationPage(CreateStoragePage(report, close));
-
     private InformationPage CreateStoragePage(TrackStorageReport report, Action close, Action? onClosed = null)
     {
         var body = new VerticalStackLayout { Spacing = 9 };
@@ -441,18 +488,23 @@ public sealed partial class PlayerView
     }
 
     /// <summary>Opens related recordings in the existing virtualized catalogue browser.</summary>
-    public void ShowRelatedRecordingsPage(CatalogTreeNode[] recordings, Func<TrackFile, Task> open,
+    public async Task ShowRelatedRecordingsPageAsync(CatalogTreeNode[] recordings, Func<TrackFile, Task> open,
         Action close, CancellationToken token)
     {
+        var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var pageToken = lifetime.Token;
+        void Release() { try { lifetime.Cancel(); } finally { lifetime.Dispose(); } }
         var browser = new CatalogBrowserView(_ => Task.FromResult(recordings), open, _ => Task.CompletedTask,
-            _ => Task.CompletedTask, token, profileMode: true, readOnly: true, menu: open);
-        PushInformationPage(new("Связанные записи", browser, close)
+            _ => Task.CompletedTask, pageToken, profileMode: true, readOnly: true, menu: open);
+        if (!await PushBrowsableInformationPageAsync(new("Связанные записи", browser, close)
         {
 #if LAVPULSE_NEXT_SHARED_UI
-            UnfocusSearch = browser.TryUnfocusSearch
+            UnfocusSearch = browser.TryUnfocusSearch,
 #endif
-        });
-        _ = browser.ReloadAsync();
+            OnClosed = Release, OnAbandoned = Release
+        }, token)) return;
+        try { await browser.ReloadAsync(); }
+        catch (OperationCanceledException) when (pageToken.IsCancellationRequested) { }
     }
 
     private sealed class InformationPage : Grid
@@ -461,14 +513,27 @@ public sealed partial class PlayerView
         public StorageChartView? Chart { get; init; }
         public Action? OnClosed { get; init; }
         public Func<bool>? UnfocusSearch { get; init; }
-        public Action RequestBack { get; }
+        private readonly Action _back;
+        public Action? ManagedBack { get; set; }
+        public Action? ManagedClosed { get; set; }
+        public Action? OnAbandoned { get; init; }
+        public bool WasAttached { get; set; }
+        private bool _abandoned;
+        public void RequestBack() => (ManagedBack ?? _back)();
+        public void Abandon()
+        {
+            if (_abandoned || WasAttached) return;
+            _abandoned = true;
+            InformationPageTransition.AfterCommit(() => Chart?.ReleaseGraphics());
+            InformationPageTransition.AfterCommit(() => OnAbandoned?.Invoke());
+        }
         public InformationDepartureGuard? Departure { get; init; }
         public WorkspacePageState? SavedState { get; set; }
 
         public InformationPage(string title, View content, Action close, View? footer = null)
         {
             Title = title;
-            RequestBack = close;
+            _back = close;
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)];
             RowSpacing = 10;
             var back = MixerStyle.Button("Назад");
