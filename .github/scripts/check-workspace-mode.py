@@ -1,4 +1,5 @@
-"""Exercise the actual SharedUi.props validation without restoring packages or MAUI."""
+"""Check both validation and the evaluated Workspace mode/compile symbol, without restore."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -6,18 +7,20 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-# Explicitly set properties in every case so CI source/acceptance environment
-# variables cannot accidentally mask a failing package-mode test.
+# name, package override, mode override, source, shared, five-zone, success, owned
 cases = [
-    ("default published pin", "", "", "", "true", True),
-    ("current audited package", "1.26.12.3", "true", "", "true", True),
-    ("explicit legacy", "1.26.12.1", "false", "", "true", True),
-    ("reject older package", "1.26.12.1", "true", "", "true", False),
-    ("compatible candidate", "1.26.12.2", "true", "", "true", True),
-    ("later stable package", "1.27.1.1", "true", "", "true", True),
-    ("pinned source", "1.26.12.1", "true", "candidate-source", "true", True),
-    ("reject disabled shared UI", "1.26.12.2", "true", "", "false", False),
-    ("reject disabled shared UI with source", "1.26.12.1", "true", "candidate-source", "false", False),
+    ("default pin uses owned", "", "", "", "true", "", True, True),
+    ("current audited package", "1.26.12.3", "true", "", "true", "", True, True),
+    ("current package explicit legacy", "1.26.12.3", "false", "", "true", "", True, False),
+    ("older package defaults legacy", "1.26.12.1", "", "", "true", "", True, False),
+    ("reject older package", "1.26.12.1", "true", "", "true", "", False, True),
+    ("compatible candidate default", "1.26.12.2", "", "", "true", "", True, True),
+    ("later stable package", "1.27.1.1", "", "", "true", "", True, True),
+    ("pinned compatible source", "1.26.12.1", "true", "candidate-source", "true", "", True, True),
+    ("shared UI disabled defaults legacy", "1.26.12.3", "", "", "false", "", True, False),
+    ("reject disabled shared UI", "1.26.12.3", "true", "", "false", "", False, False),
+    ("reject disabled shared UI with source", "1.26.12.1", "true", "candidate-source", "false", "", False, False),
+    ("five-zone disabled defaults legacy", "1.26.12.3", "", "", "true", "false", True, False),
 ]
 with tempfile.TemporaryDirectory() as directory:
     project = Path(directory) / "WorkspaceMode.proj"
@@ -28,17 +31,24 @@ with tempfile.TemporaryDirectory() as directory:
     for key in ("LaveyanaMauiUiVersion", "EnableOwnedWorkspace", "LaveyanaMauiUiSource", "UseSharedLaveyanaUi",
                 "EnableFiveZoneWorkspace", "EnableSharedListQueries"):
         clean_env.pop(key, None)
-    for name, version, enabled, source, shared, expected in cases:
+    for name, version, enabled, source, shared, five_zone, expected, owned in cases:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
-                "-t:ValidateOwnedWorkspaceDependencies",
                 f"-p:LaveyanaMauiUiSource={source}", f"-p:UseSharedLaveyanaUi={shared}"]
-        if version:
-            args.append(f"-p:LaveyanaMauiUiVersion={version}")
-        if enabled:
-            args.append(f"-p:EnableOwnedWorkspace={enabled}")
-        result = subprocess.run(args, cwd=ROOT, env=clean_env, text=True, capture_output=True)
+        for key, value in (("LaveyanaMauiUiVersion", version), ("EnableOwnedWorkspace", enabled),
+                           ("EnableFiveZoneWorkspace", five_zone)):
+            if value:
+                args.append(f"-p:{key}={value}")
+        result = subprocess.run(args + ["-t:ValidateOwnedWorkspaceDependencies"], cwd=ROOT, env=clean_env,
+                                text=True, capture_output=True)
         if (result.returncode == 0) != expected:
             raise SystemExit(f"{name}: unexpected result {result.returncode}\n{result.stdout}\n{result.stderr}")
         if not expected and "EnableOwnedWorkspace requires" not in result.stdout + result.stderr:
             raise SystemExit(f"{name}: failure was not the intended dependency validation\n{result.stdout}\n{result.stderr}")
+        if expected:
+            evaluation = subprocess.run(args + ["-getProperty:EnableOwnedWorkspace,DefineConstants"],
+                                        cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
+            values = json.loads(evaluation.stdout)["Properties"]
+            symbol = "LAVPULSE_OWNED_WORKSPACE" in values["DefineConstants"].split(";")
+            if (values["EnableOwnedWorkspace"] == "true") != owned or symbol != owned:
+                raise SystemExit(f"{name}: wrong mode or compile symbol: {values}")
         print(f"OK: {name}")
