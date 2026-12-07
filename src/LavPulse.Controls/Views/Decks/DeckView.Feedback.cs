@@ -70,7 +70,8 @@ public sealed partial class DeckView
                     if (gestureMenu is { } menu)
                         PlayerView.FindPlayerFor(input)?.UpdateHeldFeedback(input, menu, point, commit: true);
                 }
-                else if (!movedAway && captured is { } item && ReferenceEquals(item.Track, _track) &&
+                else if (!movedAway && PlayerView.FindPlayerFor(input) is { HasActionOverlay: false } &&
+                    captured is { } item && ReferenceEquals(item.Track, _track) &&
                     Math.Abs(point.X - origin.X) <= 12 && Math.Abs(point.Y - origin.Y) <= 12 &&
                     point.X >= 0 && point.Y >= 0 && point.X <= input.Width && point.Y <= input.Height)
                     Publish(item, positive, "overall", null);
@@ -122,7 +123,8 @@ public sealed partial class DeckView
         void Cancel() => player.DismissFeedbackMenu(menu);
         void Choose(string reason, string? detail)
         {
-            selection.TryChoose(reason, detail, () => player.DismissFeedbackMenu(menu));
+            try { selection.TryChoose(reason, detail, () => player.DismissFeedbackMenu(menu)); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
         try
         {
