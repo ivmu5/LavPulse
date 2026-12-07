@@ -49,7 +49,7 @@ public sealed partial class PlayerView
         var confirm = MixerStyle.Button(accept, primary: true);
         confirm.HorizontalOptions = LayoutOptions.Fill;
         buttons.Add(confirm);
-        Button? dismiss = null;
+        ImageButton? dismiss = null;
         if (cancel is not null)
         {
             dismiss = MixerStyle.IconButton("player_cancel.png", 44);
@@ -73,25 +73,35 @@ public sealed partial class PlayerView
         void Resize(object? sender, EventArgs args)
         {
             // Reserve room for headings and actions, keeping long messages scrollable.
-            if (Width > 32) card.WidthRequest = Math.Min(520, Width - 32);
-            if (Height > 32)
+            if (double.IsFinite(Width) && Width > 32)
             {
-                card.MaximumHeightRequest = Height - 32;
-                body.MaximumHeightRequest = Math.Max(24, Height - 32 -
-                    card.Padding.VerticalThickness - 20 - Math.Max(28, heading.Height) -
-                    Math.Max(44, buttons.Height));
+                double width = Math.Min(520, Width - 32);
+                if (card.WidthRequest != width) card.WidthRequest = width;
+            }
+            if (double.IsFinite(Height) && Height > 32)
+            {
+                double maximum = Height - 32;
+                double headingHeight = double.IsFinite(heading.Height) ? Math.Max(28, heading.Height) : 28;
+                double buttonHeight = double.IsFinite(buttons.Height) ? Math.Max(44, buttons.Height) : 44;
+                double bodyHeight = Math.Max(24, maximum -
+                    card.Padding.VerticalThickness - 20 - headingHeight - buttonHeight);
+                if (card.MaximumHeightRequest != maximum) card.MaximumHeightRequest = maximum;
+                if (body.MaximumHeightRequest != bodyHeight) body.MaximumHeightRequest = bodyHeight;
             }
         }
 
         UiOverlaySession? session = null;
         void Accept(object? sender, EventArgs args)
         {
-            if (session is { } exact && ReferenceEquals(_sharedMessage, exact))
-                decision.TryAccept(exact.Close);
+            if (session is not { } exact || !ReferenceEquals(_sharedMessage, exact)) return;
+            try { decision.TryAccept(exact.Close); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
         void Dismiss(object? sender, EventArgs args)
         {
-            if (session is { } exact && ReferenceEquals(_sharedMessage, exact)) exact.Close();
+            if (session is not { } exact || !ReferenceEquals(_sharedMessage, exact)) return;
+            try { exact.Close(); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
         _sharedMessageOpening = true;
         try
@@ -105,7 +115,7 @@ public sealed partial class PlayerView
             session = host.Show(card, new UiOverlayOptions
             {
                 IsModal = true, DismissOnBack = true, DismissOnOutsideTap = false,
-                InitialFocus = dismiss ?? confirm
+                InitialFocus = (VisualElement?)dismiss ?? confirm
             });
             _sharedMessage = session;
             _sharedMessageOpening = false;
