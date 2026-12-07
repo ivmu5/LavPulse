@@ -380,6 +380,9 @@ internal static partial class Program
         var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter, new()
         { StartPage = home, HomePage = home, HistoryLimit = 2 });
         bool enabled = true, dropdown = false;
+        var accepted = new AsyncLocal<string?>();
+        var payloads = new List<string?>();
+        palettePresenter.Preparing = () => payloads.Add(accepted.Value);
         using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
             () => true, () =>
             {
@@ -401,13 +404,16 @@ internal static partial class Program
             Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
                 !dropdown && palettePresenter.Visible == "editing", "Back skipped a palette dropdown.");
             palettePresenter.Fail = true;
-            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
-                palettePresenter.Visible == "editing" && child.Snapshot.Current?.Page.Equals(editing) == true,
-                "Failed palette dismissal lost its editing state.");
+            accepted.Value = "accepted-colors";
+            var explicitSave = child.BackAsync();
+            accepted.Value = null;
+            Require((await explicitSave).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                palettePresenter.Visible == "editing" && child.Snapshot.Current?.Page.Equals(editing) == true &&
+                payloads[^1] == "accepted-colors", "Failed palette save lost its state or command-local payload.");
             palettePresenter.Fail = false;
             Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
-                palettePresenter.Visible == "normal" && rootPresenter.Visible == "settings" && child.CanGoForward,
-                "Palette cancellation left the parent settings page.");
+                palettePresenter.Visible == "normal" && rootPresenter.Visible == "settings" && child.CanGoForward &&
+                payloads[^1] is null, "Palette cancellation left its parent or inherited a failed Save payload.");
             await service.ForwardAsync();
             Require(palettePresenter.Visible == "editing", "Palette Forward did not reopen its scope.");
             await child.BackAsync();
@@ -425,10 +431,12 @@ internal static partial class Program
     {
         internal string? Visible;
         internal bool Fail;
+        internal Action? Preparing;
 
         public ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
             Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
         {
+            Preparing?.Invoke();
             var next = transition.Next?.Page.Get(key);
             var change = new PlayerPanelActivation<string>(Visible, next,
                 value => { Visible = value; if (Fail) throw new InvalidOperationException("injected presentation failure"); },
