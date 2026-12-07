@@ -9,6 +9,9 @@ public sealed partial class MainPage
     private bool OpenTrackLibrary()
     {
         if (_pickerOpen) return false;
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_primaryNavigation is not null) return RequestPrimaryPanel(PrimaryPage.Library);
+#endif
         var library = OpenPanel(CreateTrackLibraryPanel);
         if (library is null) return false;
         _ = library.InitializeAsync();
