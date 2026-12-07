@@ -51,6 +51,9 @@ public sealed partial class PlayerView
     public void RestartDisplayClock()
     {
         _uiFramesSuspended = false;
+#if LAVPULSE_SHARED_OVERLAY_EXIT
+        SetSharedExitClock(true);
+#endif
 #if LAVPULSE_NEXT_SHARED_UI
         _notificationHost?.PauseDisplayFrames(false);
 #endif
@@ -73,6 +76,9 @@ public sealed partial class PlayerView
             _feedbackMenu?.NeedsFrames == true ||
 #if LAVPULSE_OWNED_WORKSPACE
             _sharedOverlayReveal is not null ||
+#endif
+#if LAVPULSE_SHARED_OVERLAY_EXIT
+            _sharedOverlayHost?.NeedsExitFrames == true ||
 #endif
             (Panel switch
         {
@@ -110,6 +116,9 @@ public sealed partial class PlayerView
         AdvanceOverlayReveal(time);
 #if LAVPULSE_OWNED_WORKSPACE
         AdvanceSharedOverlayReveal(time);
+#endif
+#if LAVPULSE_SHARED_OVERLAY_EXIT
+        AdvanceSharedExit(time);
 #endif
         AdvanceDetailFrames(time);
         if (Panel is TrackLibraryPanel library)
@@ -345,6 +354,9 @@ public sealed partial class PlayerView
     {
         CancelPreviousHold();
         _uiFramesSuspended = true;
+#if LAVPULSE_SHARED_OVERLAY_EXIT
+        SetSharedExitClock(false);
+#endif
         // Hiding the window must not leave a captured gesture or wheel active.
         if (_feedbackMenu is { } feedback)
         {
