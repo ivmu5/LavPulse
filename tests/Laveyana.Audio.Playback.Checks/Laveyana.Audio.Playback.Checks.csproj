@@ -70,5 +70,7 @@
     <Compile Include="../../src/LavPulse.Controls/Views/Player/PlaybackUiDiagnostics.cs" Link="PlaybackUiDiagnostics.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Decks/WaveformDynamics.cs" Link="WaveformDynamics.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Decks/AnalysisFeedbackWheel.cs" Link="AnalysisFeedbackWheel.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Decks/FeedbackOverlayGeometry.cs" Link="FeedbackOverlayGeometry.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Decks/FeedbackOverlaySelection.cs" Link="FeedbackOverlaySelection.cs" />
   </ItemGroup>
 </Project>

@@ -35,7 +35,8 @@ public sealed partial class DeckView
 
             TimelineInput.Attach(input, point =>
             {
-                if (_feedbackOpen || Capture() is not { } value) return false;
+                if (_feedbackOpen || PlayerView.FindPlayerFor(input) is not { HasActionOverlay: false } ||
+                    Capture() is not { } value) return false;
                 origin = point; captured = value; tracking = true; held = false; movedAway = false; gestureMenu = null;
                 int generation = ++press;
                 Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(500), () =>
@@ -46,7 +47,7 @@ public sealed partial class DeckView
                     if (PlayerView.FindPlayerFor(input) is { } player)
                     {
                         gestureMenu = new AnalysisFeedbackMenu(positive, player.Theme);
-                        _ = OpenAsync(input, positive, item, gestureMenu);
+                        _ = OpenAsync(input, positive, item, gestureMenu, held: true);
                     }
                 });
                 return true;
@@ -69,7 +70,8 @@ public sealed partial class DeckView
                     if (gestureMenu is { } menu)
                         PlayerView.FindPlayerFor(input)?.UpdateHeldFeedback(input, menu, point, commit: true);
                 }
-                else if (!movedAway && captured is { } item && ReferenceEquals(item.Track, _track) &&
+                else if (!movedAway && PlayerView.FindPlayerFor(input) is { HasActionOverlay: false } &&
+                    captured is { } item && ReferenceEquals(item.Track, _track) &&
                     Math.Abs(point.X - origin.X) <= 12 && Math.Abs(point.Y - origin.Y) <= 12 &&
                     point.X >= 0 && point.Y >= 0 && point.X <= input.Width && point.Y <= input.Height)
                     Publish(item, positive, "overall", null);
@@ -85,8 +87,8 @@ public sealed partial class DeckView
             secondary.Tapped += async (_, _) =>
             {
                 if (_feedbackOpen || tracking || Capture() is not { } value ||
-                    PlayerView.FindPlayerFor(input) is not { } player) return;
-                await OpenAsync(input, positive, value, new AnalysisFeedbackMenu(positive, player.Theme));
+                    PlayerView.FindPlayerFor(input) is not { HasActionOverlay: false } player) return;
+                await OpenAsync(input, positive, value, new AnalysisFeedbackMenu(positive, player.Theme), held: false);
             };
             input.GestureRecognizers.Add(secondary);
 #endif
@@ -107,25 +109,42 @@ public sealed partial class DeckView
     }
 
     private async Task OpenAsync(View trigger, bool positive,
-        (CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At) captured, AnalysisFeedbackMenu menu)
+        (CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At) captured,
+        AnalysisFeedbackMenu menu, bool held)
     {
-        if (_feedbackOpen || PlayerView.FindPlayerFor(trigger) is not { } player ||
-            !ReferenceEquals(captured.Track, _track)) return;
+        if (_feedbackOpen || PlayerView.FindPlayerFor(trigger) is not { HasActionOverlay: false } player ||
+            !ReferenceEquals(captured.Track, _track))
+        {
+            menu.ReleaseGraphics();
+            return;
+        }
         _feedbackOpen = true;
+        var selection = new FeedbackOverlaySelection();
+        void Cancel() => player.DismissFeedbackMenu(menu);
+        void Choose(string reason, string? detail)
+        {
+            try { selection.TryChoose(reason, detail, () => player.DismissFeedbackMenu(menu)); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
         try
         {
-            bool chosen = false;
-            menu.Canceled += player.DismissFeedbackMenu;
-            menu.Chosen += (reason, detail) =>
-            {
-                if (chosen) return;
-                chosen = true;
-                player.DismissFeedbackMenu();
-                Publish(captured, positive, reason, detail);
-            };
-            await player.ShowFeedbackMenuAsync(trigger, menu, positive ? "Что определено хорошо?" : "Что определено неверно?");
+            menu.Canceled += Cancel;
+            menu.Chosen += Choose;
+            bool closed = await player.ShowFeedbackMenuAsync(trigger, menu,
+                positive ? "Что определено хорошо?" : "Что определено неверно?", held);
+            // Retain the captured track/frame, not whichever track is now
+            // displayed by the deck. Never publish an unclosed or rejected choice.
+            if (selection.Take(closed) is { } result)
+                Publish(captured, positive, result.Reason, result.Detail);
         }
-        finally { _feedbackOpen = false; }
+        catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        finally
+        {
+            menu.Canceled -= Cancel;
+            menu.Chosen -= Choose;
+            menu.ReleaseGraphics();
+            _feedbackOpen = false;
+        }
     }
 
     private void Publish((CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At) captured,

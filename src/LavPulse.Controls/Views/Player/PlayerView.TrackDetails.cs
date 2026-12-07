@@ -27,30 +27,80 @@ public sealed partial class PlayerView
     }
 
     internal void DismissTrackDetail() => CloseTrackDetail();
-    internal void DismissFeedbackMenu() => RequestCloseTrackDetail();
-    internal Task ShowFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu, string heading) =>
-        ShowTrackDetailAsync(menu, heading, CancellationToken.None, feedbackTrigger: trigger);
+    internal bool DismissFeedbackMenu(AnalysisFeedbackMenu menu)
+    {
+        if (!ReferenceEquals(_feedbackMenu, menu)) return false;
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_sharedFeedbackSession is { } session)
+            return session.Close() && session.CloseError is null;
+#endif
+        return RequestCloseTrackDetail();
+    }
+
+    internal async Task<bool> ShowFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu, string heading, bool held)
+    {
+        if (HasActionOverlay || !trigger.IsLoaded || trigger.Window != Window || !trigger.IsVisible)
+            return false;
+#if LAVPULSE_OWNED_WORKSPACE
+        // Disabling the source while a native press is captured can cancel
+        // the gesture. Persistent right-click sessions have no such capture.
+        if (!held && _sharedOverlayHost is not null)
+            return await ShowSharedFeedbackMenuAsync(trigger, menu);
+#endif
+        await ShowTrackDetailAsync(menu, heading, CancellationToken.None, feedbackTrigger: trigger);
+        return true;
+    }
 
     internal void UpdateHeldFeedback(View trigger, AnalysisFeedbackMenu menu, PointF local, bool commit)
     {
         if (!ReferenceEquals(_feedbackMenu, menu) || _detailMotion?.IsClosing == true) return;
-        // The native capture belongs to the original button. Convert its local
-        // position into the wheel surface's coordinates, even outside the button.
-        if (GetDropdownAnchor(trigger) is not { } source ||
-            GetDropdownAnchor(menu.Surface) is not { } destination ||
-            source.Width <= 0 || source.Height <= 0 || destination.Width <= 0 || destination.Height <= 0 ||
-            trigger.Width <= 0 || trigger.Height <= 0)
+        // Native capture remains on the original button throughout a held gesture.
+        if (!TryGetFeedbackGeometry(trigger, menu, out var source, out var destination))
         {
             if (commit) menu.Cancel();
             return;
         }
-        double x = source.X + local.X * source.Width / trigger.Width;
-        double y = source.Y + local.Y * source.Height / trigger.Height;
-        menu.SetAnchor(new Point((source.X + source.Width / 2 - destination.X) * menu.Surface.Width / destination.Width,
-            (source.Y + source.Height / 2 - destination.Y) * menu.Surface.Height / destination.Height));
-        var point = new Point((x - destination.X) * menu.Surface.Width / destination.Width,
-            (y - destination.Y) * menu.Surface.Height / destination.Height);
-        if (commit) menu.Activate(point, held: true); else menu.Hover(point);
+        var point = FeedbackOverlayGeometry.Map(local.X, local.Y, trigger.Width, trigger.Height,
+            source.X, source.Y, source.Width, source.Height, destination.X, destination.Y,
+            destination.Width, destination.Height, menu.Surface.Width, menu.Surface.Height);
+        if (point is not { } mapped)
+        {
+            if (commit) menu.Cancel();
+            return;
+        }
+        if (commit) menu.Activate(new Point(mapped.X, mapped.Y), held: true);
+        else menu.Hover(new Point(mapped.X, mapped.Y));
+    }
+
+    private bool TryGetFeedbackGeometry(View trigger, AnalysisFeedbackMenu menu, out Rect source, out Rect destination)
+    {
+        source = destination = default;
+        try
+        {
+            if (!trigger.IsLoaded || trigger.Window != Window || !trigger.IsVisible ||
+                GetDropdownAnchor(trigger) is not { } from || GetDropdownAnchor(menu.Surface) is not { } to)
+            {
+                menu.SetAnchor(null);
+                return false;
+            }
+            var center = FeedbackOverlayGeometry.Map(trigger.Width / 2, trigger.Height / 2,
+                trigger.Width, trigger.Height, from.X, from.Y, from.Width, from.Height,
+                to.X, to.Y, to.Width, to.Height, menu.Surface.Width, menu.Surface.Height);
+            if (center is not { } point)
+            {
+                menu.SetAnchor(null);
+                return false;
+            }
+            source = from; destination = to;
+            menu.SetAnchor(new Point(point.X, point.Y));
+            return true;
+        }
+        catch (Exception failure)
+        {
+            System.Diagnostics.Debug.WriteLine(failure);
+            menu.SetAnchor(null);
+            return false;
+        }
     }
 
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
@@ -131,14 +181,8 @@ public sealed partial class PlayerView
         bool positioned = false, bottomSheet = false;
         void SyncFeedbackAnchor(object? sender, EventArgs args)
         {
-            if (content is not AnalysisFeedbackMenu wheel || feedbackTrigger is null ||
-                GetDropdownAnchor(feedbackTrigger) is not { } triggerBounds ||
-                GetDropdownAnchor(wheel.Surface) is not { } surfaceBounds ||
-                surfaceBounds.Width <= 0 || surfaceBounds.Height <= 0)
-                return;
-            wheel.SetAnchor(new Point(
-                (triggerBounds.X + triggerBounds.Width / 2 - surfaceBounds.X) * wheel.Surface.Width / surfaceBounds.Width,
-                (triggerBounds.Y + triggerBounds.Height / 2 - surfaceBounds.Y) * wheel.Surface.Height / surfaceBounds.Height));
+            if (content is AnalysisFeedbackMenu wheel && feedbackTrigger is not null)
+                TryGetFeedbackGeometry(feedbackTrigger, wheel, out _, out _);
         }
         if (content is AnalysisFeedbackMenu anchoredWheel)
         {
