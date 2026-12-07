@@ -35,7 +35,7 @@ public sealed partial class DeckView
 
             TimelineInput.Attach(input, point =>
             {
-                if (_feedbackOpen || PlayerView.FindPlayerFor(input) is not { HasActionOverlay: false } ||
+                if (_feedbackOpen || PlayerView.FindPlayerFor(input) is not { CanStartFeedback: true } ||
                     Capture() is not { } value) return false;
                 origin = point; captured = value; tracking = true; held = false; movedAway = false; gestureMenu = null;
                 int generation = ++press;
@@ -44,7 +44,7 @@ public sealed partial class DeckView
                     if (!tracking || generation != press || _feedbackOpen ||
                         captured is not { } item || !ReferenceEquals(item.Track, _track)) return;
                     held = true;
-                    if (PlayerView.FindPlayerFor(input) is { } player)
+                    if (PlayerView.FindPlayerFor(input) is { CanStartFeedback: true } player)
                     {
                         gestureMenu = new AnalysisFeedbackMenu(positive, player.Theme);
                         _ = OpenAsync(input, positive, item, gestureMenu, held: true);
@@ -70,7 +70,7 @@ public sealed partial class DeckView
                     if (gestureMenu is { } menu)
                         PlayerView.FindPlayerFor(input)?.UpdateHeldFeedback(input, menu, point, commit: true);
                 }
-                else if (!movedAway && PlayerView.FindPlayerFor(input) is { HasActionOverlay: false } &&
+                else if (!movedAway && PlayerView.FindPlayerFor(input) is { CanStartFeedback: true } &&
                     captured is { } item && ReferenceEquals(item.Track, _track) &&
                     Math.Abs(point.X - origin.X) <= 12 && Math.Abs(point.Y - origin.Y) <= 12 &&
                     point.X >= 0 && point.Y >= 0 && point.X <= input.Width && point.Y <= input.Height)
@@ -87,7 +87,7 @@ public sealed partial class DeckView
             secondary.Tapped += async (_, _) =>
             {
                 if (_feedbackOpen || tracking || Capture() is not { } value ||
-                    PlayerView.FindPlayerFor(input) is not { HasActionOverlay: false } player) return;
+                    PlayerView.FindPlayerFor(input) is not { CanStartFeedback: true } player) return;
                 await OpenAsync(input, positive, value, new AnalysisFeedbackMenu(positive, player.Theme), held: false);
             };
             input.GestureRecognizers.Add(secondary);
@@ -112,7 +112,7 @@ public sealed partial class DeckView
         (CachedTrack Track, TrackBeatGrid? Grid, long Frame, bool Adaptive, DateTimeOffset At) captured,
         AnalysisFeedbackMenu menu, bool held)
     {
-        if (_feedbackOpen || PlayerView.FindPlayerFor(trigger) is not { HasActionOverlay: false } player ||
+        if (_feedbackOpen || PlayerView.FindPlayerFor(trigger) is not { CanStartFeedback: true } player ||
             !ReferenceEquals(captured.Track, _track))
         {
             menu.ReleaseGraphics();
@@ -120,7 +120,11 @@ public sealed partial class DeckView
         }
         _feedbackOpen = true;
         var selection = new FeedbackOverlaySelection();
-        void Cancel() => player.DismissFeedbackMenu(menu);
+        void Cancel()
+        {
+            try { player.DismissFeedbackMenu(menu); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
         void Choose(string reason, string? detail)
         {
             try { selection.TryChoose(reason, detail, () => player.DismissFeedbackMenu(menu)); }
@@ -142,8 +146,8 @@ public sealed partial class DeckView
         {
             menu.Canceled -= Cancel;
             menu.Chosen -= Choose;
-            menu.ReleaseGraphics();
-            _feedbackOpen = false;
+            try { menu.ReleaseGraphics(); }
+            finally { _feedbackOpen = false; }
         }
     }
 

@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as directory:
     ET.ElementTree(tree).write(project, encoding="utf-8")
     clean_env = dict(os.environ)
     for key in ("LaveyanaMauiUiVersion", "EnableOwnedWorkspace", "LaveyanaMauiUiSource", "UseSharedLaveyanaUi",
-                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays"):
+                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays", "EnableSharedCapturedPointerOverlays"):
         clean_env.pop(key, None)
     for name, version, enabled, source, shared, five_zone, expected, owned in cases:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
@@ -103,4 +103,30 @@ with tempfile.TemporaryDirectory() as directory:
                                         cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
             if ("LAVPULSE_ADAPTIVE_OVERLAYS" in evaluation.stdout.strip().split(";")) != symbol:
                 raise SystemExit(f"{name}: wrong adaptive symbol: {evaluation.stdout}")
+        print(f"OK: {name}")
+
+    for name, source, adaptive, mode, opt_in, expected, symbol in [
+        ("captured pointer compatible source", "candidate-source", "true", "true", "true", True, True),
+        ("captured pointer package rejected", "", "false", "true", "true", False, False),
+        ("captured pointer requires adaptive contract", "candidate-source", "false", "true", "true", False, False),
+        ("captured pointer excluded from legacy mode", "candidate-source", "true", "false", "true", True, False),
+        ("captured pointer source defaults off", "candidate-source", "true", "true", "", True, False),
+    ]:
+        args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
+                "-p:LaveyanaMauiUiVersion=1.26.12.4", f"-p:LaveyanaMauiUiSource={source}",
+                "-p:UseSharedLaveyanaUi=true", f"-p:EnableOwnedWorkspace={mode}",
+                "-p:EnableSharedUi126124=true", f"-p:EnableSharedAdaptiveOverlays={adaptive}"]
+        if opt_in:
+            args.append(f"-p:EnableSharedCapturedPointerOverlays={opt_in}")
+        result = subprocess.run(args + ["-t:ValidateOwnedWorkspaceDependencies"], cwd=ROOT, env=clean_env,
+                                text=True, capture_output=True)
+        if (result.returncode == 0) != expected:
+            raise SystemExit(f"{name}: unexpected validation {result.returncode}\n{result.stdout}\n{result.stderr}")
+        if not expected and "EnableSharedCapturedPointerOverlays requires" not in result.stdout + result.stderr:
+            raise SystemExit(f"{name}: wrong validation error")
+        if expected:
+            evaluation = subprocess.run(args + ["-getProperty:DefineConstants"],
+                                        cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
+            if ("LAVPULSE_CAPTURED_POINTER_OVERLAYS" in evaluation.stdout.strip().split(";")) != symbol:
+                raise SystemExit(f"{name}: wrong captured pointer symbol: {evaluation.stdout}")
         print(f"OK: {name}")

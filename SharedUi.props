@@ -24,6 +24,9 @@
     <!-- Source-only until the adaptive overlay contract has a published package. -->
     <EnableSharedAdaptiveOverlays Condition="'$(EnableSharedAdaptiveOverlays)' == ''">false</EnableSharedAdaptiveOverlays>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedAdaptiveOverlays)' == 'true'">$(DefineConstants);LAVPULSE_ADAPTIVE_OVERLAYS</DefineConstants>
+    <!-- Source-only until the captured-pointer contract has a published package. -->
+    <EnableSharedCapturedPointerOverlays Condition="'$(EnableSharedCapturedPointerOverlays)' == ''">false</EnableSharedCapturedPointerOverlays>
+    <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedCapturedPointerOverlays)' == 'true'">$(DefineConstants);LAVPULSE_CAPTURED_POINTER_OVERLAYS</DefineConstants>
   </PropertyGroup>
   <Target Name="ValidateOwnedWorkspaceDependencies" BeforeTargets="PrepareForBuild"
           Condition="'$(EnableOwnedWorkspace)' == 'true'">
@@ -35,5 +38,7 @@
            Text="EnableSharedUi126124 requires a compatible source checkout or Laveyana.Maui.UI 1.26.12.4 or later." />
     <Error Condition="'$(EnableSharedAdaptiveOverlays)' == 'true' and ('$(LaveyanaMauiUiSource)' == '' or '$(EnableSharedUi126124)' != 'true')"
            Text="EnableSharedAdaptiveOverlays requires the compatible source checkout and EnableSharedUi126124=true." />
+    <Error Condition="'$(EnableSharedCapturedPointerOverlays)' == 'true' and ('$(LaveyanaMauiUiSource)' == '' or '$(EnableSharedAdaptiveOverlays)' != 'true')"
+           Text="EnableSharedCapturedPointerOverlays requires the compatible source checkout and EnableSharedAdaptiveOverlays=true." />
   </Target>
 </Project>
