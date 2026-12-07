@@ -31,8 +31,7 @@ public sealed partial class MainPage
 
         // Activating a child changes the captured path. Do not change that path
         // while an unrelated command is executing.
-        if (!_queueScopeEnabled && navigation.OutstandingCount != 0) return;
-        if (editing && IsInformationReplayBase) RetireInformationBranch();
+        if (navigation.OutstandingCount != 0) return;
         _queueRequestPending = true;
         bool previouslyEnabled = _queueScopeEnabled;
         _queueScopeEnabled = true;
@@ -136,7 +135,11 @@ public sealed partial class MainPage
             if (_disposed) return;
             _disposed = true;
             if (!_applied || page._closed) return;
-            if (next) page._primaryForwardSuppressed = true;
+            if (next)
+            {
+                page._primaryForwardSuppressed = true;
+                page.RetireInformationReplayFor(null);
+            }
         });
     }
 }
