@@ -34,7 +34,8 @@ public sealed partial class PlayerView
         }
     }
 
-    private void UpdateOverlayBackdropTarget() => _overlayBackdrop.SetOpen(HasActionOverlay);
+    // The shared modal host owns its own scrim. Do not dim it twice.
+    private void UpdateOverlayBackdropTarget() => _overlayBackdrop.SetOpen(HasLegacyActionOverlay);
 
     private void AdvanceOverlayBackdrop(double time) => _overlayBackdrop.Advance(time);
     private void FinishOverlayBackdrop() => _overlayBackdrop.Finish();
@@ -58,7 +59,7 @@ public sealed partial class PlayerView
 
     private void UpdateOverlayBackdropTarget()
     {
-        double target = HasActionOverlay ? _backdropOpacity : 0;
+        double target = HasLegacyActionOverlay ? _backdropOpacity : 0;
         if (target == _backdropTarget) return;
         _backdropTarget = target;
         _backdropFrom = _overlayBackdrop.Opacity;
@@ -242,14 +243,22 @@ public sealed partial class PlayerView
         return null;
     }
 
-    public async Task<bool> ConfirmActionAsync(string title, string message, string accept, string cancel = "Отмена") =>
-        await ShowActionOverlayAsync(title, message, [], accept, cancel) == accept;
+    public async Task<bool> ConfirmActionAsync(string title, string message, string accept, string cancel = "Отмена")
+    {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (!HasLegacyActionOverlay) return await ShowSharedMessageAsync(title, message, accept, cancel, default);
+#endif
+        return await ShowActionOverlayAsync(title, message, [], accept, cancel) == accept;
+    }
 
     /// <summary>Waits for an owned confirmation without leaving its overlay behind on cancellation.</summary>
     public async Task<bool> ConfirmActionAsync(string title, string message, string accept, string cancel,
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+#if LAVPULSE_OWNED_WORKSPACE
+        if (!HasLegacyActionOverlay) return await ShowSharedMessageAsync(title, message, accept, cancel, token);
+#endif
         var pending = ShowActionOverlayAsync(title, message, [], accept, cancel);
         var owned = _actionOverlayResult is { } result && ReferenceEquals(result.Task, pending) ? result : null;
         try { return await pending.WaitAsync(token) == accept; }
@@ -261,10 +270,25 @@ public sealed partial class PlayerView
         }
     }
 
-    public async Task NotifyActionAsync(string title, string message, string accept = "OK") =>
+    public async Task NotifyActionAsync(string title, string message, string accept = "OK")
+    {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (!HasLegacyActionOverlay)
+        {
+            await ShowSharedMessageAsync(title, message, accept, null, default);
+            return;
+        }
+#endif
         await ShowActionOverlayAsync(title, message, [], accept, null);
+    }
 
-    public bool HasActionOverlay => _actionOverlayResult is not null || _closeTrackDetail is not null;
+    private bool HasLegacyActionOverlay => _actionOverlayResult is not null || _closeTrackDetail is not null;
+
+    public bool HasActionOverlay => HasLegacyActionOverlay
+#if LAVPULSE_OWNED_WORKSPACE
+        || HasSharedMessage
+#endif
+        ;
 
     internal bool TryShowCustomActionOverlay(View view, Action closed, bool navigationOwned = false)
     {
@@ -288,6 +312,10 @@ public sealed partial class PlayerView
     /// <summary>Dismiss ordinary overlays; leave a navigation-owned editor to its scope.</summary>
     public bool TryDismissNavigationOverlay()
     {
+#if LAVPULSE_OWNED_WORKSPACE
+        // The shared host owns its modal input target. Do not dismiss it twice.
+        if (HasSharedMessage) return false;
+#endif
         if (!_actionCoversDetail && RequestCloseTrackDetail()) return true;
         return !_navigationOwnedCustomOverlay && TryDismissActionOverlay();
     }
@@ -301,6 +329,9 @@ public sealed partial class PlayerView
 
     public bool TryDismissActionOverlay()
     {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (HasSharedMessage) return TryDismissSharedMessage();
+#endif
         if (!_actionCoversDetail && RequestCloseTrackDetail()) return true;
         if (_actionOverlayResult is not { } result) return false;
         CompleteOverlay(result, null);
@@ -312,7 +343,11 @@ public sealed partial class PlayerView
         Point? anchor = null, Rect? dropdownAnchor = null, View? dropdownTrigger = null)
     {
         // Keep one owner; concurrent actions must not replace an awaiting confirmation.
-        if (_actionOverlayResult is not null) return Task.FromResult<string?>(null);
+        if (_actionOverlayResult is not null
+#if LAVPULSE_OWNED_WORKSPACE
+            || HasSharedMessage
+#endif
+            ) return Task.FromResult<string?>(null);
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.ActionMenu");
 #endif
