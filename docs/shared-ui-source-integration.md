@@ -101,3 +101,12 @@ In source-only owned workspace mode, the existing notification host is created o
 ## M03c — владение уведомлениями
 
 В режиме Workspace из исходников существующий UiNotificationHost создаётся один раз до применения начальных настроек. UI PR #66 добавляет AdoptNotifications: после начального профиля Workspace принимает именно этот экземпляр, сохраняя поверхность, карточки, оформление, углы, таймауты и кадровый цикл. Workspace обновляет отступ компактной области при изменении профиля и освобождает хост при завершении. Прежняя независимая подписка на SizeChanged исключена. Если запуск прерван до передачи владения, хост освобождает приложение. Левый выход остаётся анимацией, правая область — оверлеем фоновых операций; отдельные Grid-представления для них не создаются. Обычная NuGet-сборка не меняется. Нативное поведение требует проверки.
+
+
+## M03d1 — single-pass workspace geometry
+
+The owned five-zone path now calculates one value-type geometry snapshot per profile resolution: frame tracks, split contextual rails and compact notification inset. All three are derived from the same UiWorkspaceLayout result; the former three separate zone measurements and the redundant owned-host inset wrapper are removed. The legacy package build retains its original layout for comparison until a compatible UI package is published and native acceptance is complete. This changes neither breakpoints nor the visual policy. Portable checks compare 432 combinations of sizes, insets and rail modes against the independent helpers, cover four invalid viewports, and require zero managed allocations across 100,000 profile geometry calculations. This is a geometry-only test, not a measurement of native layout/rendering cost.
+
+## M03d1 — единый расчёт геометрии
+
+Новый пятизонный режим вычисляет единый снимок геометрии для Grid, боковых секций и отступа компактных уведомлений из одного UiWorkspaceLayout. Удалены повторные измерения зон и лишний метод отступа нового хоста. Прежняя компоновка остаётся для сравнения до публикации совместимого пакета и проверки устройств. Пороги и политика размещения не меняются. Переносимые тесты сравнивают 432 комбинации, четыре некорректных размера и требуют нулевых управляемых аллокаций на 100 000 расчётов. Это не измерение нативного рендеринга.
