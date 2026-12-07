@@ -29,9 +29,13 @@ public sealed partial class MainPage
         {
             var attached = _view.AttachOwnedWorkspace(window, scope, owner);
             workspace = attached;
-            input.AttachCoordinator(root => attached.UseNavigation(root, input.Router,
-                new UiNavigationServiceOptions { Capacity = 64 }));
+            var primary = CreatePrimaryScope(owner);
+            _primaryNavigation = input.AttachCoordinator(root => attached.UseNavigation(root, input.Router,
+                new UiNavigationServiceOptions { Capacity = 64 }), primary);
             _navigationInput = input;
+            // Admission occurs before native adapters are installed. Any later
+            // command is queued behind this initial Home transition.
+            _ = ObservePrimaryNavigationAsync(primary.StartAsync(_lifetime.Token));
             return attached;
         }
         catch
@@ -48,6 +52,7 @@ public sealed partial class MainPage
         finally
         {
             _navigationInput = null;
+            _primaryNavigation = null;
             _view.StopOwnedWorkspaceUpdates();
         }
     }
