@@ -32,6 +32,7 @@ public sealed partial class MainPage
         // Activating a child changes the captured path. Do not change that path
         // while an unrelated command is executing.
         if (!_queueScopeEnabled && navigation.OutstandingCount != 0) return;
+        if (editing && IsInformationReplayBase) RetireInformationBranch();
         _queueRequestPending = true;
         bool previouslyEnabled = _queueScopeEnabled;
         _queueScopeEnabled = true;
