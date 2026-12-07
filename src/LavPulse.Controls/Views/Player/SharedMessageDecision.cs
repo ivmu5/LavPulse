@@ -5,13 +5,14 @@ internal sealed class SharedMessageDecision
 {
     private bool _accepted;
 
-    internal void TryAccept(Func<bool> close)
+    internal bool TryAccept(Func<bool> close)
     {
-        if (_accepted) return;
+        if (_accepted) return false;
         _accepted = true;
         try
         {
             if (!close()) _accepted = false;
+            return _accepted;
         }
         catch
         {

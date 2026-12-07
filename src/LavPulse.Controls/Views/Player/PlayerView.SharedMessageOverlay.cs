@@ -7,11 +7,11 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerView
 {
     private UiOverlayHost? _sharedOverlayHost;
-    private UiOverlaySession? _sharedMessage;
-    private bool _sharedMessageOpening;
+    private UiOverlaySession? _sharedActionSession;
+    private bool _sharedActionOpening;
 
-    private bool HasSharedMessage => _sharedMessageOpening ||
-        _sharedMessage is { } session && !session.Completion.IsCompleted;
+    private bool HasSharedActionOverlay => _sharedActionOpening ||
+        _sharedActionSession is { } session && !session.Completion.IsCompleted;
 
     /// <summary>Uses the workspace's own modal and overlay input targets.</summary>
     public void AttachSharedOverlayHost(UiOverlayHost host)
@@ -25,10 +25,10 @@ public sealed partial class PlayerView
     private void StopSharedOverlayHost()
     {
         _sharedOverlayHost = null;
-        TryDismissSharedMessage();
+        TryDismissSharedActionOverlay();
     }
 
-    private bool TryDismissSharedMessage() => _sharedMessage?.Close() == true;
+    private bool TryDismissSharedActionOverlay() => _sharedActionSession?.Close() == true;
 
     private async Task<bool> ShowSharedMessageAsync(string title, string message, string accept,
         string? cancel, CancellationToken token)
@@ -93,17 +93,17 @@ public sealed partial class PlayerView
         UiOverlaySession? session = null;
         void Accept(object? sender, EventArgs args)
         {
-            if (session is not { } exact || !ReferenceEquals(_sharedMessage, exact)) return;
+            if (session is not { } exact || !ReferenceEquals(_sharedActionSession, exact)) return;
             try { decision.TryAccept(exact.Close); }
             catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
         void Dismiss(object? sender, EventArgs args)
         {
-            if (session is not { } exact || !ReferenceEquals(_sharedMessage, exact)) return;
+            if (session is not { } exact || !ReferenceEquals(_sharedActionSession, exact)) return;
             try { exact.Close(); }
             catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
-        _sharedMessageOpening = true;
+        _sharedActionOpening = true;
         try
         {
             SizeChanged += Resize;
@@ -117,15 +117,15 @@ public sealed partial class PlayerView
                 IsModal = true, DismissOnBack = true, DismissOnOutsideTap = false,
                 InitialFocus = (VisualElement?)dismiss ?? confirm
             });
-            _sharedMessage = session;
-            _sharedMessageOpening = false;
+            _sharedActionSession = session;
+            _sharedActionOpening = false;
             var reason = await session.Completion.WaitAsync(token);
             token.ThrowIfCancellationRequested();
             return decision.IsAccepted(reason == UiOverlayCloseReason.Programmatic && session.CloseError is null);
         }
         finally
         {
-            _sharedMessageOpening = false;
+            _sharedActionOpening = false;
             SizeChanged -= Resize;
             heading.SizeChanged -= Resize;
             buttons.SizeChanged -= Resize;
@@ -137,7 +137,7 @@ public sealed partial class PlayerView
             }
             finally
             {
-                if (ReferenceEquals(_sharedMessage, session)) _sharedMessage = null;
+                if (ReferenceEquals(_sharedActionSession, session)) _sharedActionSession = null;
             }
         }
     }
