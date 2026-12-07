@@ -35,19 +35,26 @@ public sealed partial class PlayerView
         if (CurrentInformationPage is not { } page) return false;
         CloseTrackDetail();
         TryDismissActionOverlay();
+        PrepareInformationPagePop(page).Execute();
+        return true;
+    }
 
+    private InformationPageTransition PrepareInformationPagePop(InformationPage page)
+    {
         var previous = _informationHost.Children.Count > 1
             ? _informationHost.Children[^2] as InformationPage : null;
         var covered = _coveredPanelState;
-        var outgoingState = WorkspacePageState.Capture(page);
+        WorkspacePageState? outgoingState = null;
+        var panelAtPreparation = _panelHost.Content;
         var previousState = previous?.SavedState;
         bool hostVisible = _informationHost.IsVisible;
         bool panelVisible = _panelHost.IsVisible;
         bool bodyVisible = _body.IsVisible;
 
-        InformationPageTransition.Execute(
+        return new InformationPageTransition(
             apply: () =>
             {
+                outgoingState = WorkspacePageState.Capture(page);
                 _informationHost.Remove(page);
                 if (previous is not null) previous.IsVisible = true;
                 else
@@ -74,7 +81,7 @@ public sealed partial class PlayerView
                 _body.IsVisible = bodyVisible;
                 // Restore native state even if an observer fails during rollback.
                 try { RefreshInformationPresentation(); }
-                finally { outgoingState.Restore(page, () => ReferenceEquals(CurrentInformationPage, page)); }
+                finally { outgoingState?.Restore(page, () => ReferenceEquals(CurrentInformationPage, page)); }
             },
             commit: () =>
             {
@@ -84,16 +91,26 @@ public sealed partial class PlayerView
                     InformationPageTransition.AfterCommit(() => covered.Restore(panel, () => ReferenceEquals(Panel, panel)));
                 InformationPageTransition.AfterCommit(() => page.Chart?.ReleaseGraphics());
                 InformationPageTransition.AfterCommit(() => page.OnClosed?.Invoke());
+            },
+            validate: () =>
+            {
+                if (!ReferenceEquals(CurrentInformationPage, page) || !ReferenceEquals(_panelHost.Content, panelAtPreparation))
+                    throw new InvalidOperationException("The information page changed before removal.");
             });
-        return true;
     }
 
     private void PushInformationPage(InformationPage page)
     {
-        long start = CollectWorkspaceMetrics ? Stopwatch.GetTimestamp() : 0;
         CloseTrackDetail();
         TryDismissActionOverlay();
+        PrepareInformationPagePush(page).Execute();
+    }
+
+    private InformationPageTransition PrepareInformationPagePush(InformationPage page)
+    {
+        long start = CollectWorkspaceMetrics ? Stopwatch.GetTimestamp() : 0;
         var previous = CurrentInformationPage;
+        var panelAtPreparation = _panelHost.Content;
         var covered = _coveredPanelState;
         var previousState = previous?.SavedState;
         bool hostVisible = _informationHost.IsVisible;
@@ -102,7 +119,7 @@ public sealed partial class PlayerView
         WorkspacePageState? panelState = null;
         WorkspacePageState? outgoingState = null;
 
-        InformationPageTransition.Execute(
+        return new InformationPageTransition(
             apply: () =>
             {
                 if (previous is not null)
@@ -150,6 +167,17 @@ public sealed partial class PlayerView
                 if (start != 0)
                     InformationPageTransition.AfterCommit(() => PlaybackUiDiagnostics.Measure("workspace.page.attach",
                         page.Title, Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+            },
+            abandon: () =>
+            {
+                if (!_informationHost.Children.Contains(page))
+                    InformationPageTransition.AfterCommit(() => page.Chart?.ReleaseGraphics());
+            },
+            validate: () =>
+            {
+                if (!ReferenceEquals(CurrentInformationPage, previous) || !ReferenceEquals(_panelHost.Content, panelAtPreparation) ||
+                    _informationHost.Children.Contains(page))
+                    throw new InvalidOperationException("The information page changed before attachment.");
             });
     }
 

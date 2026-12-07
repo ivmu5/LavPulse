@@ -743,5 +743,42 @@ internal static partial class Program
         }
         catch (AggregateException failure) { both = failure.InnerExceptions.Count == 2; }
         Require(both && acknowledged == 1, "Rollback lost the original failure or committed a failed transition.");
+
+        pages.Add(editor);
+        var pending = new InformationPageTransition(pages.Clear, () => pages.Add(editor),
+            () => { retired++; acknowledged++; });
+        pending.Apply();
+        Require(pages.Count == 0 && retired == 1 && acknowledged == 1,
+            "Visual application retired the editor before history commit.");
+        pending.Rollback();
+        pending.Rollback();
+        Require(pages.Count == 1 && ReferenceEquals(pages[0], editor) && acknowledged == 1,
+            "Cancellation after apply lost the same editor or acknowledged its result.");
+        bool rejected = false;
+        try { pending.Commit(); }
+        catch (InvalidOperationException) { rejected = true; }
+        Require(rejected, "A rolled-back activation allowed a late commit.");
+
+        int abandoned = 0, applied = 0, restored = 0;
+        var unstarted = new InformationPageTransition(() => applied++, () => restored++, () => acknowledged++,
+            abandon: () => abandoned++);
+        unstarted.Rollback();
+        unstarted.Rollback();
+        Require(abandoned == 1 && applied == 0 && restored == 0, "Cancellation before apply touched the live view.");
+
+        var stale = new InformationPageTransition(() => applied++, () => restored++, () => acknowledged++,
+            abandon: () => abandoned++, validate: () => throw new InvalidOperationException("stale page"));
+        rejected = false;
+        try { stale.Execute(); }
+        catch (InvalidOperationException) { rejected = true; }
+        Require(rejected && abandoned == 2 && applied == 0 && restored == 0,
+            "Stale preparation altered or restored a newer view.");
+
+        var accepted = new InformationPageTransition(pages.Clear, () => pages.Add(editor), () => acknowledged++);
+        accepted.Apply();
+        accepted.Commit();
+        accepted.Commit();
+        accepted.Rollback();
+        Require(pages.Count == 0 && acknowledged == 2, "Committed retirement was repeated or reversed.");
     }
 }
