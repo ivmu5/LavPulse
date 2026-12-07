@@ -16,6 +16,9 @@ public sealed partial class PlayerSettingsPanel
 #if LAVPULSE_OWNED_WORKSPACE
     /// <summary>Open, cancel or accept a palette draft through the window's navigation owner.</summary>
     public Action<bool, PlayerColors?>? PaletteNavigationRequested { get; set; }
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+    public UiNavigationScope? PaletteOverlayScope { get; set; }
+#endif
     public bool CanNavigatePalette => PlayerView.FindPlayerFor(this) is not { } player ||
         (_paletteEditor is { } editor ? player.HasOnlyCustomActionOverlay(editor) : !player.HasActionOverlay);
 
@@ -132,6 +135,25 @@ public sealed partial class PlayerSettingsPanel
         _paletteEditor = editor;
         if (player is not null)
         {
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+            if (PaletteOverlayScope is { } scope)
+            {
+                try
+                {
+                    if (!player.TryShowSharedCustomOverlay(editor, scope, PaletteEditorClosed))
+                    {
+                        _paletteEditor = null;
+                        return false;
+                    }
+                }
+                catch
+                {
+                    _paletteEditor = null;
+                    throw;
+                }
+            }
+            else
+#endif
             if (!player.TryShowCustomActionOverlay(editor, PaletteEditorClosed,
 #if LAVPULSE_OWNED_WORKSPACE
                 navigationOwned: PaletteNavigationRequested is not null
@@ -158,7 +180,13 @@ public sealed partial class PlayerSettingsPanel
     public bool TryClosePaletteEditor()
     {
         if (_paletteEditor is not { } editor) return false;
-        if (PlayerView.FindPlayerFor(this) is { } player && player.TryCloseCustomActionOverlay(editor)) return true;
+        if (PlayerView.FindPlayerFor(this) is { } player)
+        {
+            if (player.TryCloseCustomActionOverlay(editor)) return true;
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+            if (PaletteOverlayScope is not null) return false;
+#endif
+        }
         PaletteEditorClosed();
         return true;
     }
