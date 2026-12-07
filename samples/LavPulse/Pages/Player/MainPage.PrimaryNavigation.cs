@@ -1,0 +1,184 @@
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.LavPulse.Controls;
+using Laveyana.Maui.UI.Core;
+using Laveyana.Maui.UI.Input;
+using Laveyana.Maui.UI.Navigation;
+
+namespace Laveyana.LavPulse;
+
+public sealed partial class MainPage
+{
+    private enum PrimaryPage { Home, Library, Settings, Equalizer }
+    private static readonly UiPageKey<PrimaryPage> PrimaryKey = new("player.primary");
+    private UiNavigationService? _primaryNavigation;
+    private bool _primaryForwardSuppressed;
+
+    private UiNavigationScope CreatePrimaryScope(IUiDispatcher owner) =>
+        new(new PrimaryPresenter(this, owner), new UiNavigationOptions
+        {
+            Mode = UiNavigationMode.History,
+            HistoryLimit = 2,
+            StartPage = PrimaryKey.At(PrimaryPage.Home),
+            HomePage = PrimaryKey.At(PrimaryPage.Home)
+        });
+
+    private bool RequestPrimaryPanel(PrimaryPage destination)
+    {
+        if (_closed || _view.Panel is not null || _primaryNavigation is not { } navigation) return false;
+        _ = ObservePrimaryNavigationAsync(navigation.NavigateAsync(PrimaryKey.At(destination),
+            UiNavigationTarget.Root, cancellationToken: _lifetime.Token));
+        return true;
+    }
+
+    private async Task ObservePrimaryNavigationAsync(Task<UiNavigationOutcome> operation)
+    {
+        try
+        {
+            var result = await operation;
+            if (!_closed && result.Error is { } error)
+                _view.Status.Text = $"Не удалось выполнить переход. {error.Message}";
+        }
+        catch (Exception failure)
+        {
+            if (!_closed) RecordDiagnosticFailure("ui.navigation-primary", failure);
+        }
+    }
+
+    private bool CanReplayChild(PlayerRoute route) => route.Kind switch
+    {
+        PlayerRouteKind.QueueEditor => _view.Panel is null,
+        PlayerRouteKind.PaletteEditor => _view.Panel is PlayerSettingsPanel,
+        PlayerRouteKind.ImportFolder => _view.Panel is TrackLibraryPanel,
+        _ => false
+    };
+
+    private PrimaryPage? VisiblePrimaryPage => _view.Panel switch
+    {
+        null => PrimaryPage.Home,
+        TrackLibraryPanel => PrimaryPage.Library,
+        PlayerSettingsPanel => PrimaryPage.Settings,
+        EqualizerPanel => PrimaryPage.Equalizer,
+        _ => null
+    };
+
+    private sealed class PrimaryPresenter(MainPage page, IUiDispatcher owner) : IUiNavigationPresenter
+    {
+        public async ValueTask<bool> CanLeaveAsync(UiNavigationPresentation transition, CancellationToken token)
+        {
+            bool allowed = false;
+            await owner.InvokeAsync(() =>
+            {
+                var previous = transition.Previous?.Page.Get(PrimaryKey);
+                var next = transition.Next?.Page.Get(PrimaryKey);
+                allowed = !page._closed && page._windowVisible && !page._view.HasActionOverlay &&
+                    previous == page.VisiblePrimaryPage && next is not null &&
+                    (previous == next || previous == PrimaryPage.Home || next == PrimaryPage.Home) &&
+                    (next != PrimaryPage.Library || !page._pickerOpen) &&
+                    (transition.Action != UiNavigationAction.Forward ||
+                        !page._primaryForwardSuppressed && !page._view.IsQueueEditorOpen);
+            }, token).ConfigureAwait(false);
+            return allowed;
+        }
+
+        public async ValueTask<IUiNavigationActivation> PrepareAsync(UiNavigationPresentation transition,
+            CancellationToken token)
+        {
+            IUiNavigationActivation? prepared = null;
+            await owner.InvokeAsync(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                if (page._closed || transition.Next is null)
+                    throw new InvalidOperationException("The primary screen is no longer available.");
+                var next = transition.Next.Page.Get(PrimaryKey);
+                var previous = transition.Previous?.Page.Get(PrimaryKey);
+                if (page.VisiblePrimaryPage != (previous ?? PrimaryPage.Home))
+                    throw new InvalidOperationException("The displayed screen changed before navigation preparation.");
+                if (next == page.VisiblePrimaryPage)
+                {
+                    prepared = new NoChangeActivation();
+                    return;
+                }
+                page.SaveOpenEqualizer();
+                var start = page.StartPageMeasurement();
+                View? candidate = next switch
+                {
+                    PrimaryPage.Home => null,
+                    PrimaryPage.Library => page.CreateTrackLibraryPanel(),
+                    PrimaryPage.Settings => page.CreateSettingsPanel(),
+                    PrimaryPage.Equalizer => page.CreateEqualizerPanel(),
+                    _ => throw new ArgumentOutOfRangeException(nameof(next))
+                };
+                try
+                {
+                    var prior = page._view.Panel;
+                    prepared = new PrimaryActivation(owner, page, page.PreparePrimaryPanel(candidate),
+                        prior, candidate, start, transition.Action);
+                }
+                catch
+                {
+                    if (candidate is not null) page.ReleasePrimaryPanel(candidate);
+                    throw;
+                }
+            }, token).ConfigureAwait(false);
+            return prepared!;
+        }
+    }
+
+    private sealed class NoChangeActivation : IUiNavigationActivation
+    {
+        public ValueTask ApplyAsync(CancellationToken token) { token.ThrowIfCancellationRequested(); return ValueTask.CompletedTask; }
+        public ValueTask RollbackAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class PrimaryActivation(IUiDispatcher owner, MainPage page,
+        PlayerPanelActivation<View> activation, View? previous, View? candidate, long start,
+        UiNavigationAction action) : IUiNavigationActivation
+    {
+        private bool _applied, _disposed;
+
+        public ValueTask ApplyAsync(CancellationToken token) => owner.InvokeAsync(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (page._closed || !ReferenceEquals(page._view.Panel, previous))
+                throw new InvalidOperationException("The previous primary panel changed before apply.");
+            ++page._informationRequest;
+            activation.Apply();
+            _applied = true;
+        }, token);
+
+        public ValueTask RollbackAsync() => owner.InvokeAsync(() =>
+        {
+            _applied = false;
+            activation.Rollback();
+        });
+
+        public ValueTask DisposeAsync() => owner.InvokeAsync(() =>
+        {
+            if (_disposed) return;
+            _disposed = true;
+            activation.Dispose();
+            if (!_applied || page._closed) return;
+            // The navigation engine publishes its snapshot before disposing the activation.
+            page._primaryForwardSuppressed = false;
+            if (action == UiNavigationAction.Navigate)
+                page._forwardNavigation.Clear();
+            if (candidate is not null)
+            {
+                page.RunPanelPostCommit(page._view.CommitPrimaryPanel);
+                if (candidate is TrackLibraryPanel library)
+                    page.RunPanelPostCommit(() => { _ = library.InitializeAsync(); });
+                page.RunPanelPostCommit(() =>
+                {
+                    page._diagnostics.Record(Diagnostics.DiagnosticCategory.Interface, "page.opened",
+                        detail: candidate.GetType().Name);
+                    page.RecordPageMeasurement(start, candidate.GetType().Name);
+                });
+            }
+            if (previous is not null)
+                page.RunPanelPostCommit(() => page._diagnostics.Record(Diagnostics.DiagnosticCategory.Interface,
+                    "page.closed", detail: previous.GetType().Name));
+        });
+    }
+}
+#endif
