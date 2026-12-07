@@ -32,7 +32,7 @@ public sealed partial class PlayerView
     public Func<View, View?, CancellationToken, Task<bool>?>? ManagedInformationOpenRequested { get; set; }
 
     /// <summary>Submits an exact-page close; a supplied approval applies only to this command.</summary>
-    public Func<View, Func<bool>?, Action?, Task<bool>>? ManagedInformationCloseRequested { get; set; }
+    public Func<View, Func<bool>?, Action?, CancellationToken, Task<bool>>? ManagedInformationCloseRequested { get; set; }
 
     public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationPageOpen(
         View candidate, View? expectedOrigin, Laveyana.Maui.UI.Core.IUiDispatcher owner,
@@ -154,10 +154,12 @@ public sealed partial class PlayerView
         if (page.ManagedBack is not null)
         {
             if (ManagedInformationCloseRequested is not { } close) return false;
-            return await close(page, approval, beforeClosed);
+            return await close(page, approval, beforeClosed, token);
         }
 #endif
+        token.ThrowIfCancellationRequested();
         if (approval is null ? !await CanCloseInformationPageAsync(page, token) : !approval()) return false;
+        token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(CurrentInformationPage, page)) return false;
         CloseTrackDetail();
         TryDismissActionOverlay();
