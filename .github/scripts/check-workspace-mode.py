@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # Explicitly set properties in every case so CI source/acceptance environment
 # variables cannot accidentally mask a failing package-mode test.
 cases = [
-    ("default published pin", "1.26.12.1", "", "", "true", True),
+    ("default published pin", "", "", "", "true", True),
+    ("current audited package", "1.26.12.3", "true", "", "true", True),
     ("explicit legacy", "1.26.12.1", "false", "", "true", True),
     ("reject older package", "1.26.12.1", "true", "", "true", False),
     ("compatible candidate", "1.26.12.2", "true", "", "true", True),
@@ -30,8 +31,9 @@ with tempfile.TemporaryDirectory() as directory:
     for name, version, enabled, source, shared, expected in cases:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
                 "-t:ValidateOwnedWorkspaceDependencies",
-                f"-p:LaveyanaMauiUiVersion={version}",
                 f"-p:LaveyanaMauiUiSource={source}", f"-p:UseSharedLaveyanaUi={shared}"]
+        if version:
+            args.append(f"-p:LaveyanaMauiUiVersion={version}")
         if enabled:
             args.append(f"-p:EnableOwnedWorkspace={enabled}")
         result = subprocess.run(args, cwd=ROOT, env=clean_env, text=True, capture_output=True)
