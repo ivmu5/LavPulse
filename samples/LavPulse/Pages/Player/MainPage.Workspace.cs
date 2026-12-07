@@ -23,7 +23,8 @@ public sealed partial class MainPage
 #else
             static () => false,
 #endif
-            _view.TryNavigateInformationBack, TryNavigatePanelBack, NavigateForwardCoreAsync);
+            _view.TryNavigateInformationBack, TryNavigatePanelBack, NavigateForwardCoreAsync,
+            () => _view.Panel is null && _view.TryDismissQueueTransient());
         UiWorkspaceWindow? workspace = null;
         try
         {
@@ -33,6 +34,7 @@ public sealed partial class MainPage
             _primaryNavigation = input.AttachCoordinator(root => attached.UseNavigation(root, input.Router,
                 new UiNavigationServiceOptions { Capacity = 64 }), primary);
             _navigationInput = input;
+            AttachQueueNavigation(owner, _primaryNavigation);
             // Admission occurs before native adapters are installed. Any later
             // command is queued behind this initial Home transition.
             _ = ObservePrimaryNavigationAsync(primary.StartAsync(_lifetime.Token));
@@ -51,6 +53,9 @@ public sealed partial class MainPage
         try { _navigationInput?.Dispose(); }
         finally
         {
+            _view.QueueEditingRequest = null;
+            _queueNavigation = null;
+            _queueScopeEnabled = false;
             _navigationInput = null;
             _primaryNavigation = null;
             _view.StopOwnedWorkspaceUpdates();
