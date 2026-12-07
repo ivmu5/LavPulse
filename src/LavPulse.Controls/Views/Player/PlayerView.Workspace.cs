@@ -22,8 +22,8 @@ public sealed partial class PlayerView
     {
         try
         {
-            StopSharedOverlayHost();
-            _workspace.StopUpdates();
+            try { StopSharedOverlayHost(); }
+            finally { _workspace.StopUpdates(); }
         }
         finally
         {
