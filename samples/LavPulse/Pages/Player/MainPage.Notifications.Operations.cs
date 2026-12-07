@@ -5,13 +5,13 @@ namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
-    private readonly Dictionary<Guid, long> _systemOperationNotices = [];
+    private readonly SystemOperationNotices _systemOperationNotices = new();
 
     private void PublishActiveOperations(bool visible)
     {
         if (visible)
         {
-            foreach (var id in _systemOperationNotices.Keys) DismissSystemOperation(id);
+            foreach (var id in _systemOperationNotices.PublishedIds) DismissSystemOperation(id);
             _systemOperationNotices.Clear();
             return;
         }
@@ -22,17 +22,23 @@ public sealed partial class MainPage
     private void OnOperationNoticeChanged(OperationNotice operation)
     {
         if (_closed || _windowVisible) return;
-        if (operation.Outcome is OperationOutcome.WaitingForInput or OperationOutcome.Cancelled)
+        if (operation.Outcome == OperationOutcome.WaitingForInput)
         {
             if (_systemOperationNotices.Remove(operation.Id)) DismissSystemOperation(operation.Id);
             return;
         }
-        bool wasPublished = _systemOperationNotices.TryGetValue(operation.Id, out long previous);
+        bool wasPublished = _systemOperationNotices.TryGetLastPublication(operation.Id, out long previous);
         if (operation.Outcome == OperationOutcome.Running && wasPublished &&
             Stopwatch.GetElapsedTime(previous) < TimeSpan.FromSeconds(4)) return;
 
+        bool finished = operation.FinishedUtc.HasValue;
         if (TryPublishSystemOperation(operation, wasPublished))
-            _systemOperationNotices[operation.Id] = Stopwatch.GetTimestamp();
+        {
+            var evicted = _systemOperationNotices.MarkPublished(operation.Id, Stopwatch.GetTimestamp(), finished);
+            if (evicted is { } id) DismissSystemOperation(id);
+        }
+        else if (finished && _systemOperationNotices.Remove(operation.Id))
+            DismissSystemOperation(operation.Id);
     }
 
     private void CloseOperationNotifications()
