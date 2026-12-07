@@ -161,7 +161,7 @@ with tempfile.TemporaryDirectory() as directory:
 
     for name, source, prior, mode, opt_in, expected, symbol in [
         ("exit compatible source", "candidate-source", "true", "true", "true", True, True),
-        ("exit unpublished package rejected", "", "true", "true", "true", False, False),
+        ("exit older package rejected", "", "true", "true", "true", False, False),
         ("exit requires point-era API", "candidate-source", "false", "true", "true", False, False),
         ("exit excluded from legacy mode", "candidate-source", "true", "false", "true", True, False),
         ("exit source defaults off", "candidate-source", "true", "true", "", True, False),
@@ -187,7 +187,7 @@ with tempfile.TemporaryDirectory() as directory:
 
     for name, source, mode, opt_in, expected, symbol in [
         ("guard dismissal compatible source", "candidate-source", "true", "true", True, True),
-        ("guard dismissal unpublished package rejected", "", "true", "true", False, False),
+        ("guard dismissal older package rejected", "", "true", "true", False, False),
         ("guard dismissal excluded from legacy mode", "candidate-source", "false", "true", True, False),
         ("guard dismissal source defaults off", "candidate-source", "true", "", True, False),
         ("guard dismissal explicit opt-out", "candidate-source", "true", "false", True, False),
@@ -208,4 +208,31 @@ with tempfile.TemporaryDirectory() as directory:
                                         cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
             if ("LAVPULSE_SHARED_GUARD_DISMISSAL" in evaluation.stdout.strip().split(";")) != symbol:
                 raise SystemExit(f"{name}: wrong guard dismissal symbol: {evaluation.stdout}")
+        print(f"OK: {name}")
+
+    # The unified package enables both independent features without source flags.
+    for name, version, mode, source, overrides, expected in [
+        ("1.26.12.3 default compatibility", "1.26.12.3", "true", "", {}, (False, False)),
+        ("1.26.12.5 excludes new lifecycle APIs", "1.26.12.5", "true", "", {}, (False, False)),
+        ("1.26.12.6 activates lifecycle APIs", "1.26.12.6", "true", "", {}, (True, True)),
+        ("later version activates lifecycle APIs", "1.27.1.1", "true", "", {}, (True, True)),
+        ("1.26.12.6 legacy workspace", "1.26.12.6", "false", "", {}, (False, False)),
+        ("source still requires opt-in", "1.26.12.6", "true", "candidate-source", {}, (False, False)),
+        ("exit explicit opt-out", "1.26.12.6", "true", "", {"EnableSharedOverlayExit": "false"}, (False, True)),
+        ("guard explicit opt-out", "1.26.12.6", "true", "", {"EnableSharedGuardDismissal": "false"}, (True, False)),
+        ("point-era opt-out disables exit only", "1.26.12.6", "true", "", {"EnableSharedUi126124": "false"}, (False, True)),
+    ]:
+        args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
+                f"-p:LaveyanaMauiUiVersion={version}", f"-p:EnableOwnedWorkspace={mode}",
+                "-p:UseSharedLaveyanaUi=true", f"-p:LaveyanaMauiUiSource={source}"]
+        args.extend(f"-p:{key}={value}" for key, value in overrides.items())
+        subprocess.run(args + ["-t:ValidateOwnedWorkspaceDependencies"], cwd=ROOT, env=clean_env,
+                       text=True, capture_output=True, check=True)
+        evaluation = subprocess.run(args + ["-getProperty:DefineConstants"], cwd=ROOT, env=clean_env,
+                                    text=True, capture_output=True, check=True)
+        symbols = evaluation.stdout.strip().split(";")
+        actual = tuple(symbol in symbols for symbol in
+                       ("LAVPULSE_SHARED_OVERLAY_EXIT", "LAVPULSE_SHARED_GUARD_DISMISSAL"))
+        if actual != expected:
+            raise SystemExit(f"{name}: wrong lifecycle package mode {actual}, expected {expected}")
         print(f"OK: {name}")
