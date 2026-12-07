@@ -5,6 +5,23 @@ using Laveyana.LavPulse.Controls;
 
 internal static partial class Program
 {
+    private static void CheckSharedMessageDecision()
+    {
+        var decision = new SharedMessageDecision();
+        int closes = 0;
+        Require(!decision.IsAccepted(true), "Programmatic dismissal without a choice was accepted.");
+        decision.TryAccept(() => { closes++; return false; });
+        Require(!decision.IsAccepted(true), "A stale session accepted a confirmation.");
+        decision.TryAccept(() => { closes++; return true; });
+        decision.TryAccept(() => { closes++; return true; });
+        Require(closes == 2 && decision.IsAccepted(true) && !decision.IsAccepted(false),
+            "Confirmation repeated its close or ignored failed cleanup.");
+        var failure = new SharedMessageDecision();
+        try { failure.TryAccept(() => throw new InvalidOperationException("injected close failure")); }
+        catch (InvalidOperationException) { }
+        Require(!failure.IsAccepted(true), "A throwing close accepted the confirmation.");
+    }
+
     private static void CheckWorkspaceNavigationAndDrafts()
     {
 #if !LAVPULSE_OWNED_WORKSPACE
@@ -12,6 +29,7 @@ internal static partial class Program
 #endif
         CheckReversiblePrimaryPanels();
         CheckInformationPageTransitions();
+        CheckSharedMessageDecision();
         CheckInformationDepartureAsync().GetAwaiter().GetResult();
         CheckPreparedLibraryTreeAsync().GetAwaiter().GetResult();
 #if LAVPULSE_OWNED_WORKSPACE
