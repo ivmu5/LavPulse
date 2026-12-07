@@ -65,7 +65,11 @@ public sealed partial class MainPage
             return _view.TryNavigateQueueBack();
         }
         if (_view.Panel is TrackLibraryPanel library && library.TryNavigateBack()) return true;
-        if (_view.Panel is PlayerSettingsPanel settings && settings.TryClosePaletteEditor()) return true;
+        if (_view.Panel is PlayerSettingsPanel settings
+#if LAVPULSE_OWNED_WORKSPACE
+            && settings.PaletteNavigationRequested is null
+#endif
+            && settings.TryClosePaletteEditor()) return true;
 #if LAVPULSE_OWNED_WORKSPACE
         if (_primaryNavigation is not null) return false; // The root scope handles primary Back.
 #endif
