@@ -55,8 +55,9 @@ public sealed partial class MainPage
         settings.ExportAnnotationsReport = () => ExportReportZipAsync(includeAudio: false, compact: false, annotationsOnly: true);
         settings.PaletteEditingChanged += editing =>
         {
+            if (_closed || !ReferenceEquals(_view.Panel, settings)) return;
             if (editing) RecordOpeningScreen();
-            else _forwardNavigation.Push(() => _view.Panel is PlayerSettingsPanel panel && panel.TryOpenPaletteEditor());
+            else _forwardNavigation.Push(new(PlayerRouteKind.PaletteEditor));
         };
         return true;
     }
