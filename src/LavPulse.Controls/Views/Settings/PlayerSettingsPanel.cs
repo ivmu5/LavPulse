@@ -26,6 +26,11 @@ public sealed partial class PlayerSettingsPanel : ContentView
     private PlayerSettings _settings;
     private int _activeSection = -1;
     private bool _loading;
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+    private Action<ContentView?, ContentView?>? _setWorkspaceRails;
+    internal void SetWorkspaceRails(ContentView? navigation, ContentView? actions) =>
+        _setWorkspaceRails?.Invoke(navigation, actions);
+#endif
 
     public PlayerSettingsPanel(PlayerSettings settings, Action<PlayerSettings> apply, Action dismiss,
         Action<PlayerSettings>? previewAppearance = null,
@@ -134,11 +139,23 @@ public sealed partial class PlayerSettingsPanel : ContentView
         double resetFontSize = reset.FontSize;
         var navPadding = _sectionButtons[0].Padding;
         bool resetOnRail = false;
-        host.SizeChanged += (_, _) =>
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+        ContentView? externalNavigation = null, externalActions = null;
+        bool movingRails = false;
+#endif
+        void UpdateLayout()
         {
-            var size = PlayerView.FindPlayerFor(host)?.MeasurePanelLayout(host.Width, host.Height)
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+            if (movingRails) return;
+            bool external = externalNavigation is not null;
+#else
+            const bool external = false;
+#endif
+            var size = external ? new AdaptivePanelLayout(host.Width, 0) :
+                PlayerView.FindPlayerFor(host)?.MeasurePanelLayout(host.Width, host.Height)
                 ?? AdaptivePanelLayout.Measure(host.Width, host.Height);
-            if (size.Width <= 0) return;
+            if (size.Width <= 0 && !external) return;
+            bool nextWide = external || size.IsWide;
             bool shortWindow = AdaptivePanelLayout.IsShortLandscape(host.Width, host.Height);
             _settingsLayout.RowSpacing = shortWindow ? 5 : 12;
             _settingsLayout.ColumnDefinitions[0].Width = new GridLength(size.LeftColumnWidth(navigation: true));
@@ -154,7 +171,7 @@ public sealed partial class PlayerSettingsPanel : ContentView
             }
             reset.FontSize = size.HasCompactRails ? 11 : resetFontSize;
             reset.LineBreakMode = LineBreakMode.WordWrap;
-            if (_wide != size.IsWide)
+            if (_wide != nextWide)
             {
                 // Reparent only the current section. Two/three-column changes
                 // do not rebuild controls or discard pending edits.
@@ -166,7 +183,7 @@ public sealed partial class PlayerSettingsPanel : ContentView
                     ActiveSectionHost.Content = null;
                     _sectionHosts[_activeSection].IsVisible = false;
                 }
-                _wide = size.IsWide;
+                _wide = nextWide;
                 Grid.SetColumn(navigation, _wide ? 0 : 1);
                 detail.IsVisible = _wide;
                 if (_activeSection >= 0)
@@ -177,7 +194,7 @@ public sealed partial class PlayerSettingsPanel : ContentView
             }
             // In two columns, the additional area is navigation. Reset
             // stays above the main content, not in a third column.
-            if (resetOnRail != size.IsThreeColumn)
+            if (!external && resetOnRail != size.IsThreeColumn)
             {
                 resetOnRail = size.IsThreeColumn;
                 if (resetOnRail)
@@ -193,8 +210,52 @@ public sealed partial class PlayerSettingsPanel : ContentView
                     header.Add(reset, 1);
                 }
             }
-            header.IsVisible = !resetOnRail || heading.IsVisible;
+            header.IsVisible = (!external && !resetOnRail) || heading.IsVisible;
+        }
+        host.SizeChanged += (_, _) => UpdateLayout();
+#if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
+        _setWorkspaceRails = (navigationHost, actionsHost) =>
+        {
+            if ((navigationHost is null) != (actionsHost is null))
+                throw new ArgumentException("Both workspace rails must be supplied together.");
+            if (ReferenceEquals(externalNavigation, navigationHost) &&
+                ReferenceEquals(externalActions, actionsHost)) return;
+            if (navigationHost is not null &&
+                (navigationHost.Content is not null || actionsHost!.Content is not null))
+                throw new InvalidOperationException("The workspace rails are already occupied.");
+
+            movingRails = true;
+            try
+            {
+                // Commit pending numeric input before a native parent change can
+                // remove focus. Keep the existing section/editor instances.
+                CommitVisibleNumbers();
+                if (externalNavigation is not null)
+                {
+                    externalNavigation.Content = null;
+                    externalActions!.Content = null;
+                    _settingsLayout.Add(navigation, _wide ? 0 : 1, 1);
+                    reset.VerticalOptions = LayoutOptions.Center;
+                    header.Add(reset, 1);
+                    resetOnRail = false;
+                }
+                externalNavigation = navigationHost;
+                externalActions = actionsHost;
+                if (navigationHost is not null)
+                {
+                    _settingsLayout.Children.Remove(navigation);
+                    if (resetOnRail) _settingsLayout.Children.Remove(reset);
+                    else header.Children.Remove(reset);
+                    resetOnRail = false;
+                    reset.VerticalOptions = LayoutOptions.Start;
+                    navigationHost.Content = navigation;
+                    actionsHost!.Content = reset;
+                }
+            }
+            finally { movingRails = false; }
+            UpdateLayout();
         };
+#endif
         Content = host;
 
         // Initial UI creates only the playback controls. Other sections are opened on demand.

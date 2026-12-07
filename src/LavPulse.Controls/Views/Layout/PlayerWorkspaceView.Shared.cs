@@ -18,7 +18,7 @@ internal sealed class PlayerWorkspaceView : ContentView
 #if LAVPULSE_FIVE_ZONE_UI
     private readonly ContentView _navigation = new();
     private readonly ContentView _actions = new();
-    private TrackLibraryPanel? _library, _requestedLibrary, _presentedLibrary;
+    private View? _railPanel, _requestedPanel, _presentedPanel;
 #endif
     private long _profileStarted, _metricWindow;
     private int _commits;
@@ -94,22 +94,23 @@ internal sealed class PlayerWorkspaceView : ContentView
         if (_workspace is { } workspace) workspace.LayoutChanged -= OnLayoutChanged;
         _workspace = null;
 #if LAVPULSE_FIVE_ZONE_UI
-        _presentedLibrary?.SetWorkspaceRails(null, null);
-        _presentedLibrary = _library = _requestedLibrary = null;
+        SetPanelRails(_presentedPanel, null, null);
+        _presentedPanel = _railPanel = _requestedPanel = null;
 #endif
     }
 
-    internal void RefreshGeometry(TrackLibraryPanel? library = null)
+    internal void RefreshGeometry(View? panel = null)
     {
         var workspace = _workspace;
         bool next = _useRails();
         if (workspace is null) return;
 #if LAVPULSE_FIVE_ZONE_UI
-        _requestedLibrary = library;
-        bool changedPanel = !ReferenceEquals(_library, library);
+        panel = panel is TrackLibraryPanel or PlayerSettingsPanel ? panel : null;
+        _requestedPanel = panel;
+        bool changedPanel = !ReferenceEquals(_railPanel, panel);
         if (!changedPanel && _railMode == next) return;
-        var previous = _library;
-        _library = library;
+        var previous = _railPanel;
+        _railPanel = panel;
 #else
         if (_railMode == next) return;
 #endif
@@ -117,12 +118,12 @@ internal sealed class PlayerWorkspaceView : ContentView
         if (result.Error is { } error)
         {
 #if LAVPULSE_FIVE_ZONE_UI
-            _library = previous;
+            _railPanel = previous;
             // Do not leave an old page's controls accessible if route layout fails.
             if (changedPanel)
             {
-                _presentedLibrary?.SetWorkspaceRails(null, null);
-                _presentedLibrary = null;
+                SetPanelRails(_presentedPanel, null, null);
+                _presentedPanel = null;
             }
 #endif
             System.Diagnostics.Debug.WriteLine($"LavPulse workspace profile: {error.Message}");
@@ -134,7 +135,7 @@ internal sealed class PlayerWorkspaceView : ContentView
     private UiWorkspacePageOptions CreateOptions(bool rails)
     {
 #if LAVPULSE_FIVE_ZONE_UI
-        bool external = rails && _library is not null;
+        bool external = rails && _railPanel is not null;
 #endif
         return new UiWorkspacePageOptions().ConfigureLayout(layout =>
         {
@@ -167,20 +168,35 @@ internal sealed class PlayerWorkspaceView : ContentView
         });
     }
 
+#if LAVPULSE_FIVE_ZONE_UI
+    private static void SetPanelRails(View? panel, ContentView? navigation, ContentView? actions)
+    {
+        switch (panel)
+        {
+            case TrackLibraryPanel library:
+                library.SetWorkspaceRails(navigation, actions);
+                break;
+            case PlayerSettingsPanel settings:
+                settings.SetWorkspaceRails(navigation, actions);
+                break;
+        }
+    }
+#endif
+
     private void OnLayoutChanged(object? sender, UiWorkspaceLayoutPlan plan)
     {
 #if LAVPULSE_FIVE_ZONE_UI
-        var next = ReferenceEquals(_library, _requestedLibrary) &&
+        var next = ReferenceEquals(_railPanel, _requestedPanel) &&
             plan.Placements.Any(p => ReferenceEquals(p.Slot, UiWorkspaceSlots.Navigation))
-            ? _library : null;
-        if (!ReferenceEquals(next, _presentedLibrary))
+            ? _railPanel : null;
+        if (!ReferenceEquals(next, _presentedPanel))
         {
-            _presentedLibrary?.SetWorkspaceRails(null, null);
-            _presentedLibrary = null;
+            SetPanelRails(_presentedPanel, null, null);
+            _presentedPanel = null;
             if (next is not null)
             {
-                next.SetWorkspaceRails(_navigation, _actions);
-                _presentedLibrary = next;
+                SetPanelRails(next, _navigation, _actions);
+                _presentedPanel = next;
             }
         }
 #endif
