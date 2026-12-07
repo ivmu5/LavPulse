@@ -21,6 +21,7 @@
     <Compile Include="../../samples/LavPulse/Diagnostics/DiagnosticSession*.cs" />
     <Compile Include="../../samples/LavPulse/Pages/Player/WorkspaceBackNavigation.cs" Link="WorkspaceBackNavigation.cs" />
     <Compile Include="../../samples/LavPulse/Pages/Player/PlayerForwardHistory.cs" Link="PlayerForwardHistory.cs" />
+    <Compile Include="../../samples/LavPulse/Pages/Player/PlayerPanelActivation.cs" Link="PlayerPanelActivation.cs" />
     <Compile Include="../../samples/LavPulse/Pages/Player/PlayerNavigationInput.cs" Link="PlayerNavigationInput.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Player/OperationNotifications.cs" Link="OperationNotifications.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Queue/PlaybackQueue.cs" Link="PlaybackQueue.cs" />
