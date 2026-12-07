@@ -10,12 +10,13 @@ public sealed partial class MainPage
     {
         if (_pickerOpen) return false;
 #if LAVPULSE_OWNED_WORKSPACE
-        if (_primaryNavigation is not null) return RequestPrimaryPanel(PrimaryPage.Library);
-#endif
+        return RequestPrimaryPanel(PrimaryPage.Library);
+#else
         var library = OpenPanel(CreateTrackLibraryPanel);
         if (library is null) return false;
         _ = library.InitializeAsync();
         return true;
+#endif
     }
 
     private TrackLibraryPanel CreateTrackLibraryPanel()
@@ -38,27 +39,19 @@ public sealed partial class MainPage
             library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,
                 ShowCatalogTrackActionsAsync, OpenArtistAsync);
 #if LAVPULSE_OWNED_WORKSPACE
-            if (_importNavigation is not null)
-            {
-                library.ManagedImportRequested = root => RequestImportAsync(library, root);
-                library.ManagedImportBackRequested = () => TryNavigateBack(Laveyana.Maui.UI.Input.UiInputSource.Control);
-            }
-#endif
+            library.ManagedImportRequested = root => RequestImportAsync(library, root);
+            library.ManagedImportBackRequested = () => TryNavigateBack(Laveyana.Maui.UI.Input.UiInputSource.Control);
+#else
             library.ImportFolderOpened += () =>
             {
-#if LAVPULSE_OWNED_WORKSPACE
-                if (library.ManagedImportRequested is not null) return;
-#endif
                 if (!_closed && ReferenceEquals(_view.Panel, library)) RecordOpeningScreen();
             };
             library.ImportFolderClosed += root =>
             {
-#if LAVPULSE_OWNED_WORKSPACE
-                if (library.ManagedImportRequested is not null) return;
-#endif
                 if (!_closed && ReferenceEquals(_view.Panel, library))
                     _forwardNavigation.Push(PlayerRoute.Import(root));
             };
+#endif
             return library;
         }
         catch
