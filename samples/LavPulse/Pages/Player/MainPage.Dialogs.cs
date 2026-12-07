@@ -66,6 +66,9 @@ public sealed partial class MainPage
         settings.ExportAnnotationsReport = () => ExportReportZipAsync(includeAudio: false, compact: false, annotationsOnly: true);
 #if LAVPULSE_OWNED_WORKSPACE
         settings.PaletteNavigationRequested = (editing, colors) => _ = RequestPaletteEditingAsync(settings, editing, colors);
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+        settings.PaletteOverlayScope = _paletteNavigation;
+#endif
         settings.PaletteEditingChanged += editing => ObservePaletteVisibility(settings, editing);
 #else
         settings.PaletteEditingChanged += editing =>
