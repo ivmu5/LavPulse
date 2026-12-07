@@ -1,6 +1,7 @@
 #if LAVPULSE_OWNED_WORKSPACE
 using Laveyana.Maui.UI.Core;
 using Laveyana.Maui.UI.Dispatching;
+using Laveyana.Maui.UI.Navigation;
 using Laveyana.Maui.UI.Windowing;
 
 namespace Laveyana.LavPulse;
@@ -14,23 +15,28 @@ public sealed partial class MainPage
         if (_navigationInput is not null)
             throw new InvalidOperationException("The window navigation input is already attached.");
 
-        var input = new PlayerNavigationInput(new MauiUiDispatcher(Dispatcher), _lifetime.Token,
+        var owner = new MauiUiDispatcher(window.Dispatcher);
+        var input = new PlayerNavigationInput(owner, _lifetime.Token,
             () => !_closed, _view.TryDismissActionOverlay,
 #if LAVPULSE_NEXT_SHARED_UI
             _view.TryUnfocusListSearch,
 #else
             static () => false,
 #endif
-            _view.TryNavigateInformationBack, TryNavigatePanelBack, TryNavigateForwardCore);
+            _view.TryNavigateInformationBack, TryNavigatePanelBack, NavigateForwardCoreAsync);
+        UiWorkspaceWindow? workspace = null;
         try
         {
-            var workspace = _view.AttachOwnedWorkspace(window, scope);
+            workspace = _view.AttachOwnedWorkspace(window, scope, owner);
+            input.AttachCoordinator(root => workspace.UseNavigation(root, input.Router,
+                new UiNavigationServiceOptions { Capacity = 64 }));
             _navigationInput = input;
             return workspace;
         }
         catch
         {
-            input.Dispose();
+            try { input.Dispose(); }
+            finally { workspace?.RequestStop(); }
             throw;
         }
     }
