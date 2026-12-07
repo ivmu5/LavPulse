@@ -40,7 +40,8 @@ public sealed partial class MainPage
 
     // Keep an empty branch only while its exact parent is still available.
     private bool IsInformationReplayBase => _managedInformationPages.Count == 0 &&
-        _pendingInformation is null && ReferenceEquals(_view.Panel, _informationParent) &&
+        _pendingInformation is null && !_queueRequestPending && !_paletteRequestPending && !_importRequestPending &&
+        ReferenceEquals(_view.Panel, _informationParent) &&
         (_informationParent switch
         {
             PlayerSettingsPanel settings => !settings.IsPaletteEditorOpen,
@@ -159,11 +160,28 @@ public sealed partial class MainPage
         _pendingInformation = null;
     }
 
+    // A sibling may hide an empty replay branch while preparing, but only
+    // successful presentation may retire it. A covered live branch is never cleared.
+    private void RetireInformationReplayFor(View? parent)
+    {
+        if (_managedInformationPages.Count == 0 && _pendingInformation is null &&
+            ReferenceEquals(_informationParent, parent))
+            RetireInformationBranch();
+    }
+
     private void OnInformationOpened(long id, View candidate)
     {
         if (_closed || _informationNavigation is null || !ReferenceEquals(_view.Panel, candidate)) return;
         _managedInformationPages.Add(id, candidate);
-        if (_informationParent is null) _primaryForwardSuppressed = true;
+        if (_informationParent is null)
+        {
+            _primaryForwardSuppressed = true;
+            if (!_view.IsQueueEditorOpen) _queueScopeEnabled = false;
+        }
+        else if (_informationParent is PlayerSettingsPanel settings && !settings.IsPaletteEditorOpen)
+            _paletteScopePanel = null;
+        else if (_informationParent is TrackLibraryPanel library && !library.IsImportFolderOpen)
+            _importScopePanel = null;
         if (_view.GetInformationReplay(candidate) is { } replay) _informationReplay[id] = replay;
         PruneInformationReplay();
         InformationPageOpened();
