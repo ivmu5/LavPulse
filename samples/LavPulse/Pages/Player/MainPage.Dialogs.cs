@@ -39,18 +39,18 @@ public sealed partial class MainPage
         UpdateTransport();
     }
 
-    private bool OpenSettings()
+    private bool OpenSettings() => OpenPanel(CreateSettingsPanel) is not null;
+
+    private PlayerSettingsPanel CreateSettingsPanel()
     {
-        var settings = OpenPanel(() =>
-            new PlayerSettingsPanel(_settings, value => ApplySettings(value), ClosePanel, PreviewAppearance,
+        var settings = new PlayerSettingsPanel(_settings, value => ApplySettings(value), ClosePanel, PreviewAppearance,
                 GetStorageOptions(), PickStorageFolderAsync,
                 ExportReportZipAsync, ReportSummaryAsync, ClearReportsAsync,
                 typeof(MainPage).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
 #if WINDOWS
                 , openDefaultApps: WinUI.WindowsFileAssociation.OpenDefaultAppsAsync
 #endif
-                , performanceReport: CreatePerformanceView, diagnostics: CreateDiagnosticSettings));
-        if (settings is null) return false;
+                , performanceReport: CreatePerformanceView, diagnostics: CreateDiagnosticSettings);
         settings.ExportCompactReport = audio => ExportReportZipAsync(audio, compact: true);
         settings.ExportAnnotationsReport = () => ExportReportZipAsync(includeAudio: false, compact: false, annotationsOnly: true);
         settings.PaletteEditingChanged += editing =>
@@ -59,58 +59,108 @@ public sealed partial class MainPage
             if (editing) RecordOpeningScreen();
             else _forwardNavigation.Push(new(PlayerRouteKind.PaletteEditor));
         };
-        return true;
+        return settings;
     }
 
     private TPanel? OpenPanel<TPanel>(Func<TPanel> createPanel) where TPanel : View
     {
         if (_closed || _view.Panel is not null) return null;
         long start = StartPageMeasurement();
+        TPanel panel;
         try
         {
-            var panel = createPanel();
-            _view.ShowPanel(panel);
-            _view.SuspendPlayerAnimations();
-            UpdateSpectrumAnalysis();
-            UpdatePositionRefreshInterval();
-            RecordOpeningScreen();
-            _diagnostics.Record(Diagnostics.DiagnosticCategory.Interface, "page.opened", detail: typeof(TPanel).Name);
-            RecordPageMeasurement(start, typeof(TPanel).Name);
-            return panel;
+            // Complete configuration before changing the visual tree.
+            panel = createPanel();
+            using var activation = PreparePrimaryPanel(panel);
+            activation.ApplyOrRestore();
         }
         catch (Exception ex)
         {
             RecordDiagnosticFailure("ui.panel-open", ex);
-            ClosePanel();
             _view.Status.Text = $"Не удалось открыть панель. {ex.Message}";
             return null;
         }
+
+        // Closing the queue editor and recording history are commit-side effects;
+        // neither should run when a provisional panel fails to attach.
+        RunPanelPostCommit(() => _view.CommitPrimaryPanel());
+        RecordOpeningScreen();
+        RunPanelPostCommit(() =>
+        {
+            _diagnostics.Record(Diagnostics.DiagnosticCategory.Interface, "page.opened", detail: typeof(TPanel).Name);
+            RecordPageMeasurement(start, typeof(TPanel).Name);
+        });
+        return panel;
     }
 
     private void ClosePanel()
     {
-        if (_view.Panel is not { } panel) return;
+        if (_view.Panel is not { } panel || panel is not (TrackLibraryPanel or PlayerSettingsPanel or EqualizerPanel)) return;
         ++_informationRequest;
-        SaveOpenEqualizer();
-        if (panel is TrackLibraryPanel library) library.Cancel();
-
-        var snapshot = _playback.PresentedSnapshot;
-        UpdatePositions(snapshot);
-        _view.ShowPanel(null);
-        if (_appearanceDraft is not null)
+        try
         {
-            _appearanceDraft = null;
+            // Saving equalizer edits can fail. Do not remove the editor until it succeeds.
+            SaveOpenEqualizer();
+            using var activation = PreparePrimaryPanel(null);
+            activation.ApplyOrRestore();
+        }
+        catch (Exception failure)
+        {
+            RecordDiagnosticFailure("ui.panel-close", failure);
+            _view.Status.Text = $"Не удалось закрыть панель. {failure.Message}";
+            return;
+        }
+
+        RecordClosingPanel(panel);
+        RunPanelPostCommit(() => _diagnostics.Record(Diagnostics.DiagnosticCategory.Interface,
+            "page.closed", detail: panel.GetType().Name));
+    }
+
+    private PlayerPanelActivation<View> PreparePrimaryPanel(View? next)
+    {
+        var previous = _view.Panel;
+        var draft = _appearanceDraft;
+        return new(previous, next,
+            panel => PresentPrimaryPanel(panel, panel is null ? null : draft),
+            panel => PresentPrimaryPanel(panel, draft),
+            ReleasePrimaryPanel);
+    }
+
+    private void PresentPrimaryPanel(View? panel, PlayerSettings? draft)
+    {
+        var snapshot = _playback.PresentedSnapshot;
+        if (panel is null) UpdatePositions(snapshot);
+        _view.ShowPanel(panel, closeQueueEditor: false);
+        if (!ReferenceEquals(_appearanceDraft, draft))
+        {
+            _appearanceDraft = draft;
             RefreshAppearance();
         }
+        if (panel is not null) _view.SuspendPlayerAnimations();
         UpdatePositionRefreshInterval();
         UpdateSpectrumAnalysis();
-        if (IsPlayerVisible)
+        if (panel is null && IsPlayerVisible)
         {
             RestorePlayer(snapshot);
             if (_worker is not null) _view.StartPlaybackVisuals(() => _playback.Spectrum);
         }
-        RecordClosingPanel(panel);
-        _diagnostics.Record(Diagnostics.DiagnosticCategory.Interface, "page.closed", detail: panel.GetType().Name);
+    }
+
+    private void ReleasePrimaryPanel(View panel)
+    {
+        // Only release a panel after it has left the visual tree permanently.
+        if (panel is TrackLibraryPanel library) RunPanelPostCommit(library.Cancel);
+    }
+
+    private void RunPanelPostCommit(Action action)
+    {
+        try { action(); }
+        catch (Exception failure)
+        {
+            // Post-commit reporting cannot retroactively turn a successful transition into a failure.
+            try { RecordDiagnosticFailure("ui.panel-cleanup", failure); }
+            catch (Exception reporting) { System.Diagnostics.Debug.WriteLine(reporting); }
+        }
     }
 
     private void SaveOpenEqualizer()

@@ -9,33 +9,47 @@ public sealed partial class MainPage
     private bool OpenTrackLibrary()
     {
         if (_pickerOpen) return false;
-        var library = OpenPanel(() => new TrackLibraryPanel(
+        var library = OpenPanel(CreateTrackLibraryPanel);
+        if (library is null) return false;
+        _ = library.InitializeAsync();
+        return true;
+    }
+
+    private TrackLibraryPanel CreateTrackLibraryPanel()
+    {
+        var library = new TrackLibraryPanel(
             () => Window is { } window ? WithPickerAsync(() => PlatformTrackFolder.PickAsync(window, _lifetime.Token))
                 : Task.FromResult<TrackFolderSource?>(null),
             OpenSavedLibraryAsync, ImportLibrarySelectionAsync, _library.ReadLibraryMetadataAsync,
             ListLibraryScanTracksAsync, ScanLibraryTrackAsync, _library.HasAnalysis, _settings.AnalysisParallelism,
             RemoveLibrarySelectionAsync, ClosePanel, _lifetime.Token,
-            _trackStore.ReadTrackStorageSizeAsync, _settings.ScanReturnSeconds));
-        if (library is null) return false;
+            _trackStore.ReadTrackStorageSizeAsync, _settings.ScanReturnSeconds);
+        try
+        {
 #if LAVPULSE_NEXT_SHARED_UI
-        library.ConfigureSearchMetadata(_library.GetDisplayMetadata);
+            library.ConfigureSearchMetadata(_library.GetDisplayMetadata);
 #endif
-        library.BackgroundScanRequested = StartLibraryNotificationScan;
-        library.ConfigureListActions(_settings,ShowLibraryActionsAsync,ExecuteLibrarySwipeAsync);
-        library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
-        library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,
-            ShowCatalogTrackActionsAsync, OpenArtistAsync);
-        library.ImportFolderOpened += () =>
+            library.BackgroundScanRequested = StartLibraryNotificationScan;
+            library.ConfigureListActions(_settings,ShowLibraryActionsAsync,ExecuteLibrarySwipeAsync);
+            library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
+            library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,
+                ShowCatalogTrackActionsAsync, OpenArtistAsync);
+            library.ImportFolderOpened += () =>
+            {
+                if (!_closed && ReferenceEquals(_view.Panel, library)) RecordOpeningScreen();
+            };
+            library.ImportFolderClosed += root =>
+            {
+                if (!_closed && ReferenceEquals(_view.Panel, library))
+                    _forwardNavigation.Push(PlayerRoute.Import(root));
+            };
+            return library;
+        }
+        catch
         {
-            if (!_closed && ReferenceEquals(_view.Panel, library)) RecordOpeningScreen();
-        };
-        library.ImportFolderClosed += root =>
-        {
-            if (!_closed && ReferenceEquals(_view.Panel, library))
-                _forwardNavigation.Push(PlayerRoute.Import(root));
-        };
-        _ = library.InitializeAsync();
-        return true;
+            ReleasePrimaryPanel(library);
+            throw;
+        }
     }
 
     private void OnTrackStorageChanged(string path) => Dispatcher.Dispatch(() =>
