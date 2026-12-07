@@ -99,13 +99,13 @@ public sealed partial class PlayerView
 #else
         _notificationHost = new UiNotificationHost(this, style);
 #endif
-#if LAVPULSE_FIVE_ZONE_UI
+#if LAVPULSE_FIVE_ZONE_UI && !LAVPULSE_OWNED_WORKSPACE
         SizeChanged += (_, _) => RefreshCompactNotificationRail();
         RefreshCompactNotificationRail();
 #endif
     }
 
-#if LAVPULSE_FIVE_ZONE_UI
+#if LAVPULSE_FIVE_ZONE_UI && !LAVPULSE_OWNED_WORKSPACE
     private void RefreshCompactNotificationRail() =>
         _notificationHost?.SetCompactRailInset(_workspace.CompactRightInset(Width, Height));
 #endif

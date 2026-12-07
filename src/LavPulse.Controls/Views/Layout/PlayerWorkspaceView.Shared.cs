@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using Laveyana.Maui.UI.Core;
 using Laveyana.Maui.UI.Dispatching;
+using Laveyana.Maui.UI.Notifications;
 using Laveyana.Maui.UI.Windowing;
 
 namespace Laveyana.LavPulse.Controls;
@@ -56,7 +57,7 @@ internal sealed class PlayerWorkspaceView : ContentView
         Content = content;
     }
 
-    internal UiWorkspaceWindow Attach(Window window, UiScope scope)
+    internal UiWorkspaceWindow Attach(Window window, UiScope scope, UiNotificationHost notificationHost)
     {
         if (_workspace is not null || !ReferenceEquals(Content, _content))
             throw new InvalidOperationException("The player workspace host is already attached.");
@@ -79,12 +80,13 @@ internal sealed class PlayerWorkspaceView : ContentView
             var result = workspace.SetPage(CreateOptions(rails));
             if (result.Error is { } error) throw new InvalidOperationException(error.Message);
             _railMode = rails;
+            workspace.AdoptNotifications(notificationHost);
             return workspace;
         }
         catch
         {
-            StopUpdates();
-            workspace.RequestStop();
+            try { StopUpdates(); }
+            finally { workspace.RequestStop(); }
             throw;
         }
     }
