@@ -243,6 +243,7 @@ internal static partial class Program
         CheckManagedImportScopeAsync().GetAwaiter().GetResult();
         CheckManagedTextInformationAsync().GetAwaiter().GetResult();
         CheckManagedNestedInformationAsync().GetAwaiter().GetResult();
+        CheckManagedInformationResultAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -576,6 +577,66 @@ internal static partial class Program
                 "Closing all information pages affected the parent or retained views.");
         }
         finally { await input.StopAsync(); }
+    }
+
+    private static async Task CheckManagedInformationResultAsync()
+    {
+        // The editor result is application-owned: moving to a covered page
+        // must not complete it, and failed/cancelled removal must not save it.
+        var owner = new InlinePlayerInputDispatcher();
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<long>("information-result-test");
+        var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var presenter = new TestInformationResultPresenter(owner, key, result);
+        await using var scope = new Laveyana.Maui.UI.Navigation.UiNavigationScope(presenter,
+            new() { StartPage = key.At(0L), HistoryLimit = 51 });
+        await scope.StartAsync();
+        await scope.NavigateAsync(key.At(1L));
+        var editor = presenter.Visible;
+        await scope.NavigateAsync(key.At(2L));
+        Require(!result.Task.IsCompleted, "Covering the editor prematurely completed its result.");
+        await scope.BackAsync();
+        Require(ReferenceEquals(presenter.Visible, editor) && !result.Task.IsCompleted,
+            "Nested Back lost the editor or completed its result.");
+        presenter.Allow = false;
+        Require((await scope.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Rejected &&
+            !result.Task.IsCompleted && ReferenceEquals(presenter.Visible, editor), "Discard rejection removed the editor.");
+        presenter.Allow = true;
+        presenter.Fail = true;
+        presenter.Acceptance.Value = "save";
+        Require((await scope.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+            !result.Task.IsCompleted && ReferenceEquals(presenter.Visible, editor), "Failed save acknowledged the result.");
+        presenter.Acceptance.Value = null;
+        presenter.Fail = false;
+        Require((await scope.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+            result.Task.IsCompletedSuccessfully && result.Task.Result is null, "Later Back inherited failed Save.");
+    }
+
+    private sealed class TestInformationResultPresenter(InlinePlayerInputDispatcher owner,
+        Laveyana.Maui.UI.Navigation.UiPageKey<long> key, TaskCompletionSource<string?> result)
+        : Laveyana.Maui.UI.Navigation.IUiNavigationPresenter
+    {
+        private readonly object _editor = new(), _details = new();
+        internal object? Visible;
+        internal bool Allow = true, Fail;
+        internal readonly AsyncLocal<string?> Acceptance = new();
+
+        public ValueTask<bool> CanLeaveAsync(Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition,
+            CancellationToken token) => ValueTask.FromResult(Allow);
+
+        public ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
+            Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
+        {
+            long next = transition.Next!.Page.Get(key);
+            var prior = Visible;
+            object? candidate = next == 1 ? _editor : next == 2 ? _details : null;
+            var choice = Acceptance.Value;
+            var change = new InformationPageTransition(
+                () => { Visible = candidate; if (Fail) throw new InvalidOperationException("injected result close failure"); },
+                () => Visible = prior,
+                () => { if (ReferenceEquals(prior, _editor) && next == 0) result.TrySetResult(choice); });
+            return ValueTask.FromResult<Laveyana.Maui.UI.Navigation.IUiNavigationActivation>(
+                new InformationNavigationActivation(owner, change));
+        }
     }
 
     private sealed class TestNestedInformationPresenter(InlinePlayerInputDispatcher owner,
