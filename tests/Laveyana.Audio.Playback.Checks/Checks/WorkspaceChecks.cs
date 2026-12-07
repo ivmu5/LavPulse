@@ -609,6 +609,22 @@ internal static partial class Program
         presenter.Fail = false;
         Require((await scope.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
             result.Task.IsCompletedSuccessfully && result.Task.Result is null, "Later Back inherited failed Save.");
+
+        var saved = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retry = new TestInformationResultPresenter(owner, key, saved);
+        await using var retryScope = new Laveyana.Maui.UI.Navigation.UiNavigationScope(retry,
+            new() { StartPage = key.At(0L), HistoryLimit = 51 });
+        await retryScope.StartAsync();
+        await retryScope.NavigateAsync(key.At(1L));
+        var exact = retry.Visible;
+        using var cts = new CancellationTokenSource();
+        retry.CancelOnApply = cts;
+        retry.Acceptance.Value = "save";
+        Require((await retryScope.BackAsync(cts.Token)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Cancelled &&
+            !saved.Task.IsCompleted && ReferenceEquals(retry.Visible, exact), "Cancellation after apply acknowledged Save.");
+        retry.CancelOnApply = null;
+        Require((await retryScope.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+            saved.Task.IsCompletedSuccessfully && saved.Task.Result == "save", "Committed Save did not acknowledge its payload.");
     }
 
     private sealed class TestInformationResultPresenter(InlinePlayerInputDispatcher owner,
@@ -618,6 +634,7 @@ internal static partial class Program
         private readonly object _editor = new(), _details = new();
         internal object? Visible;
         internal bool Allow = true, Fail;
+        internal CancellationTokenSource? CancelOnApply;
         internal readonly AsyncLocal<string?> Acceptance = new();
 
         public ValueTask<bool> CanLeaveAsync(Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition,
@@ -631,7 +648,12 @@ internal static partial class Program
             object? candidate = next == 1 ? _editor : next == 2 ? _details : null;
             var choice = Acceptance.Value;
             var change = new InformationPageTransition(
-                () => { Visible = candidate; if (Fail) throw new InvalidOperationException("injected result close failure"); },
+                () =>
+                {
+                    Visible = candidate;
+                    if (Fail) throw new InvalidOperationException("injected result close failure");
+                    CancelOnApply?.Cancel();
+                },
                 () => Visible = prior,
                 () => { if (ReferenceEquals(prior, _editor) && next == 0) result.TrySetResult(choice); });
             return ValueTask.FromResult<Laveyana.Maui.UI.Navigation.IUiNavigationActivation>(
