@@ -1386,7 +1386,23 @@ internal static partial class Program
         Require(rejected && abandoned == 2 && applied == 0 && restored == 0,
             "Stale preparation altered or restored a newer view.");
 
-        var accepted = new InformationPageTransition(pages.Clear, () => pages.Add(editor), () => acknowledged++);
+        // A modal may appear while the prepared page awaits the owner dispatcher.
+        // Validation must reject before any visual mutation or result acknowledgement.
+        bool overlayOpen = false;
+        var blocked = new InformationPageTransition(() => applied++, () => restored++, () => acknowledged++,
+            abandon: () => abandoned++, hasBlockingOverlay: () => overlayOpen);
+        overlayOpen = true;
+        rejected = false;
+        try { blocked.Execute(); }
+        catch (InvalidOperationException) { rejected = true; }
+        Require(rejected && abandoned == 3 && applied == 0 && restored == 0 && acknowledged == 1,
+            "An overlay opened between preparation and apply but the page was mutated.");
+        Require(pages.Count == 1 && ReferenceEquals(pages[0], editor) && overlayOpen,
+            "An obstructed transition removed the editor or its overlay.");
+
+        overlayOpen = false;
+        var accepted = new InformationPageTransition(pages.Clear, () => pages.Add(editor), () => acknowledged++,
+            hasBlockingOverlay: () => overlayOpen);
         accepted.Apply();
         accepted.Commit();
         accepted.Commit();
