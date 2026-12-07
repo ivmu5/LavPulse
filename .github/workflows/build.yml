@@ -9,6 +9,20 @@ on:
         description: Publish a release (master only; disable for a build without publication)
         type: boolean
         default: true
+      owned_workspace:
+        description: Enable the new workspace for a non-release acceptance build
+        type: boolean
+        default: false
+      candidate_ui_version:
+        description: Exact published UI package version for acceptance (blank uses repository pin)
+        type: string
+        required: false
+        default: ''
+
+# Empty values preserve the repository defaults on ordinary PRs and releases.
+env:
+  LaveyanaMauiUiVersion: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_ui_version || '' }}
+  EnableOwnedWorkspace: ${{ github.event_name == 'workflow_dispatch' && inputs.owned_workspace && 'true' || '' }}
 
 permissions:
   contents: read
@@ -40,6 +54,23 @@ jobs:
         run: |
           echo "::error::Select master to publish a release, or disable publish_release to build another branch."
           exit 1
+      - name: Validate acceptance overrides
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REQUESTED_RELEASE: ${{ inputs.publish_release }}
+          CANDIDATE_VERSION: ${{ inputs.candidate_ui_version }}
+          OWNED_WORKSPACE: ${{ inputs.owned_workspace }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$REQUESTED_RELEASE" == true && ( -n "$CANDIDATE_VERSION" || "$OWNED_WORKSPACE" == true ) ]]; then
+            echo "::error::Workspace acceptance overrides require publish_release=false."
+            exit 1
+          fi
+          if [[ -n "$CANDIDATE_VERSION" && ! "$CANDIDATE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Specify an exact four-part stable package version."
+            exit 1
+          fi
       - name: Test release numbering
         run: python3 .github/scripts/version.py --test
       - name: Allocate version
@@ -60,6 +91,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - name: Check workspace dependency mode validation
+        run: python3 .github/scripts/check-workspace-mode.py
       - run: dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release
       - name: Build the performance benchmarks
         run: dotnet build tools/benchmark/LavPulse.Benchmarks.csproj -c Release
