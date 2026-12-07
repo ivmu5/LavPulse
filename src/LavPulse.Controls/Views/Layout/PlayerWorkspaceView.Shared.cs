@@ -143,11 +143,11 @@ internal sealed class PlayerWorkspaceView : ContentView
         {
             if (CollectMetrics) _profileStarted = Stopwatch.GetTimestamp();
             var viewport = layout.Viewport;
-            var t = PlayerWorkspaceTracks.Measure(viewport.Width, viewport.Height,
-                _sideInset, _topInset, CaptionInset, rails);
 #if LAVPULSE_FIVE_ZONE_UI
-            var split = PlayerWorkspaceRailTracks.Measure(viewport.Width, viewport.Height, _sideInset, t,
-                external);
+            var geometry = PlayerWorkspaceProfileGeometry.Measure(viewport.Width, viewport.Height,
+                _sideInset, _topInset, CaptionInset, rails, external);
+            var t = geometry.Frame;
+            var split = geometry.Rails;
             if (split.HasRails)
             {
                 layout.Grid([new(t.Top), new(t.Main), new(t.Bottom)],
@@ -158,6 +158,9 @@ internal sealed class PlayerWorkspaceView : ContentView
                     .Place(new(UiWorkspaceSlots.Actions, Row: 1, Column: 5));
             }
             else
+#else
+            var t = PlayerWorkspaceTracks.Measure(viewport.Width, viewport.Height,
+                _sideInset, _topInset, CaptionInset, rails);
 #endif
             {
                 layout.Grid([new(t.Top), new(t.Main), new(t.Bottom)],
@@ -165,7 +168,7 @@ internal sealed class PlayerWorkspaceView : ContentView
                     .Place(new(UiWorkspaceSlots.Content, Row: 1, Column: 1));
             }
 #if LAVPULSE_FIVE_ZONE_UI
-            layout.CompactRailInset(CompactRightInset(viewport.Width, viewport.Height));
+            layout.CompactRailInset(geometry.CompactInset);
 #endif
         });
     }
@@ -220,9 +223,5 @@ internal sealed class PlayerWorkspaceView : ContentView
     internal AdaptivePanelLayout MeasurePanelLayout(double width, double height, double windowWidth, double windowHeight) =>
         AdaptivePanelLayout.MeasureWorkspace(width, height, windowWidth, windowHeight, _sideInset);
 
-#if LAVPULSE_FIVE_ZONE_UI
-    internal double CompactRightInset(double width, double height) =>
-        PlayerWorkspaceBounds.CompactRightInset(width, height, _sideInset);
-#endif
 }
 #endif

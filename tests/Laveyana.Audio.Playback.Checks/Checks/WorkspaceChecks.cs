@@ -70,6 +70,31 @@ internal static partial class Program
             "Invalid workspace viewport must not yield invalid grid tracks.");
 
 #if LAVPULSE_FIVE_ZONE_UI
+        // Compare the single-pass profile with the original independent calculations.
+        // Include tiny viewports and all platform inset/orientation combinations.
+        foreach (var (w, h) in new (double, double)[] { (8, 10), (320, 640), (480, 479),
+                     (639, 480), (640, 480), (836, 600), (1120, 790), (1920, 1080), (3840, 2160) })
+        foreach (double side in new[] { 10d, 12d, 16d })
+        foreach (double top in new[] { 8d, 14d })
+        foreach (double caption in new[] { 0d, 44d })
+        foreach (bool include in new[] { false, true })
+        foreach (bool external in new[] { false, true })
+        {
+            var profile = PlayerWorkspaceProfileGeometry.Measure(w, h, side, top, caption, include, external);
+            var frame = PlayerWorkspaceTracks.Measure(w, h, side, top, caption, include);
+            Require(profile.Frame == frame &&
+                profile.Rails == PlayerWorkspaceRailTracks.Measure(w, h, side, frame, include && external) &&
+                profile.CompactInset == PlayerWorkspaceBounds.CompactRightInset(w, h, side),
+                "Unified workspace profile changed content, rails or notification position.");
+        }
+        foreach (var (w, h) in new (double, double)[] { (double.NaN, 400), (400, double.PositiveInfinity),
+                     (0, 400), (400, -1) })
+        {
+            var invalid = PlayerWorkspaceProfileGeometry.Measure(w, h, 16, 14, 44, true, true);
+            Require(invalid.Frame == default && invalid.Rails == default && invalid.CompactInset == 12,
+                "Invalid viewport produced a nonempty profile.");
+        }
+
         for (int width = 320; width <= 3840; width++)
         foreach (double height in new[] { 480d, 790d, 2160d })
         {
@@ -97,16 +122,34 @@ internal static partial class Program
             var railPolicy = QueueEditorRailLayout.Resolve(layout, editing, shortWindow, external);
             bool wide = editing && (external || layout.IsWide);
             Require(railPolicy.Wide == wide && railPolicy.DoneOnRail == (wide && shortWindow),
-                "Queue railPolicy actions or Done changed visibility on a layout transition.");
+                "Queue editor actions or Done changed visibility on a layout transition.");
             if (!editing || external || !layout.IsWide)
                 Require(railPolicy.Left == 0 && railPolicy.Right == 0 && railPolicy.Gap == 0 && railPolicy.Gutter == 0,
-                    "Queue railPolicy reserved duplicate internal rail space.");
+                    "Queue editor reserved duplicate internal rail space.");
             else
                 Require(railPolicy.Left == layout.LeftColumnWidth(navigation: false) &&
                     railPolicy.Right == layout.RightColumnWidth(navigation: false) &&
                     railPolicy.Gap == layout.ColumnSpacing && railPolicy.Gutter == layout.RailGutter,
-                    "Queue railPolicy lost its compact/inline fallback.");
+                    "Queue editor lost its compact/inline fallback.");
         }
+
+#if LAVPULSE_FIVE_ZONE_UI
+        const int profileMeasurements = 100_000;
+        _ = PlayerWorkspaceProfileGeometry.Measure(1600, 900, 16, 14, 44, true, true);
+        long profileStart = Stopwatch.GetTimestamp();
+        long profileBytes = GC.GetAllocatedBytesForCurrentThread();
+        double profileSum = 0;
+        for (int i = 0; i < profileMeasurements; i++)
+        {
+            var profile = PlayerWorkspaceProfileGeometry.Measure(320 + i % 2000, 320 + i % 800, 16, 14, 44,
+                (i & 1) == 0, true);
+            profileSum += profile.Frame.Center + profile.Rails.Center + profile.CompactInset;
+        }
+        long profileAllocated = GC.GetAllocatedBytesForCurrentThread() - profileBytes;
+        Require(profileAllocated == 0 && profileSum > 0, "Workspace profile geometry allocated on resize.");
+        Console.WriteLine($"OK: {profileMeasurements:N0} unified profile calculations in " +
+            $"{Stopwatch.GetElapsedTime(profileStart).TotalMilliseconds:F2} ms, {profileAllocated} managed bytes.");
+#endif
 
         const int measurements = 100_000;
         _ = PlayerWorkspaceBounds.Measure(400, 800, 12, 14);

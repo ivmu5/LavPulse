@@ -28,11 +28,14 @@ internal readonly record struct PlayerWorkspaceBounds(double X, double Y, double
 
     public static double CompactRightInset(double width, double height, double sideInset)
     {
-        var zones = MeasureZones(width, height, sideInset);
-        return zones.HasAuxiliary
+        return CompactRightInset(width, sideInset, MeasureZones(width, height, sideInset));
+    }
+
+    internal static double CompactRightInset(double width, double sideInset,
+        Laveyana.Maui.UI.Layout.UiWorkspaceLayout zones) =>
+        zones.HasAuxiliary
             ? Math.Max(0, width - sideInset - zones.TrailingX - zones.AuxiliaryWidth)
             : 12;
-    }
 #endif
 
     public static PlayerWorkspaceBounds Measure(double width, double height, double sideInset,
@@ -41,14 +44,31 @@ internal readonly record struct PlayerWorkspaceBounds(double X, double Y, double
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
             return default;
 
-        bool shortWindow = AdaptivePanelLayout.IsShortLandscape(width, height);
-        #if LAVPULSE_FIVE_ZONE_UI
-        var zones = MeasureZones(width, height, sideInset);
-        double maximumWidth = (includeRails ? zones.ContentAndRailsWidth : zones.ContentWidth) + 2 * sideInset;
-        #else
+#if LAVPULSE_FIVE_ZONE_UI
+        return Measure(width, height, sideInset, topInset, captionInset, includeRails,
+            MeasureZones(width, height, sideInset));
+#else
         double maximumWidth = AdaptivePanelLayout.UseSplitPlayer(width, height) ? LandscapeWidth :
             includeRails && UseExternalRails(width, height) ? MaximumRailWindowWidth : NormalWidth;
-        #endif
+        return MeasureFrame(width, height, sideInset, topInset, captionInset, maximumWidth);
+#endif
+    }
+
+#if LAVPULSE_FIVE_ZONE_UI
+    internal static PlayerWorkspaceBounds Measure(double width, double height, double sideInset,
+        double topInset, double captionInset, bool includeRails, Laveyana.Maui.UI.Layout.UiWorkspaceLayout zones)
+    {
+        if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
+            return default;
+        double maximumWidth = (includeRails ? zones.ContentAndRailsWidth : zones.ContentWidth) + 2 * sideInset;
+        return MeasureFrame(width, height, sideInset, topInset, captionInset, maximumWidth);
+    }
+#endif
+
+    private static PlayerWorkspaceBounds MeasureFrame(double width, double height, double sideInset,
+        double topInset, double captionInset, double maximumWidth)
+    {
+        bool shortWindow = AdaptivePanelLayout.IsShortLandscape(width, height);
         double frameWidth = Math.Min(width, maximumWidth);
         double side = Math.Min(sideInset, frameWidth / 2);
         double top = Math.Min(height, captionInset + (shortWindow ? Math.Max(4, topInset - 8) : topInset));
@@ -66,10 +86,13 @@ internal readonly record struct PlayerWorkspaceTracks(double Left, double Center
     {
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
             return default;
-        var frame = PlayerWorkspaceBounds.Measure(width, height, sideInset, topInset, captionInset, includeRails);
-        return new(frame.X, frame.Width, Math.Max(0, width - frame.X - frame.Width),
-            frame.Y, frame.Height, Math.Max(0, height - frame.Y - frame.Height));
+        return FromBounds(width, height,
+            PlayerWorkspaceBounds.Measure(width, height, sideInset, topInset, captionInset, includeRails));
     }
+
+    internal static PlayerWorkspaceTracks FromBounds(double width, double height, PlayerWorkspaceBounds frame) =>
+        new(frame.X, frame.Width, Math.Max(0, width - frame.X - frame.Width),
+            frame.Y, frame.Height, Math.Max(0, height - frame.Y - frame.Height));
 }
 
 #if LAVPULSE_FIVE_ZONE_UI
@@ -82,11 +105,35 @@ internal readonly record struct PlayerWorkspaceRailTracks(double Rail, double Ga
     {
         if (!requested || frame.Center <= 0 || frame.Main <= 0)
             return new(0, 0, frame.Center);
-        var zones = PlayerWorkspaceBounds.MeasureZones(width, height, sideInset);
+        return Resolve(frame, requested, PlayerWorkspaceBounds.MeasureZones(width, height, sideInset));
+    }
+
+    internal static PlayerWorkspaceRailTracks Resolve(PlayerWorkspaceTracks frame, bool requested,
+        Laveyana.Maui.UI.Layout.UiWorkspaceLayout zones)
+    {
+        if (!requested || frame.Center <= 0 || frame.Main <= 0)
+            return new(0, 0, frame.Center);
         // Keep the entire old combined frame, including its platform insets.
         if (!zones.HasRails || Math.Abs(frame.Center - zones.ContentAndRailsWidth) > 0.000001)
             return new(0, 0, frame.Center);
         return new(zones.RailWidth, zones.Gap, zones.ContentWidth);
+    }
+}
+
+/// <summary>One geometry snapshot for content, contextual rails and notification placement.</summary>
+internal readonly record struct PlayerWorkspaceProfileGeometry(PlayerWorkspaceTracks Frame,
+    PlayerWorkspaceRailTracks Rails, double CompactInset)
+{
+    internal static PlayerWorkspaceProfileGeometry Measure(double width, double height, double sideInset,
+        double topInset, double captionInset, bool includeRails, bool externalRails)
+    {
+        if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
+            return new(default, default, 12);
+        var zones = PlayerWorkspaceBounds.MeasureZones(width, height, sideInset);
+        var frame = PlayerWorkspaceTracks.FromBounds(width, height,
+            PlayerWorkspaceBounds.Measure(width, height, sideInset, topInset, captionInset, includeRails, zones));
+        return new(frame, PlayerWorkspaceRailTracks.Resolve(frame, includeRails && externalRails, zones),
+            PlayerWorkspaceBounds.CompactRightInset(width, sideInset, zones));
     }
 }
 #endif
