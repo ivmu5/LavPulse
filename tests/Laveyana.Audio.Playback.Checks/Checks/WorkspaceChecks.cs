@@ -44,6 +44,18 @@ internal static partial class Program
         cancelled.TryChoose("tempo", null, () => true);
         Require(cancelled.Take(false) is null && cancelled.Take(true) is null,
             "Cancelled wheel session published feedback.");
+
+        var dismissed = new FeedbackOverlaySelection();
+        Require(dismissed.Take(false) is null, "Back dismissal produced feedback.");
+        dismissed.TryChoose("tempo", "half", () => { closes++; return true; });
+        Require(closes == 1 && dismissed.Take(true) is null,
+            "Delayed native release after dismissal closed another session or published feedback.");
+
+        var failed = new FeedbackOverlaySelection();
+        try { failed.TryChoose("phase", "late", () => throw new InvalidOperationException("injected close failure")); }
+        catch (InvalidOperationException) { }
+        failed.TryChoose("tempo", "half", () => { closes++; return true; });
+        Require(closes == 1 && failed.Take(true) is null, "A failed wheel close allowed a second selection.");
     }
 
     private static void CheckEditorOverlayTarget()
