@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Keep the app, platform packages and portable regression checks on the same version. -->
-    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">1.26.12.3</LaveyanaMauiUiVersion>
+    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">1.26.12.6</LaveyanaMauiUiVersion>
     <UseSharedLaveyanaUi Condition="'$(UseSharedLaveyanaUi)' == ''">true</UseSharedLaveyanaUi>
     <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVEYANA_SHARED_UI</DefineConstants>
     <!-- List search and sorting are available in the published 1.26.12.1 packages. Keep an explicit opt-out for regression checks. -->
