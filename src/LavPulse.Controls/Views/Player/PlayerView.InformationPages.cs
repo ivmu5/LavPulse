@@ -28,6 +28,19 @@ public sealed partial class PlayerView
     }
 
 #if LAVPULSE_OWNED_WORKSPACE
+    /// <summary>Prepares a read-only text page without attaching it before the navigation commit.</summary>
+    public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationTextPage(
+        View expectedPanel, string title, string text, Laveyana.Maui.UI.Core.IUiDispatcher owner,
+        Action<View> requestClose, Action<View> opened, Action<View> closed)
+    {
+        if (CurrentInformationPage is not null || !ReferenceEquals(_panelHost.Content, expectedPanel))
+            throw new InvalidOperationException("The text page parent is no longer current.");
+        InformationPage? page = null;
+        page = new(title, new ScrollView { Content = MixerStyle.RoleLabel(text, MixerTextRole.Body) },
+            () => requestClose(page!)) { OnClosed = () => closed(page!) };
+        return new InformationNavigationActivation(owner, PrepareInformationPagePush(page), () => opened(page));
+    }
+
     /// <summary>Prepares removal of the exact approved page; the coordinator owns commit.</summary>
     public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationPageClose(
         View expected, Laveyana.Maui.UI.Core.IUiDispatcher owner)
