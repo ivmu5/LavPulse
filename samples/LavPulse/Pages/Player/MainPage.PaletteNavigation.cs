@@ -13,7 +13,10 @@ public sealed partial class MainPage
     private UiNavigationScope? _paletteNavigation;
     private PlayerSettingsPanel? _paletteScopePanel;
     private bool _paletteRequestPending, _palettePresenting;
-    private PlayerColors? _paletteAcceptedColors;
+    // The coordinator captures the submitting ExecutionContext. A later queued
+    // native Back must not inherit a Save payload from a rejected request.
+    private readonly AsyncLocal<PaletteAcceptance?> _paletteAcceptance = new();
+    private sealed record PaletteAcceptance(PlayerSettingsPanel Panel, PlayerColors Colors);
 
     private void AttachPaletteNavigation(IUiDispatcher owner, UiNavigationService navigation)
     {
@@ -64,20 +67,23 @@ public sealed partial class MainPage
             {
                 // Capture the Save payload only for this admitted, explicit close.
                 // Physical Back has no payload and therefore discards the editor draft.
-                _paletteAcceptedColors = colors;
-                ReportPaletteNavigation(await navigation.ExecuteAsync(new(UiInputAction.Back,
-                    UiNavigationTarget.Scope(PaletteScopeKey), Source: UiInputSource.Control), _lifetime.Token));
+                var prior = _paletteAcceptance.Value;
+                Task<UiNavigationOutcome> close;
+                try
+                {
+                    _paletteAcceptance.Value = colors is { } accepted ? new(settings, accepted) : null;
+                    close = navigation.ExecuteAsync(new(UiInputAction.Back,
+                        UiNavigationTarget.Scope(PaletteScopeKey), Source: UiInputSource.Control), _lifetime.Token);
+                }
+                finally { _paletteAcceptance.Value = prior; }
+                ReportPaletteNavigation(await close);
             }
         }
         catch (Exception failure)
         {
             if (!_closed) RecordDiagnosticFailure("ui.navigation-palette", failure);
         }
-        finally
-        {
-            _paletteAcceptedColors = null;
-            _paletteRequestPending = false;
-        }
+        finally { _paletteRequestPending = false; }
     }
 
     private void ReportPaletteNavigation(UiNavigationOutcome outcome)
@@ -108,11 +114,10 @@ public sealed partial class MainPage
                     !ReferenceEquals(page._view.Panel, settings) || transition.Next is null)
                     throw new InvalidOperationException("The settings palette is no longer available.");
                 bool next = transition.Next.Page.Get(PalettePageKey);
-                var colors = next ? null : page._paletteAcceptedColors;
+                PlayerColors? colors = !next && page._paletteAcceptance.Value is { } acceptance &&
+                    ReferenceEquals(acceptance.Panel, settings) ? acceptance.Colors : null;
                 activation = new PaletteDispatchActivation(page, settings, owner,
                     settings.PreparePaletteTransition(next, colors));
-                // No later command can inherit a Save payload after preparation.
-                page._paletteAcceptedColors = null;
             }, token).ConfigureAwait(false);
             return activation!;
         }
