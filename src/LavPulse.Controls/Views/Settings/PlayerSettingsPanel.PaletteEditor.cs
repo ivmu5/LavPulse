@@ -104,22 +104,29 @@ public sealed partial class PlayerSettingsPanel
         return AttachPaletteEditor(CreatePaletteEditor());
     }
 
-    private PaletteEditor CreatePaletteEditor() => new(_settings, colors =>
+    private PaletteEditor CreatePaletteEditor()
     {
+        PaletteEditor? editor = null;
+        editor = new(_settings, colors =>
+        {
+            if (!ReferenceEquals(_paletteEditor, editor)) return;
 #if LAVPULSE_OWNED_WORKSPACE
-        if (PaletteNavigationRequested is { } request) { request(false, colors); return; }
+            if (PaletteNavigationRequested is { } request) { request(false, colors); return; }
 #endif
-        _settings = _settings with { Palette = PlayerPalette.Custom, CustomColors = colors };
-        _previewAppearance?.Invoke(_settings);
-        TryClosePaletteEditor();
-        ShowSection(_activeSection, commit: false);
-    }, () =>
-    {
+            _settings = _settings with { Palette = PlayerPalette.Custom, CustomColors = colors };
+            _previewAppearance?.Invoke(_settings);
+            TryClosePaletteEditor();
+            ShowSection(_activeSection, commit: false);
+        }, () =>
+        {
+            if (!ReferenceEquals(_paletteEditor, editor)) return;
 #if LAVPULSE_OWNED_WORKSPACE
-        if (PaletteNavigationRequested is { } request) { request(false, null); return; }
+            if (PaletteNavigationRequested is { } request) { request(false, null); return; }
 #endif
-        TryClosePaletteEditor();
-    }, useLocalBackdrop: PlayerView.FindPlayerFor(this) is null);
+            TryClosePaletteEditor();
+        }, useLocalBackdrop: PlayerView.FindPlayerFor(this) is null);
+        return editor;
+    }
 
     private void AcceptPaletteColors(PlayerColors colors)
     {
