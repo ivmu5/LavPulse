@@ -47,7 +47,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: ivmu5/Laveyana.Maui.UI
-          ref: dce76e21bb57338fb60fae360e43c703395038bc
+          ref: 338a416daf985a6995e15be3be16d4ec5ec8ce0e
           path: .shared-ui-source
           persist-credentials: false
       - if: matrix.target != 'ios' && matrix.target != 'maccatalyst'

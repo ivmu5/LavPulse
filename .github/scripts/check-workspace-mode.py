@@ -130,3 +130,31 @@ with tempfile.TemporaryDirectory() as directory:
             if ("LAVPULSE_CAPTURED_POINTER_OVERLAYS" in evaluation.stdout.strip().split(";")) != symbol:
                 raise SystemExit(f"{name}: wrong captured pointer symbol: {evaluation.stdout}")
         print(f"OK: {name}")
+
+    # A package update must activate both contracts without source-only overrides.
+    for name, version, mode, overrides, expected in [
+        ("1.26.12.4 retains compatibility", "1.26.12.4", "true", {}, (True, False, False)),
+        ("1.26.12.5 activates overlay contracts", "1.26.12.5", "true", {}, (True, True, True)),
+        ("later package retains contracts", "1.27.1.1", "true", {}, (True, True, True)),
+        ("new package with legacy mode", "1.26.12.5", "false", {}, (False, False, False)),
+        ("adaptive opt-out also disables captured pointer", "1.26.12.5", "true",
+         {"EnableSharedAdaptiveOverlays": "false"}, (True, False, False)),
+        ("captured pointer opt-out keeps adaptive", "1.26.12.5", "true",
+         {"EnableSharedCapturedPointerOverlays": "false"}, (True, True, False)),
+        ("earlier API opt-out disables both", "1.26.12.5", "true",
+         {"EnableSharedUi126124": "false"}, (False, False, False)),
+    ]:
+        args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
+                f"-p:LaveyanaMauiUiVersion={version}", f"-p:EnableOwnedWorkspace={mode}",
+                "-p:UseSharedLaveyanaUi=true", "-p:LaveyanaMauiUiSource="]
+        args.extend(f"-p:{key}={value}" for key, value in overrides.items())
+        subprocess.run(args + ["-t:ValidateOwnedWorkspaceDependencies"], cwd=ROOT, env=clean_env,
+                       text=True, capture_output=True, check=True)
+        evaluation = subprocess.run(args + ["-getProperty:DefineConstants"], cwd=ROOT, env=clean_env,
+                                    text=True, capture_output=True, check=True)
+        symbols = evaluation.stdout.strip().split(";")
+        actual = tuple(symbol in symbols for symbol in
+                       ("LAVPULSE_SHARED_UI_126124", "LAVPULSE_ADAPTIVE_OVERLAYS", "LAVPULSE_CAPTURED_POINTER_OVERLAYS"))
+        if actual != expected:
+            raise SystemExit(f"{name}: wrong package mode {actual}, expected {expected}")
+        print(f"OK: {name}")

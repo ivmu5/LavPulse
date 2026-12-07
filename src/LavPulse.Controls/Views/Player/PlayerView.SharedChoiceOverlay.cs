@@ -139,6 +139,7 @@ public sealed partial class PlayerView
             });
             _sharedActionSession = session;
             _sharedActionOpening = false;
+            BeginSharedOverlayReveal(session, card);
             var reason = await session.Completion;
 #if LAVPULSE_ADAPTIVE_OVERLAYS
             if (parent is not null && (!ReferenceEquals(_sharedCustom, parent) ||
@@ -171,6 +172,7 @@ public sealed partial class PlayerView
             }
             finally
             {
+                if (session is not null) FinishSharedOverlayReveal(session);
                 if (ReferenceEquals(_sharedActionSession, session)) _sharedActionSession = null;
             }
         }
