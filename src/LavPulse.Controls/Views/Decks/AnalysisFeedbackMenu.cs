@@ -12,7 +12,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
     private readonly double[] _from = new double[AnalysisFeedbackReasons.All.Count];
     private int _selected = -1, _highlight = -1;
     private double? _start;
-    private bool _moving, _completed;
+    private bool _moving, _completed, _released;
     internal bool NeedsFrames => _moving;
     internal event Action? AnimationChanged;
     internal event Action? Canceled;
@@ -45,7 +45,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
 
     private void UpdateLayout()
     {
-        if (_surface.Width <= 0 || _surface.Height <= 0) return;
+        if (_released || _surface.Width <= 0 || _surface.Height <= 0) return;
         var layout = _anchor is { } center
             ? AnalysisFeedbackWheel.FitWithHeader(_surface.Width, _surface.Height, center.X, center.Y)
             : default;
@@ -149,6 +149,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
 
     internal void FinishMotion()
     {
+        if (_released) return;
         _moving = false;
         for (int i = 0; i < _from.Length; i++) _wheel.Progress[i] = i == _selected ? 1 : 0;
         _surface.Invalidate();
@@ -156,8 +157,12 @@ internal sealed class AnalysisFeedbackMenu : Grid
 
     internal void ReleaseGraphics()
     {
-        _surface.Drawable = null;
-        _wheel.Dispose();
+        if (_released) return;
+        _released = true;
+        _completed = true;
+        _moving = false;
+        try { _surface.Drawable = null; }
+        finally { _wheel.Dispose(); }
     }
 
     private sealed class WheelDrawable(bool positive, MixerTheme theme, string?[][] details) : IDrawable, IDisposable
