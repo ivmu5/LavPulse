@@ -7,6 +7,7 @@ internal static partial class Program
 {
     private static void CheckWorkspaceNavigationAndDrafts()
     {
+        CheckTypedForwardHistory();
 #if LAVPULSE_OWNED_WORKSPACE
         CheckSharedNavigationInput();
 #endif
@@ -215,6 +216,11 @@ internal static partial class Program
             "The native adapter route bypassed the common input layers.");
         lifetime.Cancel();
         Require(!Back(), "A cancelled window accepted native Back.");
+        var late = input.Router.RouteAsync(new(Laveyana.Maui.UI.Input.UiInputAction.Back,
+            Laveyana.Maui.UI.Input.UiInputSource.PredictiveBack));
+        Require(late.IsCompletedSuccessfully &&
+            late.Result.Status == Laveyana.Maui.UI.Input.UiInputStatus.Cancelled,
+            "Direct native adapter ignored window cancellation.");
         input.Dispose();
         Require(!Back(), "A disposed router accepted native Back.");
         using var failing = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
@@ -225,4 +231,41 @@ internal static partial class Program
             Laveyana.Maui.UI.Input.UiInputSource.SystemBack), "A failed handler fell through to native Back.");
     }
 #endif
+
+    private static void CheckTypedForwardHistory()
+    {
+        var history = new PlayerForwardHistory();
+        var library = new PlayerRoute(PlayerRouteKind.Library);
+        var settings = new PlayerRoute(PlayerRouteKind.Settings);
+        var folder = new TrackFolderSource("test", "Import", _ => Task.FromResult(TrackFolder.FromFiles("Import", [])));
+        var import = PlayerRoute.Import(folder);
+        Require(history.Begin() is null, "Empty history began a forward request.");
+        history.Push(import);
+        history.Push(library);
+        var first = history.Begin() ?? throw new Exception("Missing library history.");
+        Require(first.Route == library && history.IsReopening && history.Begin() is null,
+            "Forward history must reserve its newest route once.");
+        history.Complete(first, true);
+        Require(history.Count == 1, "Successful reopen did not consume exactly one route.");
+        var failed = history.Begin() ?? throw new Exception("Missing import history.");
+        Require(failed.Route == import && ReferenceEquals(failed.Route.Folder, folder),
+            "Import route lost its folder provider.");
+        history.Complete(failed, false);
+        Require(history.Count == 1, "Failed folder read consumed its history.");
+        var retry = history.Begin() ?? throw new Exception("Failed route cannot be retried.");
+        history.Push(settings);
+        history.Complete(retry, true);
+        Require(history.Count == 2 && !history.IsReopening, "A stale completion consumed a newer route.");
+        var invalidated = history.Begin() ?? throw new Exception("Missing settings route.");
+        history.Clear();
+        history.Push(library);
+        history.Complete(invalidated, true);
+        Require(history.Count == 1, "A stale completion after clear consumed a new branch.");
+        history.Push(library);
+        Require(history.Count == 1, "Duplicate consecutive closures polluted history.");
+        for (int i = 0; i < 100; i++) history.Push(i % 2 == 0 ? settings : library);
+        Require(history.Count == 50, "Forward history is not bounded.");
+        history.Clear();
+        Require(history.Count == 0 && !history.IsReopening, "Window close retained forward routes.");
+    }
 }

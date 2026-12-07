@@ -7,7 +7,7 @@ namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
-    private readonly Stack<Func<bool>> _forwardNavigation = new();
+    private readonly PlayerForwardHistory _forwardNavigation = new();
     private bool _navigatingForward;
 
     protected override bool OnBackButtonPressed()
@@ -81,15 +81,57 @@ public sealed partial class MainPage
 
     private bool TryNavigateForwardCore()
     {
-        if (_closed || !_windowVisible || _view.HasActionOverlay || !_forwardNavigation.TryPeek(out var open)) return false;
+        if (_closed || !_windowVisible || _view.HasActionOverlay) return false;
+        if (_forwardNavigation.IsReopening) return true;
+        if (_forwardNavigation.Begin() is not { } attempt) return false;
+
+        if (attempt.Route is { Kind: PlayerRouteKind.ImportFolder, Folder: { } folder })
+        {
+            if (_view.Panel is not TrackLibraryPanel library)
+            {
+                _forwardNavigation.Complete(attempt, false);
+                return false;
+            }
+            _ = ReopenImportFolderAsync(library, folder, attempt);
+            return true;
+        }
+
+        bool opened = false;
         _navigatingForward = true;
         try
         {
-            if (!open()) return false;
-            _forwardNavigation.Pop();
-            return true;
+            opened = attempt.Route.Kind switch
+            {
+                PlayerRouteKind.Library => OpenTrackLibrary(),
+                PlayerRouteKind.Settings => OpenSettings(),
+                PlayerRouteKind.Equalizer => OpenEqualizer(),
+                PlayerRouteKind.QueueEditor => _view.TryOpenQueueEditor(),
+                PlayerRouteKind.PaletteEditor => _view.Panel is PlayerSettingsPanel panel && panel.TryOpenPaletteEditor(),
+                _ => false
+            };
+            return opened;
         }
-        finally { _navigatingForward = false; }
+        finally
+        {
+            _navigatingForward = false;
+            _forwardNavigation.Complete(attempt, opened);
+        }
+    }
+
+    private async Task ReopenImportFolderAsync(TrackLibraryPanel library, Laveyana.Audio.Playback.TrackFolderSource folder,
+        PlayerForwardHistory.Attempt attempt)
+    {
+        bool opened = false;
+        try
+        {
+            opened = await library.ReopenImportFolderAsync(folder) && !_closed &&
+                ReferenceEquals(_view.Panel, library);
+        }
+        catch (Exception failure)
+        {
+            if (!_closed) RecordDiagnosticFailure("ui.navigation-forward", failure);
+        }
+        finally { _forwardNavigation.Complete(attempt, opened); }
     }
 
     private void RecordOpeningScreen()
@@ -101,9 +143,9 @@ public sealed partial class MainPage
     {
         switch (panel)
         {
-            case TrackLibraryPanel: _forwardNavigation.Push(OpenTrackLibrary); break;
-            case PlayerSettingsPanel: _forwardNavigation.Push(OpenSettings); break;
-            case EqualizerPanel: _forwardNavigation.Push(OpenEqualizer); break;
+            case TrackLibraryPanel: _forwardNavigation.Push(new(PlayerRouteKind.Library)); break;
+            case PlayerSettingsPanel: _forwardNavigation.Push(new(PlayerRouteKind.Settings)); break;
+            case EqualizerPanel: _forwardNavigation.Push(new(PlayerRouteKind.Equalizer)); break;
         }
     }
 
@@ -111,6 +153,6 @@ public sealed partial class MainPage
     {
         if (_closed || !_windowVisible || _view.Panel is not null) return;
         if (editing) RecordOpeningScreen();
-        else _forwardNavigation.Push(_view.TryOpenQueueEditor);
+        else _forwardNavigation.Push(new(PlayerRouteKind.QueueEditor));
     }
 }
