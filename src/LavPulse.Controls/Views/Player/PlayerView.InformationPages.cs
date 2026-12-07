@@ -155,10 +155,12 @@ public sealed partial class PlayerView
         try
         {
             token.ThrowIfCancellationRequested();
+            var origin = Panel;
             CloseTrackDetail();
             TryDismissActionOverlay();
+            if (!ReferenceEquals(Panel, origin)) return false;
 #if LAVPULSE_OWNED_WORKSPACE
-            if (ManagedInformationOpenRequested?.Invoke(page, Panel, token) is { } managed)
+            if (ManagedInformationOpenRequested?.Invoke(page, origin, token) is { } managed)
                 return await managed;
 #endif
             PrepareInformationPagePush(page).Execute();
@@ -306,6 +308,7 @@ public sealed partial class PlayerView
         header.Add(facts, 1);
         var body = new VerticalStackLayout { Spacing = 11, Children = { header } };
 
+        InformationPage? recordingPage = null;
         var actions = new List<View>(4);
         AddAction("Играть", "player_play.png", play, primary: true);
         AddAction("В очередь", "player_queue_add.png", addToQueue);
@@ -313,13 +316,14 @@ public sealed partial class PlayerView
         var more = MixerStyle.Button("Ещё ▾");
         more.Clicked += async (_, _) =>
         {
+            if (recordingPage is null || !ReferenceEquals(CurrentInformationPage, recordingPage) ||
+                token.IsCancellationRequested) return;
             var options = new List<ActionMenuOption>(3);
             if (showRelated is not null) options.Add(new("related", "Связанные записи и версии"));
             options.Add(new("storage", report.TotalBytes is { } size ? "Хранилище · " + Bytes(size) : "Хранилище"));
             options.Add(new("analysis", "Анализ и диагностика"));
-            var origin = CurrentInformationPage;
             var choice = await ChooseDropdownAsync(more, "Сведения о треке", options);
-            if (origin is null || !ReferenceEquals(CurrentInformationPage, origin) || token.IsCancellationRequested) return;
+            if (!ReferenceEquals(CurrentInformationPage, recordingPage) || token.IsCancellationRequested) return;
             try
             {
                 switch (choice)
@@ -350,6 +354,7 @@ public sealed partial class PlayerView
             return technical;
         }));
         var page = new InformationPage("Информация о треке", new ScrollView { Content = body }, close);
+        recordingPage = page;
         UpdateMetadata(draft, showRelated);
         if (!await PushBrowsableInformationPageAsync(page, token, opened)) return null;
         return (updated, related) =>
@@ -380,6 +385,8 @@ public sealed partial class PlayerView
             var button = MixerStyle.Button(caption, primary, icon);
             button.Clicked += async (_, _) =>
             {
+                if (recordingPage is null || !ReferenceEquals(CurrentInformationPage, recordingPage) ||
+                    token.IsCancellationRequested) return;
                 button.IsEnabled = false;
                 try { await execute(); }
                 finally { button.IsEnabled = true; }
