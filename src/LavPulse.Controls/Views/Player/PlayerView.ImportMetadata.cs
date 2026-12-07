@@ -10,7 +10,16 @@ public sealed partial class PlayerView
         Action? pageOpened = null, Action? pageClosed = null)
     {
         if (requests.Count == 0) return [];
-        while ((_trackEditorResult ?? _actionOverlayResult) is { } busy) await busy.Task.WaitAsync(token);
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            Task? busy = (_trackEditorResult ?? _actionOverlayResult)?.Task;
+#if LAVPULSE_OWNED_WORKSPACE
+            busy ??= ActiveSharedOverlayCompletion;
+#endif
+            if (busy is null) break;
+            await busy.WaitAsync(token);
+        }
         token.ThrowIfCancellationRequested();
         var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var values = requests.Select(x => x.Initial).ToArray();
