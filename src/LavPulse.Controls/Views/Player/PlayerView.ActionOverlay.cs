@@ -245,6 +245,22 @@ public sealed partial class PlayerView
     public async Task<bool> ConfirmActionAsync(string title, string message, string accept, string cancel = "Отмена") =>
         await ShowActionOverlayAsync(title, message, [], accept, cancel) == accept;
 
+    /// <summary>Waits for an owned confirmation without leaving its overlay behind on cancellation.</summary>
+    public async Task<bool> ConfirmActionAsync(string title, string message, string accept, string cancel,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var pending = ShowActionOverlayAsync(title, message, [], accept, cancel);
+        var owned = _actionOverlayResult is { } result && ReferenceEquals(result.Task, pending) ? result : null;
+        try { return await pending.WaitAsync(token) == accept; }
+        finally
+        {
+            // Cancellation must not dismiss a different dialog opened in the meantime.
+            if (owned is not null && ReferenceEquals(_actionOverlayResult, owned))
+                CompleteOverlay(owned, null);
+        }
+    }
+
     public async Task NotifyActionAsync(string title, string message, string accept = "OK") =>
         await ShowActionOverlayAsync(title, message, [], accept, null);
 
