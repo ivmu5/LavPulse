@@ -11,8 +11,10 @@
     <EnableFiveZoneWorkspace Condition="'$(EnableFiveZoneWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and ('$(LaveyanaMauiUiVersion)' == '0.26.12.3' or $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.1')))">true</EnableFiveZoneWorkspace>
     <DefineConstants Condition="'$(EnableFiveZoneWorkspace)' == 'true'">$(DefineConstants);LAVPULSE_FIVE_ZONE_UI</DefineConstants>
     <!-- 1.26.12.2 introduced AttachOwnedIn and AdoptNotifications; 1.26.12.3
-         includes the ownership and notification audit fixes. Keep opt-in until native acceptance. -->
+         includes the ownership and notification audit fixes. The new host is the standard path.
+         Keep an explicit legacy opt-out during staged migration and device acceptance. -->
     <OwnedWorkspaceMinimumVersion>1.26.12.2</OwnedWorkspaceMinimumVersion>
+    <EnableOwnedWorkspace Condition="'$(EnableOwnedWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableFiveZoneWorkspace)' == 'true' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '$(OwnedWorkspaceMinimumVersion)'))">true</EnableOwnedWorkspace>
     <EnableOwnedWorkspace Condition="'$(EnableOwnedWorkspace)' == ''">false</EnableOwnedWorkspace>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVPULSE_OWNED_WORKSPACE</DefineConstants>
   </PropertyGroup>
