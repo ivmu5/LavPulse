@@ -15,6 +15,7 @@ public sealed partial class PlayerView
         if (_sharedOverlayHost is not { } host || choices.Count == 0) return null;
 #if LAVPULSE_ADAPTIVE_OVERLAYS
         if (HasActionOverlay && !CanOpenSharedCustomChild(trigger)) return null;
+        var parent = _sharedCustom;
 #else
         if (HasActionOverlay) return null;
 #endif
@@ -139,6 +140,10 @@ public sealed partial class PlayerView
             _sharedActionSession = session;
             _sharedActionOpening = false;
             var reason = await session.Completion;
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+            if (parent is not null && (!ReferenceEquals(_sharedCustom, parent) ||
+                parent.Session.Completion.IsCompleted)) return null;
+#endif
             return decision.IsAccepted(reason == UiOverlayCloseReason.Programmatic && session.CloseError is null)
                 ? selected : null;
         }
