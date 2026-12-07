@@ -5,6 +5,20 @@ using Laveyana.LavPulse.Controls;
 
 internal static partial class Program
 {
+    private static void CheckSharedOverlayCoordinates()
+    {
+        Require(SharedOverlayCoordinates.Map(40, 65, 20, 35, 100, 100, 100, 100) == (20d, 30d),
+            "Workspace point did not subtract the actual root offset.");
+        Require(SharedOverlayCoordinates.Map(90, 100, 40, 50, 100, 200, 200, 400) == (100d, 100d),
+            "Workspace point did not account for native bounds scaling.");
+        Require(SharedOverlayCoordinates.Map(0, 0, 20, 35, 100, 100, 100, 100) == (-20d, -35d),
+            "Out-of-bounds point was prematurely clamped instead of letting the host fit it.");
+        Require(SharedOverlayCoordinates.Map(1, 2, 0, 0, 0, 10, 10, 10) is null &&
+            SharedOverlayCoordinates.Map(double.NaN, 2, 0, 0, 10, 10, 10, 10) is null &&
+            SharedOverlayCoordinates.Map(1, 2, 0, 0, 10, 10, double.PositiveInfinity, 10) is null,
+            "An unmeasured or invalid root admitted a point menu.");
+    }
+
     private static void CheckSharedMessageDecision()
     {
         var decision = new SharedMessageDecision();
@@ -30,6 +44,7 @@ internal static partial class Program
         CheckReversiblePrimaryPanels();
         CheckInformationPageTransitions();
         CheckSharedMessageDecision();
+        CheckSharedOverlayCoordinates();
         CheckInformationDepartureAsync().GetAwaiter().GetResult();
         CheckPreparedLibraryTreeAsync().GetAwaiter().GetResult();
 #if LAVPULSE_OWNED_WORKSPACE
