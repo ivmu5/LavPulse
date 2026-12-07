@@ -59,59 +59,157 @@ public sealed class App : Application
 #if LAVPULSE_OWNED_WORKSPACE
         WindowsWindowChrome.Configure(window, page.RefreshAppearance, page.PlayerSurface, page.NavigationRouter);
         UiWindowsInputAdapter? nativeInput = null;
+        Microsoft.UI.Xaml.Window? inputWindow = null;
+        Microsoft.UI.Xaml.UIElement? inputRoot = null;
+        bool inputDestroyed = false;
+
+        void ReleaseNativeInput()
+        {
+            var adapter = nativeInput;
+            nativeInput = null;
+            inputRoot = null;
+            try { adapter?.Dispose(); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+            if (inputWindow is { } previous) previous.VisibilityChanged -= OnVisibilityChanged;
+            inputWindow = null;
+        }
+
+        void EnsureNativeInput(object? sender, EventArgs args)
+        {
+            if (inputDestroyed) return;
+            if (window.Handler?.PlatformView is not Microsoft.UI.Xaml.Window native ||
+                page.NavigationRouter is not { } router)
+            {
+                ReleaseNativeInput();
+                return;
+            }
+            if (!ReferenceEquals(inputWindow, native))
+            {
+                ReleaseNativeInput();
+                inputWindow = native;
+                native.VisibilityChanged += OnVisibilityChanged;
+            }
+            var root = native.Content as Microsoft.UI.Xaml.UIElement;
+            if (nativeInput is not null && root is not null && ReferenceEquals(inputRoot, root)) return;
+            if (nativeInput is { } old)
+            {
+                nativeInput = null;
+                inputRoot = null;
+                try { old.Dispose(); }
+                catch (Exception failure)
+                {
+                    System.Diagnostics.Debug.WriteLine(failure);
+                    return;
+                }
+            }
+            if (root is null) return;
+            try
+            {
+                nativeInput = UiWindowsInputAdapter.Attach(window, router);
+                inputRoot = root;
+            }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
+
+        // A Created notification can precede native content readiness. Retry
+        // on activation, without installing a second adapter for the same root.
+        window.Created += EnsureNativeInput;
+        window.Activated += EnsureNativeInput;
+        window.Destroying += (_, _) =>
+        {
+            inputDestroyed = true;
+            window.Created -= EnsureNativeInput;
+            window.Activated -= EnsureNativeInput;
+            ReleaseNativeInput();
+        };
 #else
         WindowsWindowChrome.Configure(window, page.RefreshAppearance, page.PlayerSurface);
-#endif
         window.Created += (_, _) =>
         {
             if (window.Handler?.PlatformView is Microsoft.UI.Xaml.Window native)
             {
-#if LAVPULSE_OWNED_WORKSPACE
-                if (nativeInput is null && page.NavigationRouter is { } router && native.Content is Microsoft.UI.Xaml.UIElement)
-                {
-                    nativeInput = UiWindowsInputAdapter.Attach(window, router);
-                    window.Destroying += (_, _) =>
-                    {
-                        nativeInput?.Dispose();
-                        nativeInput = null;
-                    };
-                }
-#else
                 WindowsMouseNavigation.Attach(native, page.TryNavigateBack, page.TryNavigateForward);
-#endif
                 native.VisibilityChanged += OnVisibilityChanged;
                 window.Destroying += (_, _) => native.VisibilityChanged -= OnVisibilityChanged;
             }
         };
+#endif
 
         void OnVisibilityChanged(object sender, Microsoft.UI.Xaml.WindowVisibilityChangedEventArgs args) =>
             page.SetWindowVisible(args.Visible);
 #elif ANDROID
+#if LAVPULSE_OWNED_WORKSPACE
+        MainActivity? inputActivity = null;
+        Action? releaseInput = null;
+        bool inputDestroyed = false;
+
+        void ReleaseActivityInput()
+        {
+            if (inputActivity is { } previous)
+            {
+                previous.PlayerVisibilityChanged -= page.SetWindowVisible;
+                previous.DisplayClockRefreshRequested -= page.RefreshDisplayClock;
+            }
+            inputActivity = null;
+            var release = releaseInput;
+            releaseInput = null;
+            try { release?.Invoke(); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
+
+        void EnsureActivityInput(object? sender, EventArgs args)
+        {
+            if (inputDestroyed) return;
+            if (window.Handler?.PlatformView is not MainActivity activity ||
+                page.NavigationRouter is not { } router)
+            {
+                ReleaseActivityInput();
+                return;
+            }
+            if (!ReferenceEquals(inputActivity, activity))
+            {
+                ReleaseActivityInput();
+                inputActivity = activity;
+                activity.PlayerVisibilityChanged += page.SetWindowVisible;
+                activity.DisplayClockRefreshRequested += page.RefreshDisplayClock;
+                activity.SetPlayerOnLockScreen(page.ShowOnLockScreen);
+            }
+            if (releaseInput is null)
+            {
+                try { releaseInput = activity.AttachNavigationInput(router); }
+                catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+            }
+            page.SetWindowVisible(activity.IsPlayerVisible);
+        }
+
+        window.Created += EnsureActivityInput;
+        window.Activated += EnsureActivityInput;
+        window.Destroying += (_, _) =>
+        {
+            inputDestroyed = true;
+            window.Created -= EnsureActivityInput;
+            window.Activated -= EnsureActivityInput;
+            ReleaseActivityInput();
+        };
+#else
         window.Created += (_, _) =>
         {
             if (window.Handler?.PlatformView is MainActivity activity)
             {
                 activity.PlayerVisibilityChanged += page.SetWindowVisible;
                 activity.DisplayClockRefreshRequested += page.RefreshDisplayClock;
-#if LAVPULSE_OWNED_WORKSPACE
-                if (page.NavigationRouter is { } router)
-                    activity.AttachNavigationInput(router);
-#else
                 activity.OverlayDismissRequested = page.TryDismissOverlay;
-#endif
                 activity.SetPlayerOnLockScreen(page.ShowOnLockScreen);
                 page.SetWindowVisible(activity.IsPlayerVisible);
                 window.Destroying += (_, _) =>
                 {
                     activity.PlayerVisibilityChanged -= page.SetWindowVisible;
                     activity.DisplayClockRefreshRequested -= page.RefreshDisplayClock;
-#if LAVPULSE_OWNED_WORKSPACE
-                    activity.DetachNavigationInput();
-#endif
                     activity.OverlayDismissRequested = null;
                 };
             }
         };
+#endif
 #elif IOS || MACCATALYST
         window.Activated += (_, _) => page.SetWindowVisible(true);
         window.Deactivated += (_, _) => page.SetWindowVisible(false);

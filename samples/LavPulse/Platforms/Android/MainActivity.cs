@@ -41,11 +41,18 @@ public class MainActivity : MauiAppCompatActivity
     private UiAndroidInputAdapter? _navigationInput;
     internal bool HasNavigationInput => _navigationInput is not null;
 
-    internal void AttachNavigationInput(UiInputRouter router)
+    internal Action AttachNavigationInput(UiInputRouter router)
     {
         if (_navigationInput is not null)
             throw new InvalidOperationException("The activity already owns a navigation adapter.");
-        _navigationInput = new UiAndroidInputAdapter(this, router);
+        var input = new UiAndroidInputAdapter(this, router);
+        _navigationInput = input;
+        // A delayed Destroying from an old window must never detach a newer
+        // adapter after the activity released and reused its input slot.
+        return () =>
+        {
+            if (ReferenceEquals(_navigationInput, input)) DetachNavigationInput();
+        };
     }
 
     internal void DetachNavigationInput()
@@ -62,12 +69,12 @@ public class MainActivity : MauiAppCompatActivity
     public override bool DispatchKeyEvent(Android.Views.KeyEvent? e)
     {
 #if LAVPULSE_OWNED_WORKSPACE
-        if (_navigationInput is { } input)
-            return input.ProcessKey(e) || base.DispatchKeyEvent(e);
-#endif
+        return _navigationInput?.ProcessKey(e) == true || base.DispatchKeyEvent(e);
+#else
         if (e is { KeyCode: Android.Views.Keycode.Escape, Action: Android.Views.KeyEventActions.Up } &&
             OverlayDismissRequested?.Invoke() == true) return true;
         return base.DispatchKeyEvent(e);
+#endif
     }
 
     /// <summary>Initializes the Android activity, media volume controls and system folder picker.</summary>
