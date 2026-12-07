@@ -56,9 +56,17 @@ public sealed partial class PlayerView
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
         ShowTrackDetailAsync(content, heading, CancellationToken.None, 260, 310, GetDropdownAnchor(trigger));
 
-    internal Task ShowListSettingsAsync(View trigger, View content, string heading, double height) =>
-        ShowTrackDetailAsync(content, heading, CancellationToken.None, 350, height,
+    internal Task ShowListSettingsAsync(View trigger, View content, string heading, double height)
+    {
+#if LAVPULSE_OWNED_WORKSPACE && (WINDOWS || MACCATALYST)
+        if (CanUseSharedEditorOverlay)
+            return ShowSharedEditorDetailAsync(trigger, content, heading, 350, height, CancellationToken.None);
+#endif
+        // Android/iOS retain the orientation-dependent bottom sheet until the
+        // common host has an equivalent placement contract.
+        return ShowTrackDetailAsync(content, heading, CancellationToken.None, 350, height,
             dismissOutside: true, settingsTrigger: trigger);
+    }
 
     private bool RequestCloseTrackDetail()
     {
