@@ -9,10 +9,10 @@ public sealed partial class PlayerView
     private bool _notificationsOwnedByWorkspace;
 
     /// <summary>Transfers the window scope and existing notifications while retaining the player shell.</summary>
-    public UiWorkspaceWindow AttachOwnedWorkspace(Window window, UiScope scope)
+    public UiWorkspaceWindow AttachOwnedWorkspace(Window window, UiScope scope, IUiDispatcher? owner = null)
     {
         var notifications = _notificationHost ?? throw new InvalidOperationException("Notifications are not initialized.");
-        var workspace = _workspace.Attach(window, scope, notifications);
+        var workspace = _workspace.Attach(window, scope, notifications, owner);
         _notificationsOwnedByWorkspace = true;
         return workspace;
     }
