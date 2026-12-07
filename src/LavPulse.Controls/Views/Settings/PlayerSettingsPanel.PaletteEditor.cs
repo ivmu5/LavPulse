@@ -1,4 +1,7 @@
 using System.Globalization;
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Navigation;
+#endif
 
 namespace Laveyana.LavPulse.Controls;
 
@@ -7,20 +10,124 @@ public sealed partial class PlayerSettingsPanel
     public event Action<bool>? PaletteEditingChanged;
     private PaletteEditor? _paletteEditor;
 
+    public bool IsPaletteEditorOpen => _paletteEditor is not null;
+
+#if LAVPULSE_OWNED_WORKSPACE
+    /// <summary>Open, cancel or accept a palette draft through the window's navigation owner.</summary>
+    public Action<bool, PlayerColors?>? PaletteNavigationRequested { get; set; }
+    public bool CanNavigatePalette => PlayerView.FindPlayerFor(this) is not { } player ||
+        (_paletteEditor is { } editor ? player.HasOnlyCustomActionOverlay(editor) : !player.HasActionOverlay);
+
+    public IUiNavigationActivation PreparePaletteTransition(bool editing, PlayerColors? acceptedColors)
+    {
+        if (!CanNavigatePalette) throw new InvalidOperationException("Another overlay owns the window.");
+        return new PaletteActivation(this, _paletteEditor,
+            editing ? _paletteEditor ?? CreatePaletteEditor() : null, acceptedColors);
+    }
+
+    private sealed class PaletteActivation(PlayerSettingsPanel panel, PaletteEditor? previous,
+        PaletteEditor? next, PlayerColors? acceptedColors) : IUiNavigationActivation
+    {
+        private readonly PlayerSettings _previousSettings = panel._settings;
+        private bool _attempted, _settingsChanged;
+
+        public ValueTask ApplyAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(panel._paletteEditor, previous) || !panel.CanNavigatePalette)
+                throw new InvalidOperationException("The palette changed before apply.");
+            if (ReferenceEquals(previous, next)) return ValueTask.CompletedTask;
+            _attempted = true;
+            if (previous is not null && !panel.TryClosePaletteEditor())
+                throw new InvalidOperationException("The palette could not close.");
+            if (next is not null && !panel.AttachPaletteEditor(next))
+                throw new InvalidOperationException("The palette could not open.");
+            if (next is null && acceptedColors is { } colors)
+            {
+                _settingsChanged = true;
+                panel.AcceptPaletteColors(colors);
+            }
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask RollbackAsync()
+        {
+            if (!_attempted) return ValueTask.CompletedTask;
+            if (_settingsChanged)
+            {
+                panel._settings = _previousSettings;
+                panel._previewAppearance?.Invoke(_previousSettings);
+                panel.ShowSection(panel._activeSection, commit: false);
+            }
+            if (!ReferenceEquals(panel._paletteEditor, previous))
+            {
+                panel.TryClosePaletteEditor();
+                if (previous is not null && !panel.AttachPaletteEditor(previous))
+                    throw new InvalidOperationException("The previous palette could not be restored.");
+            }
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+#endif
+
+    private void RequestPaletteOpen()
+    {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (PaletteNavigationRequested is { } request) { request(true, null); return; }
+#endif
+        TryOpenPaletteEditor();
+    }
+
     public bool TryOpenPaletteEditor()
     {
         if (_paletteEditor is not null) return false;
+        return AttachPaletteEditor(CreatePaletteEditor());
+    }
+
+    private PaletteEditor CreatePaletteEditor() => new(_settings, colors =>
+    {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (PaletteNavigationRequested is { } request) { request(false, colors); return; }
+#endif
+        _settings = _settings with { Palette = PlayerPalette.Custom, CustomColors = colors };
+        _previewAppearance?.Invoke(_settings);
+        TryClosePaletteEditor();
+        ShowSection(_activeSection, commit: false);
+    }, () =>
+    {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (PaletteNavigationRequested is { } request) { request(false, null); return; }
+#endif
+        TryClosePaletteEditor();
+    }, useLocalBackdrop: PlayerView.FindPlayerFor(this) is null);
+
+    private void AcceptPaletteColors(PlayerColors colors)
+    {
+        _settings = _settings with { Palette = PlayerPalette.Custom, CustomColors = colors };
+        _previewAppearance?.Invoke(_settings);
+        ShowSection(_activeSection, commit: false);
+    }
+
+    private bool AttachPaletteEditor(PaletteEditor editor)
+    {
+        if (_paletteEditor is not null) return false;
         var player = PlayerView.FindPlayerFor(this);
-        var editor = new PaletteEditor(_settings, colors =>
-        {
-            _settings = _settings with { Palette = PlayerPalette.Custom, CustomColors = colors };
-            _previewAppearance?.Invoke(_settings);
-            TryClosePaletteEditor();
-            ShowSection(_activeSection, commit: false);
-        }, () => TryClosePaletteEditor(), useLocalBackdrop: player is null);
+        _paletteEditor = editor;
         if (player is not null)
         {
-            if (!player.TryShowCustomActionOverlay(editor, PaletteEditorClosed)) return false;
+            if (!player.TryShowCustomActionOverlay(editor, PaletteEditorClosed,
+#if LAVPULSE_OWNED_WORKSPACE
+                navigationOwned: PaletteNavigationRequested is not null
+#else
+                navigationOwned: false
+#endif
+                ))
+            {
+                _paletteEditor = null;
+                return false;
+            }
         }
         else
         {
@@ -28,7 +135,6 @@ public sealed partial class PlayerSettingsPanel
             _settingsLayout.IsEnabled = false;
             _paletteEditorHost.IsVisible = true;
         }
-        _paletteEditor = editor;
         PaletteEditingChanged?.Invoke(true);
         return true;
     }
