@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Keep the app, platform packages and portable regression checks on the same version. -->
-    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">1.26.12.1</LaveyanaMauiUiVersion>
+    <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">1.26.12.3</LaveyanaMauiUiVersion>
     <UseSharedLaveyanaUi Condition="'$(UseSharedLaveyanaUi)' == ''">true</UseSharedLaveyanaUi>
     <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVEYANA_SHARED_UI</DefineConstants>
     <!-- List search and sorting are available in the published 1.26.12.1 packages. Keep an explicit opt-out for regression checks. -->
@@ -10,8 +10,8 @@
     <!-- The stable V1 package provides the five-zone geometry and split notification flow. Keep explicit opt-outs for regression comparison. -->
     <EnableFiveZoneWorkspace Condition="'$(EnableFiveZoneWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and ('$(LaveyanaMauiUiVersion)' == '0.26.12.3' or $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.1')))">true</EnableFiveZoneWorkspace>
     <DefineConstants Condition="'$(EnableFiveZoneWorkspace)' == 'true'">$(DefineConstants);LAVPULSE_FIVE_ZONE_UI</DefineConstants>
-    <!-- Proposed first package containing AttachOwnedIn and AdoptNotifications.
-         Keep the default pin and opt-in until publication and native acceptance. -->
+    <!-- 1.26.12.2 introduced AttachOwnedIn and AdoptNotifications; 1.26.12.3
+         includes the ownership and notification audit fixes. Keep opt-in until native acceptance. -->
     <OwnedWorkspaceMinimumVersion>1.26.12.2</OwnedWorkspaceMinimumVersion>
     <EnableOwnedWorkspace Condition="'$(EnableOwnedWorkspace)' == ''">false</EnableOwnedWorkspace>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVPULSE_OWNED_WORKSPACE</DefineConstants>
