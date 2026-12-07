@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as directory:
     ET.ElementTree(tree).write(project, encoding="utf-8")
     clean_env = dict(os.environ)
     for key in ("LaveyanaMauiUiVersion", "EnableOwnedWorkspace", "LaveyanaMauiUiSource", "UseSharedLaveyanaUi",
-                "EnableFiveZoneWorkspace", "EnableSharedListQueries"):
+                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124"):
         clean_env.pop(key, None)
     for name, version, enabled, source, shared, five_zone, expected, owned in cases:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
