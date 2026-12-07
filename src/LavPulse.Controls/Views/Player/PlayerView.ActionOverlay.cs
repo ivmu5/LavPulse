@@ -108,8 +108,16 @@ public sealed partial class PlayerView
     public Task<string?> ChooseActionAsync(string title, IReadOnlyList<string> choices, Point? anchor = null) =>
         ChooseActionAsync(title, choices.Select(choice => new ActionMenuOption(choice, choice)).ToArray(), anchor);
 
-    public Task<string?> ChooseActionAsync(string title, IReadOnlyList<ActionMenuOption> choices, Point? anchor = null) =>
-        ShowActionOverlayAsync(title, null, choices, null, null, anchor);
+    public Task<string?> ChooseActionAsync(string title, IReadOnlyList<ActionMenuOption> choices, Point? anchor = null)
+    {
+#if LAVPULSE_OWNED_WORKSPACE
+        // The current library accepts element anchors, not cursor coordinates.
+        // Preserve the exact old positioning for point-anchored and nested menus.
+        if (anchor is null && !HasLegacyActionOverlay && choices.Count != 0)
+            return ShowSharedChoiceAsync(title, choices);
+#endif
+        return ShowActionOverlayAsync(title, null, choices, null, null, anchor);
+    }
 
     // Use the same overlay host as context menus; dropdowns never expand the
     // underlying panel or create a separate native window.
@@ -118,6 +126,10 @@ public sealed partial class PlayerView
         for (Element? element = trigger; element is not null; element = element.Parent)
             if (element is PlayerView player)
             {
+#if LAVPULSE_OWNED_WORKSPACE
+                if (!player.HasLegacyActionOverlay && choices.Count != 0)
+                    return player.ShowSharedChoiceAsync(title, choices, trigger);
+#endif
                 Rect? anchor = null;
                 try { anchor = player.GetDropdownAnchor(trigger); }
                 catch (Exception ex)
@@ -286,7 +298,7 @@ public sealed partial class PlayerView
 
     public bool HasActionOverlay => HasLegacyActionOverlay
 #if LAVPULSE_OWNED_WORKSPACE
-        || HasSharedMessage
+        || HasSharedActionOverlay
 #endif
         ;
 
@@ -314,7 +326,7 @@ public sealed partial class PlayerView
     {
 #if LAVPULSE_OWNED_WORKSPACE
         // The shared host owns its modal input target. Do not dismiss it twice.
-        if (HasSharedMessage) return false;
+        if (HasSharedActionOverlay) return false;
 #endif
         if (!_actionCoversDetail && RequestCloseTrackDetail()) return true;
         return !_navigationOwnedCustomOverlay && TryDismissActionOverlay();
@@ -330,7 +342,7 @@ public sealed partial class PlayerView
     public bool TryDismissActionOverlay()
     {
 #if LAVPULSE_OWNED_WORKSPACE
-        if (HasSharedMessage) return TryDismissSharedMessage();
+        if (HasSharedActionOverlay) return TryDismissSharedActionOverlay();
 #endif
         if (!_actionCoversDetail && RequestCloseTrackDetail()) return true;
         if (_actionOverlayResult is not { } result) return false;
@@ -345,7 +357,7 @@ public sealed partial class PlayerView
         // Keep one owner; concurrent actions must not replace an awaiting confirmation.
         if (_actionOverlayResult is not null
 #if LAVPULSE_OWNED_WORKSPACE
-            || HasSharedMessage
+            || HasSharedActionOverlay
 #endif
             ) return Task.FromResult<string?>(null);
 #if ANDROID && LAVPULSE_PERF_TRACE
