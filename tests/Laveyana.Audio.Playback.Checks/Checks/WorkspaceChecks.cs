@@ -242,6 +242,7 @@ internal static partial class Program
         CheckManagedPaletteScopeAsync().GetAwaiter().GetResult();
         CheckManagedImportScopeAsync().GetAwaiter().GetResult();
         CheckManagedTextInformationAsync().GetAwaiter().GetResult();
+        CheckManagedNestedInformationAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -532,6 +533,78 @@ internal static partial class Program
                 "A retired report reopened on parent Forward.");
         }
         finally { await input.StopAsync(); }
+    }
+
+    private static async Task CheckManagedNestedInformationAsync()
+    {
+        var owner = new InlinePlayerInputDispatcher();
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<long>("nested-information-test");
+        var rootKey = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("nested-information-parent");
+        var home = rootKey.At("home");
+        var rootPresenter = new TestPrimaryPresenter(rootKey);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter, new() { StartPage = home });
+        var presenter = new TestNestedInformationPresenter(owner, key);
+        using var input = new PlayerNavigationInput(owner, default, () => true,
+            () => false, () => false, () => false, () => false, () => ValueTask.FromResult(false));
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        var child = service.CreateScope(new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("nested-information"),
+            presenter, () => true, new() { StartPage = key.At(0L), HistoryLimit = 51 });
+        try
+        {
+            await root.StartAsync();
+            await child.ResetAsync(key.At(0L));
+            await child.NavigateAsync(key.At(1L));
+            var recording = presenter.Live[1];
+            await child.NavigateAsync(key.At(2L));
+            var artist = presenter.Live[2];
+            await child.NavigateAsync(key.At(3L));
+            var storage = presenter.Live[3];
+            presenter.Fail = true;
+            var before = child.Snapshot;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                ReferenceEquals(child.Snapshot, before) && ReferenceEquals(presenter.Visible, storage) && presenter.Live.Count == 3,
+                "Failed nested pop lost a live page or its route.");
+            presenter.Fail = false;
+            await service.BackAsync();
+            Require(ReferenceEquals(presenter.Visible, artist) && !presenter.Live.ContainsKey(3),
+                "Back did not restore the same artist or release storage.");
+            await service.BackAsync();
+            Require(ReferenceEquals(presenter.Visible, recording) && presenter.Live.Count == 1,
+                "Back recreated the covered recording or retained a retired artist.");
+            await service.BackAsync();
+            Require(presenter.Visible is null && presenter.Live.Count == 0 && rootPresenter.Visible == "home",
+                "Closing all information pages affected the parent or retained views.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private sealed class TestNestedInformationPresenter(InlinePlayerInputDispatcher owner,
+        Laveyana.Maui.UI.Navigation.UiPageKey<long> key)
+        : Laveyana.Maui.UI.Navigation.IUiNavigationPresenter
+    {
+        internal readonly Dictionary<long, object> Live = new();
+        internal object? Visible;
+        internal bool Fail;
+
+        public ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
+            Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
+        {
+            long next = transition.Next!.Page.Get(key);
+            long previous = transition.Previous?.Page.Get(key) ?? 0L;
+            var prior = Visible;
+            bool pushing = transition.Action == Laveyana.Maui.UI.Navigation.UiNavigationAction.Navigate;
+            object? candidate = next == 0 ? null : pushing ? new object() : Live[next];
+            var change = new InformationPageTransition(
+                () => { Visible = candidate; if (Fail) throw new InvalidOperationException("injected nested failure"); },
+                () => Visible = prior,
+                () =>
+                {
+                    if (pushing) Live.Add(next, candidate!);
+                    else if (previous != 0) Live.Remove(previous);
+                });
+            return ValueTask.FromResult<Laveyana.Maui.UI.Navigation.IUiNavigationActivation>(
+                new InformationNavigationActivation(owner, change));
+        }
     }
 
     private sealed class TestTextInformationPresenter(InlinePlayerInputDispatcher owner, Action retire)
