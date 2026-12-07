@@ -338,6 +338,8 @@ public sealed partial class PlayerView
     {
         CancelPreviousHold();
         _uiFramesSuspended = true;
+        // Hiding the window must not leave a captured gesture or wheel active.
+        if (_feedbackMenu is { } feedback) DismissFeedbackMenu(feedback);
 #if LAVPULSE_NEXT_SHARED_UI
         _notificationHost?.PauseDisplayFrames(true);
 #endif
