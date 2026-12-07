@@ -1,6 +1,6 @@
 # Using the shared UI
 
-Normal builds pin all Laveyana.Maui.UI packages to 1.26.12.3 on all supported targets. The core, Windows and Android package versions are pinned together in [SharedUi.props](../SharedUi.props), imported by MauiPlatforms.props and the portable regression checks. No local library checkout is required.
+Normal builds pin all Laveyana.Maui.UI packages to 1.26.12.6 on all supported targets. The core, Windows and Android package versions are pinned together in [SharedUi.props](../SharedUi.props), imported by MauiPlatforms.props and the portable regression checks. No local library checkout is required.
 
 The shared path includes notifications, HSV picker, display clock, Android frame callback, adaptive layout, list/tree geometry, swipe math, popup placement, marquee and contrast. The adapters retain LavPulse's theme, musical models, gestures and window insets.
 
@@ -16,7 +16,7 @@ The temporary compatibility path can still be selected explicitly with `-p:UseSh
 
 ## Совместная проверка
 
-Штатная сборка и переносимые регрессионные проверки закреплены на версии 1.26.12.3. Общая версия закреплена в SharedUi.props. Для разработки неопубликованных API можно указать абсолютный путь LaveyanaMauiUiSource. Новые общие компоненты включены по умолчанию; временный резервный путь доступен через UseSharedLaveyanaUi=false до проверки на устройствах. Музыкальные модели, DSP и транспорт остаются в LavPulse.
+Штатная сборка и переносимые регрессионные проверки закреплены на версии 1.26.12.6. Общая версия закреплена в SharedUi.props. Для разработки неопубликованных API можно указать абсолютный путь LaveyanaMauiUiSource. Новые общие компоненты включены по умолчанию; временный резервный путь доступен через UseSharedLaveyanaUi=false до проверки на устройствах. Музыкальные модели, DSP и транспорт остаются в LavPulse.
 
 ## Five-zone workspace and split notification flow
 
@@ -483,3 +483,11 @@ The owned-package candidate workflow packs the exact library SHA used by source 
 ## M06g7c — пакетная приёмка до публичной публикации
 
 Owned-package workflow пакует точный SHA библиотеки из source CI и собирает управляемую конфигурацию через настоящие PackageReference, а не ProjectReference. Проверяются переносимые тесты, Windows и Android; используются изолированный NuGet-кэш и явное сопоставление источников. Типы, версии и SHA-512 восстановленных пакетов сверяются с локальными nupkg. Публикации и credentials не требуются. Это закрывает недостающую конфигурацию между source и package-legacy, но не подтверждает публичную доступность NuGet. Пин по умолчанию сохраняется до проверки всех трёх публичных пакетов. iOS и Mac Catalyst пока проверяются существующей матрицей.
+
+## M06g7d — published package baseline
+
+Normal builds now restore the three published 1.26.12.6 packages. In an owned Workspace this enables point placement, adaptive overlays, captured pointer input, exit frames and pending departure confirmation dismissal by default. Published-package CI uses the normal dependency path. The source and isolated package candidate checks remain available for the next library changes. Confirm overlay focus, pointer capture, layout and repeated Back on the target devices before deleting compatibility paths.
+
+## M06g7d — переход на опубликованные пакеты
+
+Штатная сборка восстанавливает три опубликованных пакета 1.26.12.6. Управляемый Workspace по умолчанию использует позиционирование по точке, адаптивные оверлеи, захват указателя, анимацию закрытия и отмену ожидающего подтверждения выхода. Пакетный CI проверяет штатный путь зависимостей. Проверки исходников и изолированного пакетного кандидата доступны для дальнейших изменений библиотеки. Перед удалением кода совместимости проверьте фокус, захват указателя, компоновку и повторный Back на целевых устройствах.

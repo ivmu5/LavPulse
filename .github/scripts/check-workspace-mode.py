@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # name, package override, mode override, source, shared, five-zone, success, owned
 cases = [
     ("default pin uses owned", "", "", "", "true", "", True, True),
-    ("current audited package", "1.26.12.3", "true", "", "true", "", True, True),
-    ("current package explicit legacy", "1.26.12.3", "false", "", "true", "", True, False),
+    ("prior audited package", "1.26.12.3", "true", "", "true", "", True, True),
+    ("prior package explicit legacy", "1.26.12.3", "false", "", "true", "", True, False),
     ("older package defaults legacy", "1.26.12.1", "", "", "true", "", True, False),
     ("reject older package", "1.26.12.1", "true", "", "true", "", False, True),
     ("compatible candidate default", "1.26.12.2", "", "", "true", "", True, True),
@@ -212,7 +212,8 @@ with tempfile.TemporaryDirectory() as directory:
 
     # The unified package enables both independent features without source flags.
     for name, version, mode, source, overrides, expected in [
-        ("1.26.12.3 default compatibility", "1.26.12.3", "true", "", {}, (False, False)),
+        ("published default enables lifecycle APIs", "", "", "", {}, (True, True)),
+        ("1.26.12.3 package compatibility", "1.26.12.3", "true", "", {}, (False, False)),
         ("1.26.12.5 excludes new lifecycle APIs", "1.26.12.5", "true", "", {}, (False, False)),
         ("1.26.12.6 activates lifecycle APIs", "1.26.12.6", "true", "", {}, (True, True)),
         ("later version activates lifecycle APIs", "1.27.1.1", "true", "", {}, (True, True)),
@@ -223,8 +224,10 @@ with tempfile.TemporaryDirectory() as directory:
         ("point-era opt-out disables exit only", "1.26.12.6", "true", "", {"EnableSharedUi126124": "false"}, (False, True)),
     ]:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
-                f"-p:LaveyanaMauiUiVersion={version}", f"-p:EnableOwnedWorkspace={mode}",
                 "-p:UseSharedLaveyanaUi=true", f"-p:LaveyanaMauiUiSource={source}"]
+        for key, value in (("LaveyanaMauiUiVersion", version), ("EnableOwnedWorkspace", mode)):
+            if value:
+                args.append(f"-p:{key}={value}")
         args.extend(f"-p:{key}={value}" for key, value in overrides.items())
         subprocess.run(args + ["-t:ValidateOwnedWorkspaceDependencies"], cwd=ROOT, env=clean_env,
                        text=True, capture_output=True, check=True)
