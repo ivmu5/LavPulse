@@ -26,6 +26,8 @@ public sealed partial class PlayerView
         return null;
     }
 
+    internal bool CanStartFeedback => !_uiFramesSuspended && !HasActionOverlay && _feedbackMenu is null;
+
     internal void DismissTrackDetail() => CloseTrackDetail();
     internal bool DismissFeedbackMenu(AnalysisFeedbackMenu menu)
     {
@@ -39,13 +41,15 @@ public sealed partial class PlayerView
 
     internal async Task<bool> ShowFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu, string heading, bool held)
     {
-        if (HasActionOverlay || !trigger.IsLoaded || trigger.Window != Window || !trigger.IsVisible)
+        if (!CanStartFeedback || !trigger.IsLoaded || trigger.Window != Window || !trigger.IsVisible)
             return false;
 #if LAVPULSE_OWNED_WORKSPACE
-        // Disabling the source while a native press is captured can cancel
-        // the gesture. Persistent right-click sessions have no such capture.
-        if (!held && _sharedOverlayHost is not null)
-            return await ShowSharedFeedbackMenuAsync(trigger, menu);
+        if (_sharedOverlayHost is not null
+#if !LAVPULSE_CAPTURED_POINTER_OVERLAYS
+            && !held
+#endif
+            )
+            return await ShowSharedFeedbackMenuAsync(trigger, menu, held);
 #endif
         await ShowTrackDetailAsync(menu, heading, CancellationToken.None, feedbackTrigger: trigger);
         return true;
@@ -53,7 +57,13 @@ public sealed partial class PlayerView
 
     internal void UpdateHeldFeedback(View trigger, AnalysisFeedbackMenu menu, PointF local, bool commit)
     {
-        if (!ReferenceEquals(_feedbackMenu, menu) || _detailMotion?.IsClosing == true) return;
+        if (!ReferenceEquals(_feedbackMenu, menu) || _detailMotion?.IsClosing == true || _uiFramesSuspended) return;
+#if LAVPULSE_OWNED_WORKSPACE
+        // A native release may arrive before the async completion cleanup of
+        // an overlay dismissed by Back or by a disappearing source.
+        if (_sharedFeedbackSession is { } session &&
+            (session.Completion.IsCompleted || !ReferenceEquals(_sharedFeedbackTrigger, trigger))) return;
+#endif
         // Native capture remains on the original button throughout a held gesture.
         if (!TryGetFeedbackGeometry(trigger, menu, out var source, out var destination))
         {
