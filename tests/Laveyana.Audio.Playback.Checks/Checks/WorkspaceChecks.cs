@@ -1425,8 +1425,16 @@ internal static partial class Program
         var pending = guard.CanLeaveAsync(default);
         Require(guard.IsPending && !await guard.CanLeaveAsync(default) && prompts == 1,
             "Repeated Back started concurrent confirmations.");
-        response.SetResult(false);
-        Require(!await pending && !guard.IsPending, "Discard refusal approved a close.");
+        // A Back dismissal is a completed session, not a positive
+        // programmatic decision. Combine the actual decision and guard logic.
+        var dismissed = new SharedMessageDecision();
+        response.SetResult(dismissed.IsAccepted(cleanProgrammaticClose: false));
+        Require(!await pending && !guard.IsPending && current && dirty,
+            "Back dismissal approved a close or lost the dirty editor.");
+        int lateCloses = 0;
+        Require(!dismissed.TryAccept(() => { lateCloses++; return false; }) &&
+            lateCloses == 1 && !dismissed.IsAccepted(false),
+            "A late confirmation click accepted a dismissed session.");
         response = new(TaskCreationOptions.RunContinuationsAsynchronously);
         pending = guard.CanLeaveAsync(default);
         current = false;

@@ -106,7 +106,7 @@ public sealed partial class PlayerView
 #endif
 
     private async Task<bool> ShowSharedMessageAsync(string title, string message, string accept,
-        string? cancel, CancellationToken token)
+        string? cancel, CancellationToken token, bool departureConfirmation = false)
     {
         token.ThrowIfCancellationRequested();
         if (HasActionOverlay || _sharedOverlayHost is not { } host) return false;
@@ -168,7 +168,8 @@ public sealed partial class PlayerView
         UiOverlaySession? session = null;
         void Accept(object? sender, EventArgs args)
         {
-            if (session is not { } exact || !ReferenceEquals(_sharedActionSession, exact)) return;
+            if (token.IsCancellationRequested || session is not { } exact ||
+                exact.Completion.IsCompleted || !ReferenceEquals(_sharedActionSession, exact)) return;
             try { decision.TryAccept(exact.Close); }
             catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
@@ -190,6 +191,9 @@ public sealed partial class PlayerView
             session = host.Show(card, new UiOverlayOptions
             {
                 IsModal = true, DismissOnBack = true, DismissOnOutsideTap = false,
+#if LAVPULSE_SHARED_GUARD_DISMISSAL
+                DismissWhileNavigationPending = departureConfirmation && cancel is not null,
+#endif
 #if LAVPULSE_SHARED_OVERLAY_EXIT
                 ExitFadeSeconds = SharedExitFadeSeconds,
 #endif

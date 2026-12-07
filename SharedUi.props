@@ -31,6 +31,9 @@
     <!-- Exit transitions are not yet part of a published package contract. -->
     <EnableSharedOverlayExit Condition="'$(EnableSharedOverlayExit)' == ''">false</EnableSharedOverlayExit>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedOverlayExit)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_OVERLAY_EXIT</DefineConstants>
+    <!-- Guard dismissal is source-only until the corresponding package is published. -->
+    <EnableSharedGuardDismissal Condition="'$(EnableSharedGuardDismissal)' == ''">false</EnableSharedGuardDismissal>
+    <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedGuardDismissal)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_GUARD_DISMISSAL</DefineConstants>
   </PropertyGroup>
   <Target Name="ValidateOwnedWorkspaceDependencies" BeforeTargets="PrepareForBuild"
           Condition="'$(EnableOwnedWorkspace)' == 'true'">
@@ -46,5 +49,7 @@
            Text="EnableSharedCapturedPointerOverlays requires a compatible source checkout or package 1.26.12.5 or later, and EnableSharedAdaptiveOverlays=true." />
     <Error Condition="'$(EnableSharedOverlayExit)' == 'true' and ('$(LaveyanaMauiUiSource)' == '' or '$(EnableSharedUi126124)' != 'true')"
            Text="EnableSharedOverlayExit requires a compatible source checkout and EnableSharedUi126124=true." />
+    <Error Condition="'$(EnableSharedGuardDismissal)' == 'true' and '$(LaveyanaMauiUiSource)' == ''"
+           Text="EnableSharedGuardDismissal requires a compatible source checkout." />
   </Target>
 </Project>
