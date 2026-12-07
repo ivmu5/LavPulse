@@ -6,7 +6,11 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerView
 {
     private async Task<string?> ShowSharedChoiceAsync(string title, IReadOnlyList<ActionMenuOption> choices,
-        View? trigger = null)
+        View? trigger = null
+#if LAVPULSE_SHARED_UI_126124
+        , Point? point = null
+#endif
+        )
     {
         if (HasActionOverlay || _sharedOverlayHost is not { } host || choices.Count == 0) return null;
         if (trigger is not null && (!trigger.IsLoaded || trigger.Window != Window || !trigger.IsVisible))
@@ -53,7 +57,11 @@ public sealed partial class PlayerView
         // A centered menu retains an explicit Back button; anchored dropdowns
         // use the host's outside dismissal and follow the element on resize.
         Button? dismiss = null;
-        if (trigger is null)
+        if (trigger is null
+#if LAVPULSE_SHARED_UI_126124
+            && point is null
+#endif
+            )
         {
             dismiss = MixerStyle.Button("Назад", primary: true);
             dismiss.HorizontalOptions = LayoutOptions.Fill;
@@ -68,7 +76,11 @@ public sealed partial class PlayerView
         void Resize(object? sender, EventArgs args)
         {
             double preferred = trigger is { Width: > 0 } && double.IsFinite(trigger.Width)
-                ? Math.Clamp(trigger.Width, 230, 320) : 320;
+                ? Math.Clamp(trigger.Width, 230, 320)
+#if LAVPULSE_SHARED_UI_126124
+                : point is not null ? 300
+#endif
+                : 320;
             if (double.IsFinite(Width) && Width > 32)
             {
                 double width = Math.Min(preferred, Width - 32);
@@ -109,6 +121,9 @@ public sealed partial class PlayerView
             session = host.Show(card, new UiOverlayOptions
             {
                 Anchor = trigger,
+#if LAVPULSE_SHARED_UI_126124
+                AnchorPoint = point,
+#endif
                 // Modal keeps keyboard and accessibility focus out of the
                 // underlying screen, as the player's previous menu did.
                 IsModal = true,

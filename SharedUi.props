@@ -17,6 +17,10 @@
     <EnableOwnedWorkspace Condition="'$(EnableOwnedWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableFiveZoneWorkspace)' == 'true' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '$(OwnedWorkspaceMinimumVersion)'))">true</EnableOwnedWorkspace>
     <EnableOwnedWorkspace Condition="'$(EnableOwnedWorkspace)' == ''">false</EnableOwnedWorkspace>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVPULSE_OWNED_WORKSPACE</DefineConstants>
+    <!-- Opt in to the 1.26.12.4 APIs only for compatible packages or a verified source checkout. -->
+    <EnableSharedUi126124 Condition="'$(EnableSharedUi126124)' == '' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.4'))">true</EnableSharedUi126124>
+    <EnableSharedUi126124 Condition="'$(EnableSharedUi126124)' == ''">false</EnableSharedUi126124>
+    <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(EnableSharedUi126124)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_UI_126124</DefineConstants>
   </PropertyGroup>
   <Target Name="ValidateOwnedWorkspaceDependencies" BeforeTargets="PrepareForBuild"
           Condition="'$(EnableOwnedWorkspace)' == 'true'">
@@ -24,5 +28,7 @@
            Text="EnableOwnedWorkspace requires UseSharedLaveyanaUi=true." />
     <Error Condition="'$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '$(OwnedWorkspaceMinimumVersion)'))"
            Text="EnableOwnedWorkspace requires a compatible source checkout or Laveyana.Maui.UI $(OwnedWorkspaceMinimumVersion) or later (AttachOwnedIn and AdoptNotifications)." />
+    <Error Condition="'$(EnableSharedUi126124)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.4'))"
+           Text="EnableSharedUi126124 requires a compatible source checkout or Laveyana.Maui.UI 1.26.12.4 or later." />
   </Target>
 </Project>

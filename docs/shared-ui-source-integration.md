@@ -371,3 +371,16 @@ Ordinary centered action menus and dropdowns anchored to visible controls now us
 ## M06b — центрированные меню и списки у элементов
 
 Обычные центрированные меню действий и выпадающие списки у видимых контролов используют модальные сессии Workspace, сохраняя оформление, отметки выбора, иконки, цвета, прокрутку и кнопку «Назад» для центрированных меню. Библиотека управляет привязкой к элементу и закрытием по Back или нажатию снаружи. Значение возвращается только после закрытия точной сессии без ошибки очистки. Сообщения и меню используют общий слот допуска; старые detail/custom-поверхности не открываются поверх них. Контекстные меню по координатам и меню внутри старых редакторов пока остаются на прежнем пути: текущий пакет принимает только якорь-элемент. Требуется проверка нативной геометрии, фокуса и оформления. Как и прежнее основное меню, этот вариант создаёт кнопку для каждого пункта.
+
+
+## M06d — 1.26.12.4 candidate integration
+
+The source integration matrix pins the combined library release candidate a5a7814d0dad2321b91a0b17982f001ea3eb0d1a (Laveyana.Maui.UI #78), with EnableSharedUi126124=true. Published-package builds still use 1.26.12.3 until 1.26.12.4 is available. The feature automatically enables for package versions >=1.26.12.4 in the owned workspace, and rejects an explicit opt-in with an older package. For local compatible source builds pass -p:EnableSharedUi126124=true together with -p:LaveyanaMauiUiSource=... .
+
+Point-based action menus translate PlayerView coordinates into the actual embedded workspace root; when no finite native mapping is available they keep the old point-menu path. Shared centered messages, dropdowns and point menus use the player's backdrop opacity, with live updates. On Windows the candidate configuration selects the exclusive native mouse compatibility backend (with the library's fallback to WinUI on installation failure). No published package default or app version changed yet. Native coordinate mapping, mouse/driver events and zero-opacity hit testing require hardware checks.
+
+## M06d — подключение кандидата 1.26.12.4
+
+Матрица source фиксирует объединённый кандидат библиотеки a5a7814d0dad2321b91a0b17982f001ea3eb0d1a (PR #78), EnableSharedUi126124=true. Пакетные сборки остаются на 1.26.12.3 до публикации 1.26.12.4. Для пакета >=1.26.12.4 новые API автоматически включаются в управляемом Workspace; явное включение со старым пакетом отклоняется. Для совместимого локального исходника передавайте -p:EnableSharedUi126124=true вместе с -p:LaveyanaMauiUiSource=... .
+
+Меню по точке переводит координаты PlayerView в координаты настоящего вложенного корня Workspace; если преобразование недоступно, используется прежнее точечное меню. Общие диалоги и меню используют заданное в плеере затемнение с обновлением на лету. Windows в конфигурации кандидата выбирает исключительный нативный режим мыши, с возвратом к WinUI при отказе установки. Версия приложения и пакет по умолчанию пока не менялись. Нужна проверка координат, драйверных сообщений и hit testing при нуле на устройствах.

@@ -105,7 +105,13 @@ public sealed class App : Application
             if (root is null) return;
             try
             {
+#if LAVPULSE_SHARED_UI_126124
+                nativeInput = UiWindowsInputAdapter.Attach(window, router, useNativeMouseMessages: true);
+                if (!nativeInput.UsesNativeMouseMessages)
+                    System.Diagnostics.Debug.WriteLine("Native mouse compatibility unavailable; using WinUI pointer input.");
+#else
                 nativeInput = UiWindowsInputAdapter.Attach(window, router);
+#endif
                 inputRoot = root;
             }
             catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }

@@ -30,6 +30,9 @@ public sealed partial class PlayerView
         set
         {
             _overlayBackdrop.MaximumOpacity = value;
+#if LAVPULSE_SHARED_UI_126124
+            SyncSharedBackdropOpacity();
+#endif
             SyncUiFrames();
         }
     }
@@ -53,6 +56,9 @@ public sealed partial class PlayerView
         {
             if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
             _backdropOpacity = Math.Clamp(value, 0, 1);
+#if LAVPULSE_SHARED_UI_126124
+            SyncSharedBackdropOpacity();
+#endif
             SyncUiFrames();
         }
     }
@@ -111,10 +117,15 @@ public sealed partial class PlayerView
     public Task<string?> ChooseActionAsync(string title, IReadOnlyList<ActionMenuOption> choices, Point? anchor = null)
     {
 #if LAVPULSE_OWNED_WORKSPACE
-        // The current library accepts element anchors, not cursor coordinates.
-        // Preserve the exact old positioning for point-anchored and nested menus.
-        if (anchor is null && !HasLegacyActionOverlay && choices.Count != 0)
-            return ShowSharedChoiceAsync(title, choices);
+        // A nested legacy surface retains its existing ownership until it migrates.
+        if (!HasLegacyActionOverlay && choices.Count != 0)
+        {
+            if (anchor is null) return ShowSharedChoiceAsync(title, choices);
+#if LAVPULSE_SHARED_UI_126124
+            if (ToSharedOverlayPoint(anchor.Value) is { } point)
+                return ShowSharedChoiceAsync(title, choices, point: point);
+#endif
+        }
 #endif
         return ShowActionOverlayAsync(title, null, choices, null, null, anchor);
     }
