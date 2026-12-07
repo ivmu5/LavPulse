@@ -163,6 +163,8 @@ public sealed partial class MainPage
             if (!_applied || page._closed) return;
             // The navigation engine publishes its snapshot before disposing the activation.
             page._primaryForwardSuppressed = false;
+            // Never reopen an information report against a replacement parent.
+            page.RetireInformationBranch();
             if (previous is PlayerSettingsPanel || candidate is PlayerSettingsPanel)
                 page._paletteScopePanel = null;
             if (previous is TrackLibraryPanel || candidate is TrackLibraryPanel)
