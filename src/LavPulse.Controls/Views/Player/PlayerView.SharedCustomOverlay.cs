@@ -77,8 +77,19 @@ public sealed partial class PlayerView
             await custom.Session.Completion;
             // Programmatic presenter close cleans up synchronously. An old
             // observer must never clear a reopened editor after rollback.
-            FinishSharedCustomOverlay(custom);
+            if (Dispatcher.IsDispatchRequired)
+            {
+                if (!Dispatcher.Dispatch(() => FinishSharedCustomOverlaySafely(custom)))
+                    System.Diagnostics.Debug.WriteLine("Shared overlay owner rejected completion dispatch.");
+            }
+            else FinishSharedCustomOverlay(custom);
         }
+        catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+    }
+
+    private void FinishSharedCustomOverlaySafely(SharedCustomOverlay custom)
+    {
+        try { FinishSharedCustomOverlay(custom); }
         catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
     }
 
