@@ -43,6 +43,7 @@ public sealed partial class TrackLibraryPanel
     private async Task ShowRootAsync(TrackFolderSource root, bool local, bool preservePosition = false, SavedFolders? restore = null)
     {
         var candidate = await PrepareRootAsync(root, local, preservePosition, restore, _token);
+        _token.ThrowIfCancellationRequested();
         PublishRoot(candidate);
         if (!candidate.PreservePosition && _tree.ScrollY > 0)
         {
@@ -96,6 +97,9 @@ public sealed partial class TrackLibraryPanel
             _tree.SetEndPadding(0);
         }
 
+#if LAVPULSE_NEXT_SHARED_UI
+        bool clearImportQuery = local && !_local && !preservePosition;
+#endif
         _rows.Clear();
         _rows.AddRange(rows);
         _checkedRows.Clear();
@@ -104,7 +108,7 @@ public sealed partial class TrackLibraryPanel
         _selected.Selected = true;
         if (preservePosition && restore is null) KeepScrollOffset(_rows.Count);
 #if LAVPULSE_NEXT_SHARED_UI
-        if (restore is not null || !local) _listQuery.RestoreQueryText(restore?.Query);
+        if (restore is not null || !local || clearImportQuery) _listQuery.RestoreQueryText(restore?.Query);
 #endif
         PublishTree();
         _ = ReadFolderSizesAsync(root, listing);
