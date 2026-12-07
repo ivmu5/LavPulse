@@ -53,18 +53,32 @@ public sealed partial class PlayerSettingsPanel
         public ValueTask RollbackAsync()
         {
             if (!_attempted) return ValueTask.CompletedTask;
-            if (_settingsChanged)
+            Exception? failure = null;
+            try
             {
-                panel._settings = _previousSettings;
-                panel._previewAppearance?.Invoke(_previousSettings);
-                panel.ShowSection(panel._activeSection, commit: false);
+                if (_settingsChanged)
+                {
+                    panel._settings = _previousSettings;
+                    panel._previewAppearance?.Invoke(_previousSettings);
+                    panel.ShowSection(panel._activeSection, commit: false);
+                }
             }
-            if (!ReferenceEquals(panel._paletteEditor, previous))
+            catch (Exception error) { failure = error; }
+
+            try
             {
-                panel.TryClosePaletteEditor();
-                if (previous is not null && !panel.AttachPaletteEditor(previous))
-                    throw new InvalidOperationException("The previous palette could not be restored.");
+                if (!ReferenceEquals(panel._paletteEditor, previous))
+                {
+                    panel.TryClosePaletteEditor();
+                    if (previous is not null && !panel.AttachPaletteEditor(previous))
+                        throw new InvalidOperationException("The previous palette could not be restored.");
+                }
             }
+            catch (Exception error) when (failure is not null)
+            {
+                throw new AggregateException(failure, error);
+            }
+            if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
             return ValueTask.CompletedTask;
         }
 
