@@ -57,6 +57,7 @@
     <Compile Include="../../src/LavPulse.Controls/Views/Player/InformationPageTransition.cs" Link="InformationPageTransition.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Player/SharedMessageDecision.cs" Link="SharedMessageDecision.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Player/SharedOverlayCoordinates.cs" Link="SharedOverlayCoordinates.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Metadata/EditorOverlayTarget.cs" Link="EditorOverlayTarget.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Theme/IconContrast.cs" Link="IconContrast.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Queue/QueueViewport.cs" Link="QueueViewport.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Queue/QueueMarqueeMotion.cs" Link="QueueMarqueeMotion.cs" />

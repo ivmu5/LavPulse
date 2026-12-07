@@ -16,6 +16,11 @@ public sealed partial class PlayerView
     private bool HasSharedActionOverlay => _sharedActionOpening ||
         _sharedActionSession is { } session && !session.Completion.IsCompleted;
 
+    internal bool CanUseSharedEditorOverlay => _sharedOverlayHost is not null && !HasLegacyActionOverlay;
+
+    private Task? ActiveSharedOverlayCompletion =>
+        _sharedActionSession is { } session && !session.Completion.IsCompleted ? session.Completion : null;
+
     /// <summary>Uses the workspace's own modal and overlay input targets.</summary>
     public void AttachSharedOverlayHost(UiOverlayHost host
 #if LAVPULSE_SHARED_UI_126124
