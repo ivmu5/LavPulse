@@ -11,6 +11,7 @@ public sealed partial class PlayerView
     private ContentView _actionOverlayHost = new() { IsVisible = false, ZIndex = 100 };
     private TaskCompletionSource<string?>? _actionOverlayResult;
     private Action? _customOverlayClosed;
+    private bool _navigationOwnedCustomOverlay;
     private OverlayRevealMotion? _overlayReveal;
     private readonly Grid _actionMenuChrome = new() { SafeAreaEdges = SafeAreaEdges.All };
     // A nonzero alpha keeps the entire scrim hit-testable on native hosts.
@@ -249,12 +250,30 @@ public sealed partial class PlayerView
 
     public bool HasActionOverlay => _actionOverlayResult is not null || _closeTrackDetail is not null;
 
-    internal bool TryShowCustomActionOverlay(View view, Action closed)
+    internal bool TryShowCustomActionOverlay(View view, Action closed, bool navigationOwned = false)
     {
         if (HasActionOverlay) return false;
         _customOverlayClosed = closed;
-        PresentActionOverlay(new(TaskCreationOptions.RunContinuationsAsynchronously), view);
+        _navigationOwnedCustomOverlay = navigationOwned;
+        var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try { PresentActionOverlay(result, view); }
+        catch
+        {
+            if (ReferenceEquals(_actionOverlayResult, result)) CompleteOverlay(result, null);
+            else { _customOverlayClosed = null; _navigationOwnedCustomOverlay = false; }
+            throw;
+        }
         return true;
+    }
+
+    internal bool HasOnlyCustomActionOverlay(View view) =>
+        ReferenceEquals(_actionOverlayHost.Content, view) && _actionOverlayResult is not null && _closeTrackDetail is null;
+
+    /// <summary>Dismiss ordinary overlays; leave a navigation-owned editor to its scope.</summary>
+    public bool TryDismissNavigationOverlay()
+    {
+        if (!_actionCoversDetail && RequestCloseTrackDetail()) return true;
+        return !_navigationOwnedCustomOverlay && TryDismissActionOverlay();
     }
 
     internal bool TryCloseCustomActionOverlay(View view)
@@ -468,6 +487,7 @@ public sealed partial class PlayerView
         _actionInput = null;
         var closed = _customOverlayClosed;
         _customOverlayClosed = null;
+        _navigationOwnedCustomOverlay = false;
         SyncUiFrames();
         result.TrySetResult(choice);
         closed?.Invoke();
