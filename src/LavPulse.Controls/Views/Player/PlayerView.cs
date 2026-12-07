@@ -403,18 +403,27 @@ public sealed partial class PlayerView : Grid
     }
 
     /// <summary>Replaces the player controls above the shared spectrum.</summary>
-    public void ShowPanel(View? panel)
+    public void ShowPanel(View? panel) => ShowPanel(panel, closeQueueEditor: true);
+
+    /// <summary>Applies a provisional primary panel without closing the queue editor before commit.</summary>
+    public void ShowPanel(View? panel, bool closeQueueEditor)
     {
         TryDismissActionOverlay();
         if (_panelHost.Content is TrackLibraryPanel previous) previous.ScanAnimationChanged -= SyncUiFrames;
         _coveredPanelState = null;
         _panelHost.Content = panel;
-        if (panel is not null) _queue.CloseEditor();
+        if (panel is not null && closeQueueEditor) _queue.CloseEditor();
         _panelHost.IsVisible = panel is not null && !IsInformationPageOpen;
         _body.IsVisible = panel is null && !IsInformationPageOpen;
         if (panel is TrackLibraryPanel library) library.ScanAnimationChanged += SyncUiFrames;
         SectionTitleChanged?.Invoke();
         SyncUiFrames();
+    }
+
+    /// <summary>Finishes the committed primary panel change.</summary>
+    public void CommitPrimaryPanel()
+    {
+        if (_panelHost.Content is not null) _queue.CloseEditor();
     }
 
     /// <summary>Applies the saved palette and timeline settings to the player.</summary>
