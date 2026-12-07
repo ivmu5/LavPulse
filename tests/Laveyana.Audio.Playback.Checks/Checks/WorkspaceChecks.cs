@@ -244,6 +244,7 @@ internal static partial class Program
         CheckManagedTextInformationAsync().GetAwaiter().GetResult();
         CheckManagedNestedInformationAsync().GetAwaiter().GetResult();
         CheckManagedInformationResultAsync().GetAwaiter().GetResult();
+        CheckInformationReplayAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -658,6 +659,74 @@ internal static partial class Program
                 () => { if (ReferenceEquals(prior, _editor) && next == 0) result.TrySetResult(choice); });
             return ValueTask.FromResult<Laveyana.Maui.UI.Navigation.IUiNavigationActivation>(
                 new InformationNavigationActivation(owner, change));
+        }
+    }
+
+    private static async Task CheckInformationReplayAsync()
+    {
+        var owner = new InlinePlayerInputDispatcher();
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<long>("information-replay-test");
+        var rootKey = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("information-replay-parent");
+        var rootPresenter = new TestPrimaryPresenter(rootKey);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter,
+            new() { StartPage = rootKey.At("home"), HistoryLimit = 2 });
+        var presenter = new ReplayTestPresenter(owner, key);
+        using var input = new PlayerNavigationInput(owner, default, () => true,
+            () => false, () => false, () => false, () => false, () => ValueTask.FromResult(false));
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        bool selected = false;
+        var child = service.CreateScope(new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("replay-test"),
+            presenter, () => selected && rootPresenter.Visible == "settings",
+            new() { StartPage = key.At(0L), HistoryLimit = 51 });
+        try
+        {
+            await root.StartAsync();
+            await root.NavigateAsync(rootKey.At("settings"));
+            selected = true;
+            await child.ResetAsync(key.At(0L));
+            await child.NavigateAsync(key.At(1L));
+            var original = presenter.Visible;
+            await service.BackAsync();
+            Require(presenter.Visible is null && child.CanGoForward, "Back failed to retire the report.");
+            presenter.Fail = true;
+            var prior = child.Snapshot;
+            Require((await service.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                ReferenceEquals(child.Snapshot, prior) && presenter.Visible is null && child.CanGoForward,
+                "Failed Forward published a candidate or lost the retry.");
+            presenter.Fail = false;
+            Require((await service.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                presenter.Visible is not null && !ReferenceEquals(original, presenter.Visible),
+                "Forward reused the retired view or failed to reconstruct it.");
+            await service.BackAsync();
+            await service.BackAsync();
+            Require(rootPresenter.Visible == "home", "Retained report history trapped parent Back.");
+            selected = false;
+            await service.ForwardAsync();
+            Require(rootPresenter.Visible == "settings" && presenter.Visible is null,
+                "Retired report reopened on a different parent.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private sealed class ReplayTestPresenter(InlinePlayerInputDispatcher owner,
+        Laveyana.Maui.UI.Navigation.UiPageKey<long> key)
+        : Laveyana.Maui.UI.Navigation.IUiNavigationPresenter
+    {
+        internal object? Visible;
+        internal bool Fail;
+        public ValueTask<bool> CanLeaveAsync(Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition,
+            CancellationToken token) => ValueTask.FromResult(transition.Next is not null ||
+                transition.Previous?.Page.Get(key) == 0L);
+
+        public ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
+            Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
+        {
+            var prior = Visible;
+            object? candidate = transition.Next!.Page.Get(key) == 0L ? null : new object();
+            return ValueTask.FromResult<Laveyana.Maui.UI.Navigation.IUiNavigationActivation>(
+                new InformationNavigationActivation(owner, new InformationPageTransition(
+                    () => { Visible = candidate; if (Fail) throw new InvalidOperationException("injected replay failure"); },
+                    () => Visible = prior, () => { })));
         }
     }
 
