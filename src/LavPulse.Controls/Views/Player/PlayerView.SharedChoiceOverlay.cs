@@ -12,7 +12,12 @@ public sealed partial class PlayerView
 #endif
         )
     {
-        if (HasActionOverlay || _sharedOverlayHost is not { } host || choices.Count == 0) return null;
+        if (_sharedOverlayHost is not { } host || choices.Count == 0) return null;
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+        if (HasActionOverlay && !CanOpenSharedCustomChild(trigger)) return null;
+#else
+        if (HasActionOverlay) return null;
+#endif
         if (trigger is not null && (!trigger.IsLoaded || trigger.Window != Window || !trigger.IsVisible))
             return null;
 
