@@ -163,6 +163,7 @@ public sealed partial class MainPage
     {
         if (_closed || _informationNavigation is null || !ReferenceEquals(_view.Panel, candidate)) return;
         _managedInformationPages.Add(id, candidate);
+        if (_informationParent is null) _primaryForwardSuppressed = true;
         if (_view.GetInformationReplay(candidate) is { } replay) _informationReplay[id] = replay;
         PruneInformationReplay();
         InformationPageOpened();

@@ -6,7 +6,7 @@ using Laveyana.Maui.UI.Navigation;
 namespace Laveyana.LavPulse;
 
 /// <summary>Routes native synchronous Back/Forward through the window's shared input layers.</summary>
-/// <remarks>The existing player owns its screens and history until their separate navigation migration.</remarks>
+/// <remarks>The managed application delegates all screen history to the coordinator; callbacks handle transient surfaces.</remarks>
 internal sealed class PlayerNavigationInput : IDisposable
 {
     private readonly IUiDispatcher _owner;
@@ -19,7 +19,7 @@ internal sealed class PlayerNavigationInput : IDisposable
 
     internal PlayerNavigationInput(IUiDispatcher owner, CancellationToken stopping,
         Func<bool> available, Func<bool> dismissOverlay, Func<bool> dismissFocus,
-        Func<bool> backFromChild, Func<bool> backFromPanel, Func<ValueTask<bool>> forward,
+        Func<bool> backFromChild, Func<bool> backFromPanel, Func<ValueTask<bool>>? forward,
         Func<bool>? dismissQueueTransient = null)
     {
         _owner = owner;
@@ -29,8 +29,8 @@ internal sealed class PlayerNavigationInput : IDisposable
             .Input(bindings => bindings.DisableHold(UiInputGesture.MouseBack)
                 .DisableHold(UiInputGesture.AltLeft))
             .Build().CreateInputRouter(owner);
-        _registrations =
-        [
+        var registrations = new List<IDisposable>
+        {
             Register(UiInputLayer.Overlay, UiInputAction.Back, dismissOverlay),
             Router.Register(UiInputLayer.Focus, (request, token) =>
             {
@@ -42,9 +42,13 @@ internal sealed class PlayerNavigationInput : IDisposable
             }),
             Register(UiInputLayer.Focus, UiInputAction.Back, dismissFocus),
             Register(UiInputLayer.NestedScope, UiInputAction.Back, backFromPanel),
-            Register(UiInputLayer.NestedScope, UiInputAction.Back, backFromChild),
-            RegisterAsync(UiInputLayer.NestedScope, UiInputAction.Forward, forward)
-        ];
+            Register(UiInputLayer.NestedScope, UiInputAction.Back, backFromChild)
+        };
+        // Compatibility bridge tests may supply an independent Forward route;
+        // the managed application registers none.
+        if (forward is not null)
+            registrations.Add(RegisterAsync(UiInputLayer.NestedScope, UiInputAction.Forward, forward));
+        _registrations = registrations.ToArray();
 
         IDisposable Register(UiInputLayer layer, UiInputAction action, Func<bool> callback) =>
             RegisterAsync(layer, action, () => ValueTask.FromResult(callback()));

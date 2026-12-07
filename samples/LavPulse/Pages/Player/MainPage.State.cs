@@ -87,7 +87,9 @@ public sealed partial class MainPage
     private async Task CloseCoreAsync()
     {
         _closed = true;
+#if !LAVPULSE_OWNED_WORKSPACE
         _forwardNavigation.Clear();
+#endif
         StopPerformanceRun();
         _view.TryDismissActionOverlay();
         _trackStore.TrackStorageChanged -= OnTrackStorageChanged;

@@ -31,9 +31,10 @@ public sealed partial class MainPage
 
     private bool OpenEqualizer() =>
 #if LAVPULSE_OWNED_WORKSPACE
-        _primaryNavigation is not null ? RequestPrimaryPanel(PrimaryPage.Equalizer) :
-#endif
+        RequestPrimaryPanel(PrimaryPage.Equalizer);
+#else
         OpenPanel(CreateEqualizerPanel) is not null;
+#endif
 
     private EqualizerPanel CreateEqualizerPanel() => new(_equalizer, ApplyEqualizer, ClosePanel);
 
@@ -46,9 +47,10 @@ public sealed partial class MainPage
 
     private bool OpenSettings() =>
 #if LAVPULSE_OWNED_WORKSPACE
-        _primaryNavigation is not null ? RequestPrimaryPanel(PrimaryPage.Settings) :
-#endif
+        RequestPrimaryPanel(PrimaryPage.Settings);
+#else
         OpenPanel(CreateSettingsPanel) is not null;
+#endif
 
     private PlayerSettingsPanel CreateSettingsPanel()
     {
@@ -63,25 +65,20 @@ public sealed partial class MainPage
         settings.ExportCompactReport = audio => ExportReportZipAsync(audio, compact: true);
         settings.ExportAnnotationsReport = () => ExportReportZipAsync(includeAudio: false, compact: false, annotationsOnly: true);
 #if LAVPULSE_OWNED_WORKSPACE
-        if (_paletteNavigation is not null)
-            settings.PaletteNavigationRequested = (editing, colors) => _ = RequestPaletteEditingAsync(settings, editing, colors);
-#endif
+        settings.PaletteNavigationRequested = (editing, colors) => _ = RequestPaletteEditingAsync(settings, editing, colors);
+        settings.PaletteEditingChanged += editing => ObservePaletteVisibility(settings, editing);
+#else
         settings.PaletteEditingChanged += editing =>
         {
-#if LAVPULSE_OWNED_WORKSPACE
-            if (settings.PaletteNavigationRequested is not null)
-            {
-                ObservePaletteVisibility(settings, editing);
-                return;
-            }
-#endif
             if (_closed || !ReferenceEquals(_view.Panel, settings)) return;
             if (editing) RecordOpeningScreen();
             else _forwardNavigation.Push(new(PlayerRouteKind.PaletteEditor));
         };
+#endif
         return settings;
     }
 
+#if !LAVPULSE_OWNED_WORKSPACE
     private TPanel? OpenPanel<TPanel>(Func<TPanel> createPanel) where TPanel : View
     {
         if (_closed || _view.Panel is not null) return null;
@@ -112,17 +109,15 @@ public sealed partial class MainPage
         });
         return panel;
     }
+#endif
 
     private void ClosePanel()
     {
-        if (_view.Panel is not { } panel || panel is not (TrackLibraryPanel or PlayerSettingsPanel or EqualizerPanel)) return;
+        if (_view.Panel is not { } panel ||
+            panel is not (TrackLibraryPanel or PlayerSettingsPanel or EqualizerPanel or TrackReportMarkPanel)) return;
 #if LAVPULSE_OWNED_WORKSPACE
-        if (_primaryNavigation is { } navigation)
-        {
-            _ = ObservePrimaryNavigationAsync(navigation.Root.BackAsync(_lifetime.Token));
-            return;
-        }
-#endif
+        _ = RequestPrimaryCloseAsync(panel);
+#else
         ++_informationRequest;
         try
         {
@@ -141,6 +136,7 @@ public sealed partial class MainPage
         RecordClosingPanel(panel);
         RunPanelPostCommit(() => _diagnostics.Record(Diagnostics.DiagnosticCategory.Interface,
             "page.closed", detail: panel.GetType().Name));
+#endif
     }
 
     private PlayerPanelActivation<View> PreparePrimaryPanel(View? next)

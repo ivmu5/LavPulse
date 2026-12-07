@@ -111,14 +111,21 @@ public sealed partial class MainPage
         _view.SuspendPlayerAnimations();
         UpdatePositionRefreshInterval();
         UpdateSpectrumAnalysis();
+#if !LAVPULSE_OWNED_WORKSPACE
         RecordOpeningScreen();
+#endif
     }
 
     private void CloseInformationPage()
     {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_view.IsInformationPageOpen)
+            TryNavigateBack(Laveyana.Maui.UI.Input.UiInputSource.Control);
+#else
         ++_informationRequest;
         if (!_view.TryCloseInformationPage()) return;
         RefreshAfterInformationPageClosed();
+#endif
     }
 
     private void RefreshAfterInformationPageClosed()
