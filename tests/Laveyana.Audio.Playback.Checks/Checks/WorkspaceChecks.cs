@@ -8,6 +8,7 @@ internal static partial class Program
     private static void CheckWorkspaceNavigationAndDrafts()
     {
         CheckTypedForwardHistory();
+        CheckReversiblePrimaryPanels();
 #if LAVPULSE_OWNED_WORKSPACE
         CheckSharedNavigationInput();
 #endif
@@ -299,5 +300,67 @@ internal static partial class Program
         Require(history.Count == 50, "Forward history is not bounded.");
         history.Clear();
         Require(history.Count == 0 && !history.IsReopening, "Window close retained forward routes.");
+    }
+
+    private static void CheckReversiblePrimaryPanels()
+    {
+        object first = new(), second = new();
+        object? displayed = first;
+        var released = new List<object>();
+        using (var activation = new PlayerPanelActivation<object>(first, second,
+            next => displayed = next, previous => displayed = previous, released.Add))
+        {
+            activation.ApplyOrRestore();
+            Require(ReferenceEquals(displayed, second) && released.Count == 0,
+                "A provisional panel application released the previous panel.");
+        }
+        Require(released.SequenceEqual(new[] { first }), "Committed transition did not release its retired panel.");
+
+        released.Clear();
+        var failed = new PlayerPanelActivation<object>(second, first,
+            next => { displayed = next; throw new InvalidOperationException("injected presentation failure"); },
+            previous => displayed = previous, released.Add);
+        try
+        {
+            failed.ApplyOrRestore();
+            throw new Exception("Presentation failure was swallowed.");
+        }
+        catch (InvalidOperationException) { }
+        finally { failed.Dispose(); }
+        failed.Dispose();
+        Require(ReferenceEquals(displayed, second) && released.SequenceEqual(new[] { first }),
+            "Rollback did not restore the exact previous instance or released it instead of the candidate.");
+
+        released.Clear();
+        using (var cancelled = new PlayerPanelActivation<object>(second, first,
+            next => displayed = next, previous => displayed = previous, released.Add))
+        {
+            cancelled.Apply();
+            cancelled.Rollback();
+        }
+        Require(ReferenceEquals(displayed, second) && released.SequenceEqual(new[] { first }),
+            "Cancellation after apply must restore the previous instance.");
+
+        released.Clear();
+        using (var abandoned = new PlayerPanelActivation<object>(second, first,
+            _ => throw new Exception("must not apply"), _ => throw new Exception("must not restore"), released.Add)) { }
+        Require(released.SequenceEqual(new[] { first }) && ReferenceEquals(displayed, second),
+            "Abandoned preparation released the live panel.");
+
+        released.Clear();
+        using (var uncertain = new PlayerPanelActivation<object>(second, first,
+            _ => throw new InvalidOperationException("apply"), _ => throw new InvalidOperationException("restore"), released.Add))
+        {
+            bool both = false;
+            try { uncertain.ApplyOrRestore(); }
+            catch (AggregateException failure) { both = failure.InnerExceptions.Count == 2; }
+            Require(both, "A rollback failure lost the original exception.");
+        }
+        Require(released.Count == 0, "An uncertain visual owner was released after failed rollback.");
+
+        using (var close = new PlayerPanelActivation<object>(second, null,
+            next => displayed = next, previous => displayed = previous, released.Add))
+            close.ApplyOrRestore();
+        Require(displayed is null && released.SequenceEqual(new[] { second }), "Closing must retire only the previous panel.");
     }
 }
