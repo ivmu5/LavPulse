@@ -240,6 +240,7 @@ internal static partial class Program
             Laveyana.Maui.UI.Input.UiInputSource.SystemBack), "A failed handler fell through to native Back.");
         CheckCoordinatedInputAsync().GetAwaiter().GetResult();
         CheckManagedPrimaryHistoryAsync().GetAwaiter().GetResult();
+        CheckManagedOnlyForwardAsync().GetAwaiter().GetResult();
         CheckManagedQueueScopeAsync().GetAwaiter().GetResult();
         CheckManagedPaletteScopeAsync().GetAwaiter().GetResult();
         CheckManagedImportScopeAsync().GetAwaiter().GetResult();
@@ -322,6 +323,63 @@ internal static partial class Program
                 "New primary navigation did not replace the previous branch.");
         }
         finally { await input.StopAsync(); }
+    }
+
+    private static async Task CheckManagedOnlyForwardAsync()
+    {
+        var owner = new InlinePlayerInputDispatcher();
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("managed-only-primary");
+        var home = key.At("home");
+        var report = key.At("report");
+        var settings = key.At("settings");
+        var presenter = new OneShotPrimaryTestPresenter(owner, key);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(presenter,
+            new() { StartPage = home, HomePage = home, HistoryLimit = 2 });
+        using var input = new PlayerNavigationInput(owner, default, () => true,
+            () => false, () => false, () => false, () => false, forward: null);
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        try
+        {
+            await root.StartAsync();
+            var forward = new Laveyana.Maui.UI.Input.UiInputRequest(Laveyana.Maui.UI.Input.UiInputAction.Forward);
+            Require((await input.Router.RouteAsync(forward)).Status == Laveyana.Maui.UI.Input.UiInputStatus.NotHandled,
+                "Empty managed history fell back to an application Forward.");
+            presenter.PendingReport = true;
+            Require((await root.NavigateAsync(report)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied,
+                "One-shot report could not open.");
+            presenter.PendingReport = false;
+            await service.BackAsync();
+            var homeSnapshot = root.Snapshot;
+            Require(presenter.Visible == "home" &&
+                (await service.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Rejected &&
+                ReferenceEquals(homeSnapshot, root.Snapshot), "Forward restored a completed report marker.");
+            await root.NavigateAsync(settings);
+            await service.BackAsync();
+            Require((await input.Router.RouteAsync(forward)).Status == Laveyana.Maui.UI.Input.UiInputStatus.Handled &&
+                presenter.Visible == "settings", "Managed-only Forward did not restore an ordinary primary panel.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private sealed class OneShotPrimaryTestPresenter(InlinePlayerInputDispatcher owner,
+        Laveyana.Maui.UI.Navigation.UiPageKey<string> key)
+        : Laveyana.Maui.UI.Navigation.IUiNavigationPresenter
+    {
+        internal string? Visible;
+        internal bool PendingReport;
+        public ValueTask<bool> CanLeaveAsync(Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition,
+            CancellationToken token) => ValueTask.FromResult(transition.Next?.Page.Get(key) != "report" ||
+                transition.Action == Laveyana.Maui.UI.Navigation.UiNavigationAction.Navigate && PendingReport);
+
+        public ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
+            Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
+        {
+            var prior = Visible;
+            var next = transition.Next?.Page.Get(key);
+            return ValueTask.FromResult<Laveyana.Maui.UI.Navigation.IUiNavigationActivation>(
+                new InformationNavigationActivation(owner, new InformationPageTransition(
+                    () => Visible = next, () => Visible = prior, () => { })));
+        }
     }
 
     private static async Task CheckManagedQueueScopeAsync()
