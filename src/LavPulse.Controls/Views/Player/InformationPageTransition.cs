@@ -1,3 +1,8 @@
+using System.Threading;
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Core;
+#endif
+
 namespace Laveyana.LavPulse.Controls;
 
 /// <summary>Owner-thread activation with separate presentation and retirement.</summary>
