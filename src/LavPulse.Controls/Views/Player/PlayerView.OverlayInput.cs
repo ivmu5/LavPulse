@@ -9,11 +9,21 @@ public sealed partial class PlayerView
     {
         _actionOverlayResult = result;
         _actionCoversDetail = _closeTrackDetail is not null;
-        _actionOverlayHost.ZIndex = _actionCoversDetail ? 120 : 100;
-        _actionInput = BlockOverlayInput(_actionCoversDetail ? _trackDetailHost : _workspace);
-        _actionOverlayHost.Content = content;
-        _actionOverlayHost.IsVisible = true;
-        SyncUiFrames();
+        try
+        {
+            var host = _actionOverlayHost ??= new ContentView { IsVisible = false };
+            host.ZIndex = _actionCoversDetail ? 120 : 100;
+            _actionInput = BlockOverlayInput(_actionCoversDetail ? _trackDetailHost : _workspace);
+            host.Content = content;
+            Children.Add(host);
+            host.IsVisible = true;
+            SyncUiFrames();
+        }
+        catch
+        {
+            CompleteOverlay(result, null);
+            throw;
+        }
     }
 
     private static IDisposable BlockOverlayInput(VisualElement element)
