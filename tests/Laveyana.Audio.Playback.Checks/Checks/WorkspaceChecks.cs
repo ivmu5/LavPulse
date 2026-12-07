@@ -94,18 +94,18 @@ internal static partial class Program
         foreach (bool shortWindow in new[] { false, true })
         foreach (bool external in new[] { false, true })
         {
-            var editor = QueueEditorRailLayout.Resolve(layout, editing, shortWindow, external);
+            var railPolicy = QueueEditorRailLayout.Resolve(layout, editing, shortWindow, external);
             bool wide = editing && (external || layout.IsWide);
-            Require(editor.Wide == wide && editor.DoneOnRail == (wide && shortWindow),
-                "Queue editor actions or Done changed visibility on a layout transition.");
+            Require(railPolicy.Wide == wide && railPolicy.DoneOnRail == (wide && shortWindow),
+                "Queue railPolicy actions or Done changed visibility on a layout transition.");
             if (!editing || external || !layout.IsWide)
-                Require(editor.Left == 0 && editor.Right == 0 && editor.Gap == 0 && editor.Gutter == 0,
-                    "Queue editor reserved duplicate internal rail space.");
+                Require(railPolicy.Left == 0 && railPolicy.Right == 0 && railPolicy.Gap == 0 && railPolicy.Gutter == 0,
+                    "Queue railPolicy reserved duplicate internal rail space.");
             else
-                Require(editor.Left == layout.LeftColumnWidth(navigation: false) &&
-                    editor.Right == layout.RightColumnWidth(navigation: false) &&
-                    editor.Gap == layout.ColumnSpacing && editor.Gutter == layout.RailGutter,
-                    "Queue editor lost its compact/inline fallback.");
+                Require(railPolicy.Left == layout.LeftColumnWidth(navigation: false) &&
+                    railPolicy.Right == layout.RightColumnWidth(navigation: false) &&
+                    railPolicy.Gap == layout.ColumnSpacing && railPolicy.Gutter == layout.RailGutter,
+                    "Queue railPolicy lost its compact/inline fallback.");
         }
 
         const int measurements = 100_000;
