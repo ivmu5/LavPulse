@@ -6,11 +6,31 @@ namespace Laveyana.LavPulse.Controls;
 
 public sealed partial class PlayerView
 {
-    /// <summary>Transfers the window scope to the embedded workspace while retaining the player shell.</summary>
-    public UiWorkspaceWindow AttachOwnedWorkspace(Window window, UiScope scope) =>
-        _workspace.Attach(window, scope);
+    private bool _notificationsOwnedByWorkspace;
 
-    /// <summary>Stops player-driven profile changes before the owner shuts down the workspace.</summary>
-    public void StopOwnedWorkspaceUpdates() => _workspace.StopUpdates();
+    /// <summary>Transfers the window scope and existing notifications while retaining the player shell.</summary>
+    public UiWorkspaceWindow AttachOwnedWorkspace(Window window, UiScope scope)
+    {
+        var notifications = _notificationHost ?? throw new InvalidOperationException("Notifications are not initialized.");
+        var workspace = _workspace.Attach(window, scope, notifications);
+        _notificationsOwnedByWorkspace = true;
+        return workspace;
+    }
+
+    /// <summary>Stops profile changes; the workspace disposes the adopted notifications.</summary>
+    public void StopOwnedWorkspaceUpdates()
+    {
+        try { _workspace.StopUpdates(); }
+        finally
+        {
+            // Startup may have failed before the host was transferred.
+            if (!_notificationsOwnedByWorkspace)
+            {
+                var notifications = _notificationHost;
+                _notificationHost = null;
+                notifications?.Dispose();
+            }
+        }
+    }
 }
 #endif
