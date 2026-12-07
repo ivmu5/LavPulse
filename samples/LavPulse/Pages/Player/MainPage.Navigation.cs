@@ -1,4 +1,7 @@
 using Laveyana.LavPulse.Controls;
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Input;
+#endif
 
 namespace Laveyana.LavPulse;
 
@@ -7,7 +10,13 @@ public sealed partial class MainPage
     private readonly Stack<Func<bool>> _forwardNavigation = new();
     private bool _navigatingForward;
 
-    protected override bool OnBackButtonPressed() => TryNavigateBack() || base.OnBackButtonPressed();
+    protected override bool OnBackButtonPressed() =>
+#if LAVPULSE_OWNED_WORKSPACE
+        TryNavigateBack(UiInputSource.SystemBack, UiInputGesture.SystemBack) ||
+#else
+        TryNavigateBack() ||
+#endif
+        base.OnBackButtonPressed();
 
     internal bool TryDismissOverlay() => _view.TryDismissActionOverlay()
 #if LAVPULSE_NEXT_SHARED_UI
@@ -21,7 +30,20 @@ public sealed partial class MainPage
         base.OnDisappearing();
     }
 
-    internal bool TryNavigateBack() => !_closed &&
+#if LAVPULSE_OWNED_WORKSPACE
+    private PlayerNavigationInput? _navigationInput;
+
+    internal bool TryNavigateBack() => TryNavigateBack(UiInputSource.Programmatic);
+
+    private bool TryNavigateBack(UiInputSource source, UiInputGesture? gesture = null) =>
+        !_closed && (_navigationInput is { } input
+            ? input.TryRoute(UiInputAction.Back, source, gesture)
+            : TryNavigateBackCore());
+#else
+    internal bool TryNavigateBack() => TryNavigateBackCore();
+#endif
+
+    private bool TryNavigateBackCore() => !_closed &&
         WorkspaceBackNavigation.TryBack(TryDismissOverlay, _view.TryNavigateInformationBack, TryNavigatePanelBack);
 
     private bool TryNavigatePanelBack()
@@ -34,7 +56,15 @@ public sealed partial class MainPage
         return true;
     }
 
-    internal bool TryNavigateForward()
+    internal bool TryNavigateForward() =>
+#if LAVPULSE_OWNED_WORKSPACE
+        _navigationInput is { } input
+            ? !_closed && input.TryRoute(UiInputAction.Forward, UiInputSource.Programmatic)
+            :
+#endif
+        TryNavigateForwardCore();
+
+    private bool TryNavigateForwardCore()
     {
         if (_closed || !_windowVisible || _view.HasActionOverlay || !_forwardNavigation.TryPeek(out var open)) return false;
         _navigatingForward = true;
