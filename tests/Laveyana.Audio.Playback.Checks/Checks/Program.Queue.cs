@@ -25,6 +25,56 @@ internal static partial class Program
         Console.WriteLine("OK: queue edits during preparation and replacing a removed selection.");
     }
 
+    private static void CheckQueuePublication()
+    {
+        var files = Enumerable.Range(0, 4).Select(i => TrackFile.FromPath($"snapshot-{i}.mp3")).ToArray();
+        var queue = new PlaybackQueue();
+        queue.AddRange(files);
+        var original = queue.CaptureTracks();
+        queue.AddRange([files[1], files[3]]);
+        queue.SetCurrent(files[0]);
+        Require(ReferenceEquals(original, queue.CaptureTracks()), "Playback and duplicate additions changed the row source.");
+
+        var expectedFailure = new InvalidOperationException("Successor change failed.");
+        bool FailSuccessor(TrackFile? _)
+        {
+            Require(ReferenceEquals(original, queue.CaptureTracks()), "A provisional row order escaped to the view.");
+            throw expectedFailure;
+        }
+
+        try
+        {
+            queue.TryRemove(files[0], FailSuccessor, refreshSuccessor: true);
+            throw new Exception("The failed remove did not propagate the original error.");
+        }
+        catch (InvalidOperationException failure) when (ReferenceEquals(failure, expectedFailure)) { }
+
+        try
+        {
+            queue.Move(files[2], files[1], after: false, FailSuccessor);
+            throw new Exception("The failed move did not propagate the original error.");
+        }
+        catch (InvalidOperationException failure) when (ReferenceEquals(failure, expectedFailure)) { }
+
+        Require(queue.Tracks.SequenceEqual(files) && files.All(queue.Contains) && queue.Next == files[1] &&
+            ReferenceEquals(original, queue.CaptureTracks()), "A rejected successor update changed queue order, identity or boundary.");
+        Require(queue.Move(files[2], files[1], after: false, _ => true), "The move could not be retried.");
+        var moved = queue.CaptureTracks();
+        Require(!ReferenceEquals(moved, original) && original.SequenceEqual(files) &&
+            moved.SequenceEqual([files[0], files[2], files[1], files[3]]), "The committed order was not published independently.");
+        queue.Clear();
+        Require(queue.CaptureTracks().Count == 0 && moved.Count == 4, "Clearing modified a previously published snapshot.");
+
+        var snapshot = queue.CaptureTracks();
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100_000; i++)
+            if (!ReferenceEquals(snapshot, queue.CaptureTracks())) throw new Exception("A stable snapshot changed.");
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Require(bytes == 0, "Reading an unchanged queue snapshot allocated managed memory.");
+        Console.WriteLine($"OK: queue snapshots and rollback. 100,000 reads in {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2} ms, {bytes} managed bytes.");
+    }
+
     private static void CheckQueueClear()
     {
         var files = Enumerable.Range(0, 3).Select(i => TrackFile.FromPath($"clear-{i}.mp3")).ToArray();

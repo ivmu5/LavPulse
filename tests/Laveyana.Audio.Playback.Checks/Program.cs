@@ -83,6 +83,7 @@ internal static partial class Program
             CheckOperationNotifications();
             CheckQueuePreservesOrderOnDirectSelection();
             CheckQueueChangesDuringPreparation();
+            CheckQueuePublication();
             CheckQueueClear();
             CheckQueueViewport();
             CheckTrackListLayout();
