@@ -1,0 +1,145 @@
+#if LAVPULSE_OWNED_WORKSPACE
+using System.Threading;
+using Laveyana.Maui.UI.Overlays;
+
+namespace Laveyana.LavPulse.Controls;
+
+public sealed partial class PlayerView
+{
+    private UiOverlayHost? _sharedOverlayHost;
+    private UiOverlaySession? _sharedMessage;
+    private bool _sharedMessageOpening;
+
+    private bool HasSharedMessage => _sharedMessageOpening ||
+        _sharedMessage is { } session && !session.Completion.IsCompleted;
+
+    /// <summary>Uses the workspace's own modal and overlay input targets.</summary>
+    public void AttachSharedOverlayHost(UiOverlayHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (_sharedOverlayHost is not null)
+            throw new InvalidOperationException("The player's shared overlay host is already attached.");
+        _sharedOverlayHost = host;
+    }
+
+    private void StopSharedOverlayHost()
+    {
+        _sharedOverlayHost = null;
+        TryDismissSharedMessage();
+    }
+
+    private bool TryDismissSharedMessage() => _sharedMessage?.Close() == true;
+
+    private async Task<bool> ShowSharedMessageAsync(string title, string message, string accept,
+        string? cancel, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (HasActionOverlay || _sharedOverlayHost is not { } host) return false;
+
+        var decision = new SharedMessageDecision();
+        var heading = MixerStyle.RoleLabel(title, MixerTextRole.Title);
+        SemanticProperties.SetDescription(heading, title);
+        SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level1);
+        var body = new ScrollView
+        {
+            Content = MixerStyle.RoleLabel(message, MixerTextRole.Body, MixerColor.Muted),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Default
+        };
+        var buttons = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
+        var confirm = MixerStyle.Button(accept, primary: true);
+        confirm.HorizontalOptions = LayoutOptions.Fill;
+        buttons.Add(confirm);
+        ImageButton? dismiss = null;
+        if (cancel is not null)
+        {
+            dismiss = MixerStyle.IconButton("player_cancel.png", 44);
+            SemanticProperties.SetDescription(dismiss, cancel);
+            ToolTipProperties.SetText(dismiss, cancel);
+            buttons.Add(dismiss, 1);
+        }
+
+        var layout = new Grid
+        {
+            RowDefinitions = [new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            RowSpacing = 10
+        };
+        layout.Add(heading);
+        layout.Add(body, row: 1);
+        layout.Add(buttons, row: 2);
+        var card = new Border();
+        MixerStyle.StyleCard(card, layout);
+        MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
+        card.Padding = new Thickness(15, 13);
+        void Resize(object? sender, EventArgs args)
+        {
+            // Reserve room for headings and actions, keeping long messages scrollable.
+            if (double.IsFinite(Width) && Width > 32)
+            {
+                double width = Math.Min(520, Width - 32);
+                if (card.WidthRequest != width) card.WidthRequest = width;
+            }
+            if (double.IsFinite(Height) && Height > 32)
+            {
+                double maximum = Height - 32;
+                double headingHeight = double.IsFinite(heading.Height) ? Math.Max(28, heading.Height) : 28;
+                double buttonHeight = double.IsFinite(buttons.Height) ? Math.Max(44, buttons.Height) : 44;
+                double bodyHeight = Math.Max(24, maximum -
+                    card.Padding.VerticalThickness - 20 - headingHeight - buttonHeight);
+                if (card.MaximumHeightRequest != maximum) card.MaximumHeightRequest = maximum;
+                if (body.MaximumHeightRequest != bodyHeight) body.MaximumHeightRequest = bodyHeight;
+            }
+        }
+
+        UiOverlaySession? session = null;
+        void Accept(object? sender, EventArgs args)
+        {
+            if (session is not { } exact || !ReferenceEquals(_sharedMessage, exact)) return;
+            try { decision.TryAccept(exact.Close); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
+        void Dismiss(object? sender, EventArgs args)
+        {
+            if (session is not { } exact || !ReferenceEquals(_sharedMessage, exact)) return;
+            try { exact.Close(); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
+        _sharedMessageOpening = true;
+        try
+        {
+            SizeChanged += Resize;
+            heading.SizeChanged += Resize;
+            buttons.SizeChanged += Resize;
+            confirm.Clicked += Accept;
+            if (dismiss is not null) dismiss.Clicked += Dismiss;
+            Resize(null, EventArgs.Empty);
+            session = host.Show(card, new UiOverlayOptions
+            {
+                IsModal = true, DismissOnBack = true, DismissOnOutsideTap = false,
+                InitialFocus = (VisualElement?)dismiss ?? confirm
+            });
+            _sharedMessage = session;
+            _sharedMessageOpening = false;
+            var reason = await session.Completion.WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            return decision.IsAccepted(reason == UiOverlayCloseReason.Programmatic && session.CloseError is null);
+        }
+        finally
+        {
+            _sharedMessageOpening = false;
+            SizeChanged -= Resize;
+            heading.SizeChanged -= Resize;
+            buttons.SizeChanged -= Resize;
+            confirm.Clicked -= Accept;
+            if (dismiss is not null) dismiss.Clicked -= Dismiss;
+            try
+            {
+                if (session is not null && !session.Completion.IsCompleted) session.Close();
+            }
+            finally
+            {
+                if (ReferenceEquals(_sharedMessage, session)) _sharedMessage = null;
+            }
+        }
+    }
+}
+#endif

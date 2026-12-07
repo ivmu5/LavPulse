@@ -20,7 +20,11 @@ public sealed partial class PlayerView
     /// <summary>Stops profile changes; the workspace disposes the adopted notifications.</summary>
     public void StopOwnedWorkspaceUpdates()
     {
-        try { _workspace.StopUpdates(); }
+        try
+        {
+            try { StopSharedOverlayHost(); }
+            finally { _workspace.StopUpdates(); }
+        }
         finally
         {
             // Startup may have failed before the host was transferred.

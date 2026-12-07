@@ -80,7 +80,11 @@ public sealed partial class PlayerView
         double width = 720, double height = 780, Rect? anchor = null, bool preferAbove = false, View? feedbackTrigger = null,
         bool dismissOutside = false, View? settingsTrigger = null)
     {
-        if (_closeTrackDetail is not null || token.IsCancellationRequested) return;
+        if (_closeTrackDetail is not null || token.IsCancellationRequested
+#if LAVPULSE_OWNED_WORKSPACE
+            || HasSharedMessage
+#endif
+            ) return;
         bool radial = content is AnalysisFeedbackMenu;
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool settings = settingsTrigger is not null;
