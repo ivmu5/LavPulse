@@ -97,7 +97,12 @@ public sealed partial class PlayerView : Grid
         {
             CloseTrackDetail();
             TryDismissActionOverlay();
-            while (TryCloseInformationPage()) { }
+#if LAVPULSE_OWNED_WORKSPACE
+            // The coordinator may still be applying or restoring a page.
+            // CloseCoreAsync retires managed pages after joining navigation.
+            if (ManagedInformationOpenRequested is null)
+#endif
+                while (TryCloseInformationPage()) { }
             TryDismissActionOverlay();
         };
 
