@@ -58,7 +58,8 @@ public sealed partial class MainPage
             await OpenArtistAsync(credits[index]);
     }
 
-    private async Task ShowTrackInfoAsync(TrackFile file)
+    private async Task ShowTrackInfoAsync(TrackFile file, CancellationToken? loadToken = null,
+        Action<View, Func<Task>?>? prepare = null)
     {
         if (_closed) return;
         long start = StartPageMeasurement();
@@ -66,13 +67,15 @@ public sealed partial class MainPage
         var origin = _view.Panel;
         bool readOnly = _view.HasTrackEditor;
         var token = _lifetime.Token;
-        var catalogTask = Task.Run(() => _trackStore.ReadRecordingDetailsAsync(file, token), token);
-        var storageTask = ReadTrackStorageReportAsync(file, token);
-        var tagsTask = _library.ReadMetadataAsync(file).WaitAsync(token);
+        var loading = loadToken ?? token;
+        var catalogTask = Task.Run(() => _trackStore.ReadRecordingDetailsAsync(file, loading), loading);
+        var storageTask = ReadTrackStorageReportAsync(file, loading);
+        var tagsTask = _library.ReadMetadataAsync(file).WaitAsync(loading);
         var ratingsTask = file.LocalPath is { } path
-            ? Task.Run(() => _reports.ReadTrackAsync(Path.GetFileNameWithoutExtension(path), token), token)
+            ? Task.Run(() => _reports.ReadTrackAsync(Path.GetFileNameWithoutExtension(path), loading), loading)
             : Task.FromResult<Tracks.TrackIssueReport?>(null);
         await Task.WhenAll(catalogTask, storageTask, tagsTask, ratingsTask);
+        loading.ThrowIfCancellationRequested();
         if (!IsCurrentInformationRequest(request, origin, readOnly)) return;
         var (draft, related) = await catalogTask;
         var ratings = (await ratingsTask)?.Feedback ?? [];
@@ -84,12 +87,12 @@ public sealed partial class MainPage
             ratings.Length - positive, CloseInformationPage, readOnly ? null : () => RunListActionAsync(EditAndRefreshAsync),
             OpenRelated(related), token, InformationPageOpened,
             play: readOnly ? null : () => RunListActionAsync(() => PlayCatalogTrackAsync(file)),
-            addToQueue: readOnly ? null : () => RunListActionAsync(() => AddCatalogTrackAsync(file)));
-        if (update is not null) RecordPageMeasurement(start, "Recording");
+            addToQueue: readOnly ? null : () => RunListActionAsync(() => AddCatalogTrackAsync(file)), prepare: prepare);
+        if (update is not null && prepare is null) RecordPageMeasurement(start, "Recording");
 
         Func<Task>? OpenRelated(CatalogTreeNode[] recordings) => recordings.Length == 0 ? null : () =>
             _view.ShowRelatedRecordingsPageAsync(recordings,
-                item => RunListActionAsync(() => ShowTrackInfoAsync(item)), CloseInformationPage, token);
+                item => RunListActionAsync(() => ShowTrackInfoAsync(item)), CloseInformationPage, token, file.LocalPath);
 
         async Task EditAndRefreshAsync()
         {

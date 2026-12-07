@@ -245,6 +245,7 @@ internal static partial class Program
         CheckManagedNestedInformationAsync().GetAwaiter().GetResult();
         CheckManagedInformationResultAsync().GetAwaiter().GetResult();
         CheckInformationReplayAsync().GetAwaiter().GetResult();
+        CheckCatalogueReplayPreparationAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -727,6 +728,66 @@ internal static partial class Program
                 new InformationNavigationActivation(owner, new InformationPageTransition(
                     () => { Visible = candidate; if (Fail) throw new InvalidOperationException("injected replay failure"); },
                     () => Visible = prior, () => { })));
+        }
+    }
+
+    private static async Task CheckCatalogueReplayPreparationAsync()
+    {
+        var owner = new InlinePlayerInputDispatcher();
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<long>("catalogue-replay-test");
+        var presenter = new CatalogueReplayTestPresenter(owner, key);
+        await using var scope = new Laveyana.Maui.UI.Navigation.UiNavigationScope(presenter,
+            new() { StartPage = key.At(0L), HistoryLimit = 51 });
+        await scope.StartAsync();
+        await scope.NavigateAsync(key.At(1L));
+        var old = presenter.Visible;
+        await scope.BackAsync();
+        var before = scope.Snapshot;
+        presenter.Available = false;
+        Require((await scope.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+            ReferenceEquals(scope.Snapshot, before) && presenter.Visible is null,
+            "Missing catalogue identity published an invalid replay.");
+        presenter.Available = true;
+        presenter.Revision = 2;
+        using var cts = new CancellationTokenSource();
+        presenter.ReadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = scope.ForwardAsync(cts.Token);
+        cts.Cancel();
+        presenter.ReadGate.TrySetResult();
+        Require((await pending).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Cancelled &&
+            ReferenceEquals(scope.Snapshot, before) && presenter.Visible is null && presenter.Initialized == 1,
+            "Cancelled catalogue read attached a page or started its initialization.");
+        presenter.ReadGate = null;
+        Require((await scope.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+            presenter.Visible is { Revision: 2 } && !ReferenceEquals(old, presenter.Visible) &&
+            presenter.Initialized == 2, "Catalogue replay did not use fresh data and initialize after commit.");
+    }
+
+    private sealed class CatalogueReplayTestPresenter(InlinePlayerInputDispatcher owner,
+        Laveyana.Maui.UI.Navigation.UiPageKey<long> key)
+        : Laveyana.Maui.UI.Navigation.IUiNavigationPresenter
+    {
+        internal sealed record Page(int Revision);
+        internal Page? Visible;
+        internal bool Available = true;
+        internal int Revision = 1, Initialized;
+        internal TaskCompletionSource? ReadGate;
+
+        public async ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
+            Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
+        {
+            var prior = Visible;
+            Page? candidate = null;
+            if (transition.Next!.Page.Get(key) != 0L)
+            {
+                if (ReadGate is { } gate) await gate.Task.WaitAsync(token);
+                token.ThrowIfCancellationRequested();
+                if (!Available) throw new InvalidOperationException("missing catalogue identity");
+                candidate = new(Revision);
+            }
+            return new InformationNavigationActivation(owner, new InformationPageTransition(
+                () => Visible = candidate, () => Visible = prior,
+                () => { if (candidate is not null) Initialized++; }));
         }
     }
 

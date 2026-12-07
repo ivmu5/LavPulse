@@ -12,6 +12,9 @@ public abstract record InformationReplay
     public sealed record Text(string Title, string Body) : InformationReplay;
     public sealed record Storage(TrackStorageReport Report) : InformationReplay;
     public sealed record Analysis(TrackStorageReport Report, int Positive, int Negative) : InformationReplay;
+    public sealed record Recording(string LocalPath) : InformationReplay;
+    public sealed record Artist(Guid Id, string Name) : InformationReplay;
+    public sealed record Related(string LocalPath) : InformationReplay;
 }
 #endif
 
@@ -345,7 +348,8 @@ public sealed partial class PlayerView
     public async Task<Action<TrackCatalogDraft?, Func<Task>?>?> ShowRecordingPageAsync(TrackFile file, TrackMetadata metadata,
         TrackCatalogDraft? draft, TrackEditorDetails details, int positiveRatings, int negativeRatings, Action close,
         Func<Task>? edit, Func<Task>? showRelated, CancellationToken token, Action? opened = null,
-        Func<Task>? play = null, Func<Task>? addToQueue = null)
+        Func<Task>? play = null, Func<Task>? addToQueue = null,
+        Action<View, Func<Task>?>? prepare = null)
     {
         var report = details.Storage;
         var title = MixerStyle.RoleLabel(draft?.Title ?? metadata.Title, MixerTextRole.TrackTitle);
@@ -425,10 +429,16 @@ public sealed partial class PlayerView
                     (audio.IsVariableBitrate ? " · VBR" : ""), MixerTextRole.Body));
             return technical;
         }));
-        var page = new InformationPage("Информация о треке", new ScrollView { Content = body }, close);
+        var page = new InformationPage("Информация о треке", new ScrollView { Content = body }, close)
+        {
+#if LAVPULSE_OWNED_WORKSPACE
+            Replay = file.LocalPath is { Length: > 0 } path ? new InformationReplay.Recording(path) : null
+#endif
+        };
         recordingPage = page;
         UpdateMetadata(draft, showRelated);
-        if (!await PushBrowsableInformationPageAsync(page, token, opened)) return null;
+        if (prepare is not null) prepare(page, null);
+        else if (!await PushBrowsableInformationPageAsync(page, token, opened)) return null;
         return (updated, related) =>
         {
             if (_informationHost.Children.Contains(page)) UpdateMetadata(updated, related);
@@ -576,22 +586,32 @@ public sealed partial class PlayerView
 
     /// <summary>Opens related recordings in the existing virtualized catalogue browser.</summary>
     public async Task ShowRelatedRecordingsPageAsync(CatalogTreeNode[] recordings, Func<TrackFile, Task> open,
-        Action close, CancellationToken token)
+        Action close, CancellationToken token, string? sourcePath = null, Action<View, Func<Task>?>? prepare = null)
     {
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         var pageToken = lifetime.Token;
         void Release() { try { lifetime.Cancel(); } finally { lifetime.Dispose(); } }
         var browser = new CatalogBrowserView(_ => Task.FromResult(recordings), open, _ => Task.CompletedTask,
             _ => Task.CompletedTask, pageToken, profileMode: true, readOnly: true, menu: open);
-        if (!await PushBrowsableInformationPageAsync(new("Связанные записи", browser, close)
+        var page = new InformationPage("Связанные записи", browser, close)
         {
 #if LAVPULSE_NEXT_SHARED_UI
             UnfocusSearch = browser.TryUnfocusSearch,
 #endif
+#if LAVPULSE_OWNED_WORKSPACE
+            Replay = sourcePath is { Length: > 0 } path ? new InformationReplay.Related(path) : null,
+#endif
             OnClosed = Release, OnAbandoned = Release
-        }, token)) return;
-        try { await browser.ReloadAsync(); }
-        catch (OperationCanceledException) when (pageToken.IsCancellationRequested) { }
+        };
+        if (prepare is not null) { prepare(page, InitializeAsync); return; }
+        if (await PushBrowsableInformationPageAsync(page, token)) await InitializeAsync();
+
+        async Task InitializeAsync()
+        {
+            if (pageToken.IsCancellationRequested) return;
+            try { await browser.ReloadAsync(); }
+            catch (OperationCanceledException) when (pageToken.IsCancellationRequested) { }
+        }
     }
 
     private sealed class InformationPage : Grid
