@@ -4,8 +4,8 @@ namespace Laveyana.LavPulse.Controls;
 
 public sealed partial class TrackLibraryPanel
 {
-    private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, TrackFolder> _listings = new(StringComparer.Ordinal);
+    private HashSet<string> _expanded = new(StringComparer.Ordinal);
+    private Dictionary<string, TrackFolder> _listings = new(StringComparer.Ordinal);
     private readonly TrackMetadataCache _metadataCache = new();
     private TreeRow? _selected;
     private SavedFolders? _savedFolders;
@@ -42,44 +42,44 @@ public sealed partial class TrackLibraryPanel
 
     private async Task ShowRootAsync(TrackFolderSource root, bool local, bool preservePosition = false, SavedFolders? restore = null)
     {
-        var listing = await root.ReadAsync(_token);
-        _token.ThrowIfCancellationRequested();
         var previous = restore?.Selection ?? (preservePosition ? _selected : null);
-        _restoreFolderOffset = restore?.ScrollY;
-        if (restore is not null)
-        {
-            _expanded.Clear();
-            _expanded.UnionWith(restore.Expanded);
-            preservePosition = true;
-        }
-        _listings.Clear();
-        _listings.Add(root.Id, listing);
-        if (preservePosition)
-        {
-            if (_expanded.Contains(root.Id)) await ReadExpandedAsync(listing);
-        }
-        else
-        {
-            _expanded.Clear();
-            _expanded.Add(root.Id);
-            _editing = false;
-            _scrollOffset = 0;
-            _tree.SetEndPadding(0);
-        }
+        preservePosition |= restore is not null;
+        IEnumerable<string> expanded = restore is not null ? restore.Expanded
+            : preservePosition ? _expanded : new[] { root.Id };
 
+        // Neither the live rows nor their lookup dictionaries are changed while
+        // reading a provider (including restored expanded descendants).
+        var prepared = await PreparedLibraryTree.ReadAsync(root, expanded, _token);
+        var listing = prepared.Listings[root.Id];
+        var row = new TreeRow([root], null) { Expanded = prepared.Expanded.Contains(root.Id) };
+        var rows = new List<TreeRow> { row };
+        if (row.Expanded)
+            rows.AddRange(ExpandedRows(row, listing, prepared.Expanded, prepared.Listings));
+        var selection = RestoreSelection(rows, previous) ?? row;
         _token.ThrowIfCancellationRequested();
+
+        // Commit on the owner with no asynchronous gap between replacing the
+        // model and publishing the corresponding visual rows.
 #if LAVPULSE_NEXT_SHARED_UI
         ResetSearchForest();
 #endif
         ResetFolderSizes();
         _metadataCache.Clear();
+        _expanded = prepared.Expanded;
+        _listings = prepared.Listings;
+        _restoreFolderOffset = restore?.ScrollY;
+        if (!preservePosition)
+        {
+            _editing = false;
+            _scrollOffset = 0;
+            _tree.SetEndPadding(0);
+        }
+
         _rows.Clear();
+        _rows.AddRange(rows);
         _checkedRows.Clear();
         _local = local;
-        var row = new TreeRow([root], null) { Expanded = _expanded.Contains(root.Id) };
-        _rows.Add(row);
-        if (row.Expanded) _rows.AddRange(ExpandedRows(row, listing));
-        _selected = RestoreSelection(previous) ?? row;
+        _selected = selection;
         _selected.Selected = true;
         if (preservePosition && restore is null) KeepScrollOffset(_rows.Count);
 #if LAVPULSE_NEXT_SHARED_UI
@@ -89,7 +89,13 @@ public sealed partial class TrackLibraryPanel
         _ = ReadFolderSizesAsync(root, listing);
         _heading.Text = local ? "Медиатека" : "Импорт папки";
         _message.Text = listing is { Files.Count: 0, Children.Count: 0 } ? "Нет аудиофайлов MP3." : "";
-        if (!preservePosition && _tree.ScrollY > 0) await _tree.ScrollToAsync(0, 0, animated: false);
+        // A native scroll failure is not a failed directory read: the tree has
+        // already committed. Do not lose or misreport the navigation entry.
+        if (!preservePosition && _tree.ScrollY > 0)
+        {
+            try { await _tree.ScrollToAsync(0, 0, animated: false); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
     }
 
     private void RestoreFolderScroll()
@@ -109,23 +115,12 @@ public sealed partial class TrackLibraryPanel
         });
     }
 
-    private async Task ReadExpandedAsync(TrackFolder listing)
-    {
-        foreach (var child in listing.Children)
-        {
-            if (!_expanded.Contains(child.Id) || _listings.ContainsKey(child.Id)) continue;
-            var contents = await child.ReadAsync(_token);
-            _listings.Add(child.Id, contents);
-            await ReadExpandedAsync(contents);
-        }
-    }
-
-    private TreeRow? RestoreSelection(TreeRow? previous)
+    private static TreeRow? RestoreSelection(List<TreeRow> rows, TreeRow? previous)
     {
         if (previous is null) return null;
-        var match = _rows.Find(row => row.Folders[^1].Id == previous.Folders[^1].Id &&
+        var match = rows.Find(row => row.Folders[^1].Id == previous.Folders[^1].Id &&
             row.File?.LocalPath == previous.File?.LocalPath && row.File?.Name == previous.File?.Name);
-        return match ?? _rows.FindLast(row => row.File is null &&
+        return match ?? rows.FindLast(row => row.File is null &&
             previous.Folders.Any(folder => folder.Id == row.Folders[^1].Id));
     }
 
@@ -196,16 +191,20 @@ public sealed partial class TrackLibraryPanel
         _tree.SetEndPadding(TrackListLayout.PaddingToKeepOffset(remainingRows, _scrollOffset, _tree.Height));
     }
 
-    private IEnumerable<TreeRow> ExpandedRows(TreeRow row, TrackFolder listing)
+    private IEnumerable<TreeRow> ExpandedRows(TreeRow row, TrackFolder listing) =>
+        ExpandedRows(row, listing, _expanded, _listings);
+
+    private static IEnumerable<TreeRow> ExpandedRows(TreeRow row, TrackFolder listing,
+        HashSet<string> expanded, Dictionary<string, TrackFolder> listings)
     {
         foreach (var child in listing.Children)
         {
             if (row.Folders.Any(parent => parent.Id == child.Id)) continue;
-            var visible = new TreeRow([.. row.Folders, child], null) { Expanded = _expanded.Contains(child.Id) };
+            var visible = new TreeRow([.. row.Folders, child], null) { Expanded = expanded.Contains(child.Id) };
             yield return visible;
-            if (visible.Expanded && _listings.TryGetValue(child.Id, out var contents))
+            if (visible.Expanded && listings.TryGetValue(child.Id, out var contents))
             {
-                foreach (var descendant in ExpandedRows(visible, contents)) yield return descendant;
+                foreach (var descendant in ExpandedRows(visible, contents, expanded, listings)) yield return descendant;
             }
         }
         foreach (var file in listing.Files)
