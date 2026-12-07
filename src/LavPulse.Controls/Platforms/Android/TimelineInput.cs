@@ -34,15 +34,21 @@ internal static partial class TimelineInput
                     break;
                 case MotionEventActions.Up when tracking:
                     tracking = false;
-                    end(point);
-                    native.Parent?.RequestDisallowInterceptTouchEvent(false);
-                    args.Handled = true;
+                    try { end(point); }
+                    finally
+                    {
+                        native.Parent?.RequestDisallowInterceptTouchEvent(false);
+                        args.Handled = true;
+                    }
                     break;
                 case MotionEventActions.Cancel or MotionEventActions.PointerDown when tracking:
                     tracking = false;
-                    cancel();
-                    native.Parent?.RequestDisallowInterceptTouchEvent(false);
-                    args.Handled = true;
+                    try { cancel(); }
+                    finally
+                    {
+                        native.Parent?.RequestDisallowInterceptTouchEvent(false);
+                        args.Handled = true;
+                    }
                     break;
             }
         }
