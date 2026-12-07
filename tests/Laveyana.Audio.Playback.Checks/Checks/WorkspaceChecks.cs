@@ -234,6 +234,7 @@ internal static partial class Program
         Require(failing.TryRoute(Laveyana.Maui.UI.Input.UiInputAction.Back,
             Laveyana.Maui.UI.Input.UiInputSource.SystemBack), "A failed handler fell through to native Back.");
         CheckCoordinatedInputAsync().GetAwaiter().GetResult();
+        CheckManagedPrimaryHistoryAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -262,6 +263,77 @@ internal static partial class Program
             release.TrySetResult(false);
             await input.StopAsync();
         }
+    }
+
+    private static async Task CheckManagedPrimaryHistoryAsync()
+    {
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("primary-test");
+        var home = key.At("home");
+        var library = key.At("library");
+        var settings = key.At("settings");
+        var presenter = new TestPrimaryPresenter(key);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(presenter, new()
+        {
+            StartPage = home, HomePage = home, HistoryLimit = 2
+        });
+        int nested = 0;
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () => false, () => false, () => nested > 0 && --nested == 0,
+            () => false, () => ValueTask.FromResult(false));
+        input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        try
+        {
+            Require((await root.StartAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                presenter.Visible == "home", "The primary scope did not establish Home.");
+            Require((await root.NavigateAsync(library)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                presenter.Visible == "library", "The primary route failed to commit.");
+            nested = 1;
+            var back = new Laveyana.Maui.UI.Input.UiInputRequest(Laveyana.Maui.UI.Input.UiInputAction.Back);
+            Require((await input.Router.RouteAsync(back)).Status == Laveyana.Maui.UI.Input.UiInputStatus.Handled &&
+                presenter.Visible == "library", "Primary Back bypassed a child.");
+            Require((await input.Router.RouteAsync(back)).Status == Laveyana.Maui.UI.Input.UiInputStatus.Handled &&
+                presenter.Visible == "home" && root.CanGoForward, "Back failed to preserve the primary forward entry.");
+            Require((await input.Router.RouteAsync(back)).Status == Laveyana.Maui.UI.Input.UiInputStatus.NotHandled,
+                "Exhausted Home Back was consumed.");
+            presenter.Fail = true;
+            var prior = root.Snapshot;
+            Require((await root.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                ReferenceEquals(prior, root.Snapshot) && presenter.Visible == "home" && root.CanGoForward,
+                "Failed Forward changed the committed history or failed to restore Home.");
+            presenter.Fail = false;
+            Require((await root.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                presenter.Visible == "library", "Failed Forward was not retryable.");
+            await root.BackAsync();
+            Require((await root.NavigateAsync(settings)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                root.Snapshot.History.Count == 2 && !root.CanGoForward && presenter.Visible == "settings",
+                "New primary navigation did not replace the previous branch.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private sealed class TestPrimaryPresenter(Laveyana.Maui.UI.Navigation.UiPageKey<string> key)
+        : Laveyana.Maui.UI.Navigation.IUiNavigationPresenter
+    {
+        internal string? Visible;
+        internal bool Fail;
+
+        public ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
+            Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
+        {
+            var next = transition.Next?.Page.Get(key);
+            var change = new PlayerPanelActivation<string>(Visible, next,
+                value => { Visible = value; if (Fail) throw new InvalidOperationException("injected presentation failure"); },
+                value => Visible = value, _ => { });
+            return ValueTask.FromResult<Laveyana.Maui.UI.Navigation.IUiNavigationActivation>(new TestPrimaryActivation(change));
+        }
+    }
+
+    private sealed class TestPrimaryActivation(PlayerPanelActivation<string> change)
+        : Laveyana.Maui.UI.Navigation.IUiNavigationActivation
+    {
+        public ValueTask ApplyAsync(CancellationToken token) { token.ThrowIfCancellationRequested(); change.Apply(); return ValueTask.CompletedTask; }
+        public ValueTask RollbackAsync() { change.Rollback(); return ValueTask.CompletedTask; }
+        public ValueTask DisposeAsync() { change.Dispose(); return ValueTask.CompletedTask; }
     }
 #endif
 
