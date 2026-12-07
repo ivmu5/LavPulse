@@ -7,7 +7,8 @@ namespace Laveyana.LavPulse.Controls;
 
 /// <summary>Owner-thread activation with separate presentation and retirement.</summary>
 internal sealed class InformationPageTransition(
-    Action apply, Action rollback, Action commit, Action? abandon = null, Action? validate = null)
+    Action apply, Action rollback, Action commit, Action? abandon = null, Action? validate = null,
+    Func<bool>? hasBlockingOverlay = null)
 {
     private enum Phase { Prepared, Applying, Applied, RolledBack, Committed, Faulted }
     private Phase _phase;
@@ -16,6 +17,10 @@ internal sealed class InformationPageTransition(
     {
         if (_phase != Phase.Prepared)
             throw new InvalidOperationException("The information activation has already been used.");
+        // A modal can open after CanLeave/Prepare on a different dispatcher
+        // turn. Refuse before marking Apply started, so rollback never touches it.
+        if (hasBlockingOverlay?.Invoke() == true)
+            throw new InvalidOperationException("An overlay became active before the information transition.");
         validate?.Invoke();
         _phase = Phase.Applying;
         apply();
