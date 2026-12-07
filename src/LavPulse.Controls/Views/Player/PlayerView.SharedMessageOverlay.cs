@@ -63,7 +63,10 @@ public sealed partial class PlayerView
 
     private bool TryDismissSharedActionOverlay()
     {
-        if (_sharedActionSession?.Close() == true) return true;
+        // A completed child still awaiting its async cleanup is not an active
+        // modal. Do not treat its failed Close as permission to close a parent.
+        if (_sharedActionSession is { } action && !action.Completion.IsCompleted)
+            return action.Close();
 #if LAVPULSE_ADAPTIVE_OVERLAYS
         if (_sharedCustom is { } custom) return CloseSharedCustomOverlay(custom);
 #endif
