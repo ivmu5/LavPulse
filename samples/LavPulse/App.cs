@@ -8,6 +8,9 @@ using Laveyana.Maui.UI.Input;
 #endif
 #if WINDOWS
 using Laveyana.LavPulse.Controls;
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Windows.Input;
+#endif
 #endif
 
 namespace Laveyana.LavPulse;
@@ -53,16 +56,26 @@ public sealed class App : Application
         window.Destroying += (_, _) => RequestedThemeChanged -= OnThemeChanged;
         window.Created += (_, _) => page.RefreshAppearance();
 #if WINDOWS
+#if LAVPULSE_OWNED_WORKSPACE
+        WindowsWindowChrome.Configure(window, page.RefreshAppearance, page.PlayerSurface, page.NavigationRouter);
+        UiWindowsInputAdapter? nativeInput = null;
+#else
         WindowsWindowChrome.Configure(window, page.RefreshAppearance, page.PlayerSurface);
+#endif
         window.Created += (_, _) =>
         {
             if (window.Handler?.PlatformView is Microsoft.UI.Xaml.Window native)
             {
 #if LAVPULSE_OWNED_WORKSPACE
-                WindowsMouseNavigation.Attach(native,
-                    () => page.TryNavigateBack(UiInputSource.Mouse, UiInputGesture.MouseBack),
-                    () => page.TryNavigateForward(UiInputSource.Mouse, UiInputGesture.MouseForward),
-                    () => page.TryNavigateBack(UiInputSource.Keyboard, UiInputGesture.Escape));
+                if (nativeInput is null && page.NavigationRouter is { } router && native.Content is Microsoft.UI.Xaml.UIElement)
+                {
+                    nativeInput = UiWindowsInputAdapter.Attach(window, router);
+                    window.Destroying += (_, _) =>
+                    {
+                        nativeInput?.Dispose();
+                        nativeInput = null;
+                    };
+                }
 #else
                 WindowsMouseNavigation.Attach(native, page.TryNavigateBack, page.TryNavigateForward);
 #endif
@@ -83,9 +96,9 @@ public sealed class App : Application
 #if LAVPULSE_OWNED_WORKSPACE
                 if (page.NavigationRouter is { } router)
                     activity.AttachNavigationInput(router);
-                else
+#else
+                activity.OverlayDismissRequested = page.TryDismissOverlay;
 #endif
-                    activity.OverlayDismissRequested = page.TryDismissOverlay;
                 activity.SetPlayerOnLockScreen(page.ShowOnLockScreen);
                 page.SetWindowVisible(activity.IsPlayerVisible);
                 window.Destroying += (_, _) =>
