@@ -105,3 +105,17 @@ internal readonly record struct AdaptivePanelLayout(double Width, double SideWid
 #endif
     }
 }
+
+/// <summary>Editor actions may occupy a workspace rail or the existing inline grid, never both.</summary>
+internal readonly record struct QueueEditorRailLayout(bool Wide, double Left, double Right,
+    double Gap, double Gutter, bool DoneOnRail)
+{
+    internal static QueueEditorRailLayout Resolve(AdaptivePanelLayout layout, bool editing, bool shortWindow, bool external)
+    {
+        if (!editing) return default;
+        if (external) return new(true, 0, 0, 0, 0, shortWindow);
+        if (!layout.IsWide) return default;
+        return new(true, layout.LeftColumnWidth(navigation: false),
+            layout.RightColumnWidth(navigation: false), layout.ColumnSpacing, layout.RailGutter, shortWindow);
+    }
+}
