@@ -9,6 +9,7 @@ internal static partial class Program
     {
         CheckTypedForwardHistory();
         CheckReversiblePrimaryPanels();
+        CheckPreparedLibraryTreeAsync().GetAwaiter().GetResult();
 #if LAVPULSE_OWNED_WORKSPACE
         CheckSharedNavigationInput();
 #endif
@@ -235,6 +236,9 @@ internal static partial class Program
             Laveyana.Maui.UI.Input.UiInputSource.SystemBack), "A failed handler fell through to native Back.");
         CheckCoordinatedInputAsync().GetAwaiter().GetResult();
         CheckManagedPrimaryHistoryAsync().GetAwaiter().GetResult();
+        CheckManagedQueueScopeAsync().GetAwaiter().GetResult();
+        CheckManagedPaletteScopeAsync().GetAwaiter().GetResult();
+        CheckManagedImportScopeAsync().GetAwaiter().GetResult();
     }
 
     private static async Task CheckCoordinatedInputAsync()
@@ -311,15 +315,178 @@ internal static partial class Program
         finally { await input.StopAsync(); }
     }
 
+    private static async Task CheckManagedQueueScopeAsync()
+    {
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("queue-scope-test");
+        var home = key.At("home");
+        var panel = key.At("panel");
+        var playback = key.At("playback");
+        var editor = key.At("editor");
+        var rootPresenter = new TestPrimaryPresenter(key);
+        var queuePresenter = new TestPrimaryPresenter(key);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter, new()
+        { StartPage = home, HomePage = home, HistoryLimit = 2 });
+        bool enabled = true, deleting = false;
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () => false, () => false, () => false, () => false,
+            () => ValueTask.FromResult(false), () =>
+            {
+                if (!deleting) return false;
+                deleting = false;
+                return true;
+            });
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        var childKey = new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("queue-test");
+        var child = service.CreateScope(childKey, queuePresenter,
+            () => enabled && root.Snapshot.Current?.Page.Equals(home) == true,
+            new() { StartPage = playback, HistoryLimit = 2 });
+        try
+        {
+            await root.StartAsync();
+            await child.StartAsync();
+            Require((await child.NavigateAsync(editor)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied,
+                "Queue child failed to open.");
+            deleting = true;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                !deleting && queuePresenter.Visible == "editor", "Back skipped queue deletion mode.");
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                queuePresenter.Visible == "playback" && child.CanGoForward && rootPresenter.Visible == "home",
+                "Queue Back mutated the parent history.");
+            Require((await service.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                queuePresenter.Visible == "editor", "Queue Forward did not reopen its child.");
+            queuePresenter.Fail = true;
+            Require((await child.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                queuePresenter.Visible == "editor" && child.Snapshot.Current?.Page.Equals(editor) == true,
+                "Failed child close changed the committed route.");
+            queuePresenter.Fail = false;
+            await child.BackAsync();
+            await root.NavigateAsync(panel);
+            enabled = false; // Parent commit retires the child's forward branch.
+            await root.BackAsync();
+            Require((await service.ForwardAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                rootPresenter.Visible == "panel" && queuePresenter.Visible == "playback",
+                "Retired queue branch intercepted primary Forward.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private static async Task CheckManagedPaletteScopeAsync()
+    {
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("palette-scope-test");
+        var home = key.At("home");
+        var settings = key.At("settings");
+        var normal = key.At("normal");
+        var editing = key.At("editing");
+        var rootPresenter = new TestPrimaryPresenter(key);
+        var palettePresenter = new TestPrimaryPresenter(key);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter, new()
+        { StartPage = home, HomePage = home, HistoryLimit = 2 });
+        bool enabled = true, dropdown = false;
+        var accepted = new AsyncLocal<string?>();
+        var payloads = new List<string?>();
+        palettePresenter.Preparing = () => payloads.Add(accepted.Value);
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () =>
+            {
+                if (!dropdown) return false; // Palette is a navigation-owned overlay, not a generic dismissal.
+                dropdown = false;
+                return true;
+            }, () => false, () => false, () => false, () => ValueTask.FromResult(false));
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        var child = service.CreateScope(new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("palette-test"),
+            palettePresenter, () => enabled && root.Snapshot.Current?.Page.Equals(settings) == true,
+            new() { StartPage = normal, HistoryLimit = 2 });
+        try
+        {
+            await root.StartAsync();
+            await root.NavigateAsync(settings);
+            await child.StartAsync();
+            await child.NavigateAsync(editing);
+            dropdown = true;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                !dropdown && palettePresenter.Visible == "editing", "Back skipped a palette dropdown.");
+            palettePresenter.Fail = true;
+            accepted.Value = "accepted-colors";
+            var explicitSave = child.BackAsync();
+            accepted.Value = null;
+            Require((await explicitSave).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                palettePresenter.Visible == "editing" && child.Snapshot.Current?.Page.Equals(editing) == true &&
+                payloads[^1] == "accepted-colors", "Failed palette save lost its state or command-local payload.");
+            palettePresenter.Fail = false;
+            Require((await service.BackAsync()).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                palettePresenter.Visible == "normal" && rootPresenter.Visible == "settings" && child.CanGoForward &&
+                payloads[^1] is null, "Palette cancellation left its parent or inherited a failed Save payload.");
+            await service.ForwardAsync();
+            Require(palettePresenter.Visible == "editing", "Palette Forward did not reopen its scope.");
+            await child.BackAsync();
+            await root.BackAsync();
+            enabled = false; // A detached settings panel retires the palette history.
+            await root.ForwardAsync();
+            Require(rootPresenter.Visible == "settings" && palettePresenter.Visible == "normal",
+                "A retired palette branch reopened on a replacement settings panel.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
+    private static async Task CheckManagedImportScopeAsync()
+    {
+        var key = new Laveyana.Maui.UI.Navigation.UiPageKey<string>("import-test");
+        var home = key.At("home");
+        var library = key.At("library");
+        var saved = key.At("saved");
+        var first = key.At("first");
+        var second = key.At("second");
+        var rootPresenter = new TestPrimaryPresenter(key);
+        var importPresenter = new TestPrimaryPresenter(key);
+        var root = new Laveyana.Maui.UI.Navigation.UiNavigationScope(rootPresenter, new()
+        { StartPage = home, HistoryLimit = 2 });
+        bool enabled = true;
+        using var input = new PlayerNavigationInput(new InlinePlayerInputDispatcher(), default,
+            () => true, () => false, () => false, () => false, () => false, () => ValueTask.FromResult(false));
+        var service = input.AttachCoordinator(scope => new Laveyana.Maui.UI.Navigation.UiNavigationService(input.Router, scope), root);
+        var child = service.CreateScope(new Laveyana.Maui.UI.Core.UiKey<Laveyana.Maui.UI.Navigation.UiNavigationScope>("import-test"),
+            importPresenter, () => enabled && root.Snapshot.Current?.Page.Equals(library) == true,
+            new() { StartPage = saved, HistoryLimit = 2 });
+        try
+        {
+            await root.StartAsync();
+            await root.NavigateAsync(library);
+            await child.StartAsync();
+            await child.NavigateAsync(first);
+            importPresenter.Fail = true;
+            Require((await child.ReplaceAsync(second)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Failed &&
+                importPresenter.Visible == "first" && child.Snapshot.Current?.Page.Equals(first) == true,
+                "Failed import replacement lost the active root.");
+            importPresenter.Fail = false;
+            Require((await child.ReplaceAsync(second)).Status == Laveyana.Maui.UI.Navigation.UiNavigationStatus.Applied &&
+                child.Snapshot.History.Count == 2, "Replacing import lost the saved library entry.");
+            await service.BackAsync();
+            Require(importPresenter.Visible == "saved" && child.CanGoForward && rootPresenter.Visible == "library",
+                "Import Back left the library or lost Forward.");
+            await service.ForwardAsync();
+            Require(importPresenter.Visible == "second", "Import Forward replayed the replaced root.");
+            await service.BackAsync();
+            await service.BackAsync();
+            Require(rootPresenter.Visible == "home", "Exhausted import Back did not return to the parent.");
+            enabled = false;
+            await service.ForwardAsync();
+            Require(rootPresenter.Visible == "library" && importPresenter.Visible == "saved",
+                "A retired import branch intercepted root Forward.");
+        }
+        finally { await input.StopAsync(); }
+    }
+
     private sealed class TestPrimaryPresenter(Laveyana.Maui.UI.Navigation.UiPageKey<string> key)
         : Laveyana.Maui.UI.Navigation.IUiNavigationPresenter
     {
         internal string? Visible;
         internal bool Fail;
+        internal Action? Preparing;
 
         public ValueTask<Laveyana.Maui.UI.Navigation.IUiNavigationActivation> PrepareAsync(
             Laveyana.Maui.UI.Navigation.UiNavigationPresentation transition, CancellationToken token)
         {
+            Preparing?.Invoke();
             var next = transition.Next?.Page.Get(key);
             var change = new PlayerPanelActivation<string>(Visible, next,
                 value => { Visible = value; if (Fail) throw new InvalidOperationException("injected presentation failure"); },
@@ -435,5 +602,80 @@ internal static partial class Program
             next => displayed = next, previous => displayed = previous, released.Add))
             close.ApplyOrRestore();
         Require(displayed is null && released.SequenceEqual(new[] { second }), "Closing must retire only the previous panel.");
+    }
+
+    private static async Task CheckPreparedLibraryTreeAsync()
+    {
+        var reads = new List<string>();
+        var liveExpanded = new HashSet<string>(StringComparer.Ordinal) { "root", "expanded" };
+        var oldListing = TrackFolder.FromFiles("old", []);
+        var live = new Dictionary<string, TrackFolder> { ["root"] = oldListing };
+        TrackFolderSource? root = null;
+        var collapsed = new TrackFolderSource("collapsed", "Collapsed",
+            _ => throw new InvalidOperationException("Collapsed folders must remain lazy."));
+        var leaf = new TrackFolderSource("expanded", "Expanded", _ =>
+        {
+            reads.Add("expanded");
+            return Task.FromResult(TrackFolder.FromFiles("Expanded", []) with { Children = [root!] });
+        });
+        root = new("root", "Root", _ =>
+        {
+            reads.Add("root");
+            return Task.FromResult(TrackFolder.FromFiles("Root", []) with { Children = [leaf, collapsed, leaf] });
+        });
+        var prepared = await PreparedLibraryTree.ReadAsync(root, liveExpanded, default);
+        Require(reads.SequenceEqual(new[] { "root", "expanded" }) &&
+            prepared.Listings.Count == 2 && !prepared.Listings.ContainsKey("collapsed") &&
+            prepared.Expanded.SetEquals(liveExpanded) &&
+            !ReferenceEquals(prepared.Expanded, liveExpanded),
+            "Detached folder preparation read a collapsed or repeated folder.");
+        Require(live.Count == 1 && ReferenceEquals(live["root"], oldListing),
+            "Preparing a candidate mutated the published listings.");
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var complete = new TaskCompletionSource<TrackFolder>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = new TrackFolderSource("expanded", "Slow", _ =>
+        {
+            entered.TrySetResult();
+            return complete.Task;
+        });
+        var failingRoot = new TrackFolderSource("root", "Root", _ =>
+            Task.FromResult(TrackFolder.FromFiles("Root", []) with { Children = [slow] }));
+        var pending = PreparedLibraryTree.ReadAsync(failingRoot, liveExpanded, default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Require(!pending.IsCompleted && live.Count == 1 && ReferenceEquals(live["root"], oldListing),
+            "Pending descendant read changed the current tree.");
+        complete.SetException(new IOException("injected folder read failure"));
+        bool failed = false;
+        try { await pending; }
+        catch (IOException) { failed = true; }
+        Require(failed && liveExpanded.SetEquals(new[] { "root", "expanded" }) &&
+            ReferenceEquals(live["root"], oldListing), "Failed descendant read damaged the previous tree.");
+
+        using var cts = new CancellationTokenSource();
+        var late = new TaskCompletionSource<TrackFolder>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelledRoot = new TrackFolderSource("root", "Root", _ => late.Task);
+        var cancelled = PreparedLibraryTree.ReadAsync(cancelledRoot, liveExpanded, cts.Token);
+        cts.Cancel();
+        late.SetResult(TrackFolder.FromFiles("Root", []));
+        bool observed = false;
+        try { await cancelled; }
+        catch (OperationCanceledException) { observed = true; }
+        Require(observed, "A provider that ignored cancellation published a candidate.");
+
+        int calls = 0;
+        var never = new TrackFolderSource("root", "Never", _ =>
+        {
+            calls++;
+            return Task.FromResult(oldListing);
+        });
+        observed = false;
+        try { await PreparedLibraryTree.ReadAsync(never, liveExpanded, cts.Token); }
+        catch (OperationCanceledException) { observed = true; }
+        Require(observed && calls == 0, "A cancelled transition started a folder read.");
+
+        var retry = await PreparedLibraryTree.ReadAsync(root, liveExpanded, default);
+        Require(retry.Listings.Count == 2 && ReferenceEquals(live["root"], oldListing),
+            "A failed or cancelled preparation prevented retry.");
     }
 }

@@ -37,12 +37,25 @@ public sealed partial class MainPage
             library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
             library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,
                 ShowCatalogTrackActionsAsync, OpenArtistAsync);
+#if LAVPULSE_OWNED_WORKSPACE
+            if (_importNavigation is not null)
+            {
+                library.ManagedImportRequested = root => RequestImportAsync(library, root);
+                library.ManagedImportBackRequested = () => TryNavigateBack(Laveyana.Maui.UI.Input.UiInputSource.Control);
+            }
+#endif
             library.ImportFolderOpened += () =>
             {
+#if LAVPULSE_OWNED_WORKSPACE
+                if (library.ManagedImportRequested is not null) return;
+#endif
                 if (!_closed && ReferenceEquals(_view.Panel, library)) RecordOpeningScreen();
             };
             library.ImportFolderClosed += root =>
             {
+#if LAVPULSE_OWNED_WORKSPACE
+                if (library.ManagedImportRequested is not null) return;
+#endif
                 if (!_closed && ReferenceEquals(_view.Panel, library))
                     _forwardNavigation.Push(PlayerRoute.Import(root));
             };

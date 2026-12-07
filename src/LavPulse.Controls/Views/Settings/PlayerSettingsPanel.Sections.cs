@@ -293,7 +293,7 @@ public sealed partial class PlayerSettingsPanel
             choice => Preview(_settings with { Palette = choice }));
         var edit = MixerStyle.Button("Редактор палитры");
         edit.HorizontalOptions = LayoutOptions.Fill;
-        edit.Clicked += (_, _) => TryOpenPaletteEditor();
+        edit.Clicked += (_, _) => RequestPaletteOpen();
         var sections = new VerticalStackLayout
         {
             Spacing = 8,

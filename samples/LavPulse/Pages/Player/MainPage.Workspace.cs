@@ -1,4 +1,5 @@
 #if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.LavPulse.Controls;
 using Laveyana.Maui.UI.Core;
 using Laveyana.Maui.UI.Dispatching;
 using Laveyana.Maui.UI.Navigation;
@@ -17,13 +18,14 @@ public sealed partial class MainPage
 
         var owner = new MauiUiDispatcher(window.Dispatcher);
         var input = new PlayerNavigationInput(owner, _lifetime.Token,
-            () => !_closed, _view.TryDismissActionOverlay,
+            () => !_closed, _view.TryDismissNavigationOverlay,
 #if LAVPULSE_NEXT_SHARED_UI
             _view.TryUnfocusListSearch,
 #else
             static () => false,
 #endif
-            _view.TryNavigateInformationBack, TryNavigatePanelBack, NavigateForwardCoreAsync);
+            _view.TryNavigateInformationBack, TryNavigatePanelBack, NavigateForwardCoreAsync,
+            () => _view.Panel is null && _view.TryDismissQueueTransient());
         UiWorkspaceWindow? workspace = null;
         try
         {
@@ -33,6 +35,9 @@ public sealed partial class MainPage
             _primaryNavigation = input.AttachCoordinator(root => attached.UseNavigation(root, input.Router,
                 new UiNavigationServiceOptions { Capacity = 64 }), primary);
             _navigationInput = input;
+            AttachQueueNavigation(owner, _primaryNavigation);
+            AttachPaletteNavigation(owner, _primaryNavigation);
+            AttachImportNavigation(owner, _primaryNavigation);
             // Admission occurs before native adapters are installed. Any later
             // command is queued behind this initial Home transition.
             _ = ObservePrimaryNavigationAsync(primary.StartAsync(_lifetime.Token));
@@ -51,6 +56,19 @@ public sealed partial class MainPage
         try { _navigationInput?.Dispose(); }
         finally
         {
+            _view.QueueEditingRequest = null;
+            _queueNavigation = null;
+            _queueScopeEnabled = false;
+            _paletteNavigation = null;
+            _paletteScopePanel = null;
+            _importNavigation = null;
+            _importScopePanel = null;
+            if (_view.Panel is TrackLibraryPanel library)
+            {
+                library.ManagedImportRequested = null;
+                library.ManagedImportBackRequested = null;
+            }
+            if (_view.Panel is PlayerSettingsPanel settings) settings.PaletteNavigationRequested = null;
             _navigationInput = null;
             _primaryNavigation = null;
             _view.StopOwnedWorkspaceUpdates();
