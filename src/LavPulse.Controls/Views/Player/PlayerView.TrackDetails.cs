@@ -82,7 +82,7 @@ public sealed partial class PlayerView
     {
         if (_closeTrackDetail is not null || token.IsCancellationRequested
 #if LAVPULSE_OWNED_WORKSPACE
-            || HasSharedMessage
+            || HasSharedActionOverlay
 #endif
             ) return;
         bool radial = content is AnalysisFeedbackMenu;
