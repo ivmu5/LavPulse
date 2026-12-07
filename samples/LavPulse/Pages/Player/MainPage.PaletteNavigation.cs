@@ -43,6 +43,8 @@ public sealed partial class MainPage
             editing == settings.IsPaletteEditorOpen || !settings.CanNavigatePalette ||
             navigation.OutstandingCount != 0) return;
 
+        // A newly requested sibling replaces a retained diagnostic Forward branch.
+        if (editing && IsInformationReplayBase) RetireInformationBranch();
         _paletteRequestPending = true;
         var previousPanel = _paletteScopePanel;
         _paletteScopePanel = settings;
