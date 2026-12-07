@@ -1,3 +1,4 @@
+#if !LAVPULSE_OWNED_WORKSPACE
 using Laveyana.Audio.Playback;
 
 namespace Laveyana.LavPulse;
@@ -70,3 +71,4 @@ internal sealed class PlayerForwardHistory
         internal PlayerRoute Route { get; } = route;
     }
 }
+#endif
