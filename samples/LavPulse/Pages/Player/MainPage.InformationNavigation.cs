@@ -17,6 +17,10 @@ public sealed partial class MainPage
     private View? _informationParent;
     private long _nextInformationEntry;
     private PendingInformation? _pendingInformation;
+    // The coordinator captures the submitting ExecutionContext. A later native Back
+    // must never inherit an explicit Save or cancellation approval.
+    private readonly AsyncLocal<InformationCloseIntent?> _informationCloseIntent = new();
+    private sealed record InformationCloseIntent(View Expected, Func<bool>? Approval, Action? BeforeClosed);
     private sealed record PendingInformation(long Entry, View Candidate, View? Origin);
 
     private bool IsManagedInformationCurrent => _informationNavigation?.Snapshot.Current?.Page.Get(InformationPageKey) is { } id &&
@@ -33,15 +37,14 @@ public sealed partial class MainPage
             new UiNavigationOptions { Mode = UiNavigationMode.History, HistoryLimit = InformationDepthLimit + 1,
                 StartPage = InformationPageKey.At(0L) });
         _view.ManagedInformationOpenRequested = RequestInformationOpen;
+        _view.ManagedInformationCloseRequested = RequestInformationCloseAsync;
     }
 
     private Task<bool>? RequestInformationOpen(View candidate, View? origin, CancellationToken token)
     {
-        // Do not insert managed entries into a legacy editor/result session.
-        // Its existing local stack owns all pages above that editor until it closes.
         if (_closed || !_windowVisible || token.IsCancellationRequested || _pendingInformation is not null ||
             !ReferenceEquals(_view.Panel, origin)) return Task.FromResult(false);
-        if (_view.IsInformationPageOpen && !IsManagedInformationCurrent) return null;
+        if (_view.IsInformationPageOpen && !IsManagedInformationCurrent) return Task.FromResult(false);
         if (_view.HasActionOverlay ||
             _informationNavigation is not { } scope || _primaryNavigation is not { } navigation ||
             navigation.OutstandingCount != 0 || _managedInformationPages.Count >= InformationDepthLimit)
@@ -83,18 +86,36 @@ public sealed partial class MainPage
         }
     }
 
-    private async Task RequestInformationBackAsync(View expected)
+    private Task RequestInformationBackAsync(View expected) =>
+        RequestInformationCloseAsync(expected, null, null, default);
+
+    private async Task<bool> RequestInformationCloseAsync(View expected, Func<bool>? approval, Action? beforeClosed,
+        CancellationToken token)
     {
-        if (_closed || !ReferenceEquals(_view.Panel, expected) || !IsManagedInformationCurrent ||
-            _primaryNavigation is not { } navigation || navigation.OutstandingCount != 0) return;
+        if (_closed || token.IsCancellationRequested || !ReferenceEquals(_view.Panel, expected) ||
+            !IsManagedInformationCurrent || _primaryNavigation is not { } navigation) return false;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         try
         {
-            ReportInformationNavigation(await navigation.ExecuteAsync(new(UiInputAction.Back,
-                UiNavigationTarget.Scope(InformationScopeKey), Source: UiInputSource.Control), _lifetime.Token));
+            Task<UiNavigationOutcome> close;
+            var prior = _informationCloseIntent.Value;
+            try
+            {
+                _informationCloseIntent.Value = new(expected, approval, beforeClosed);
+                close = navigation.ExecuteAsync(new(UiInputAction.Back,
+                    UiNavigationTarget.Scope(InformationScopeKey), Source: UiInputSource.Control), linked.Token);
+            }
+            finally { _informationCloseIntent.Value = prior; }
+            var result = await close;
+            ReportInformationNavigation(result);
+            // Overlay/focus may consume explicit Back without changing the route.
+            return result.Status == UiNavigationStatus.Applied &&
+                !_managedInformationPages.Values.Any(page => ReferenceEquals(page, expected));
         }
         catch (Exception failure)
         {
             if (!_closed) RecordDiagnosticFailure("ui.navigation-information", failure);
+            return false;
         }
     }
 
@@ -129,10 +150,13 @@ public sealed partial class MainPage
 
     private sealed class InformationPresenter(MainPage page, IUiDispatcher owner) : IUiNavigationPresenter
     {
-        private bool CanTransition(UiNavigationPresentation transition)
+        private bool CanTransition(UiNavigationPresentation transition, InformationCloseIntent? intent)
         {
-            if (!page.IsInformationSelected || !page._windowVisible || page._view.HasActionOverlay ||
+            if (!page.IsInformationSelected || page._view.HasActionOverlay ||
                 transition.Next is null) return false;
+            if (!page._windowVisible && !(transition.Action == UiNavigationAction.Back &&
+                intent is { Approval: not null } hiddenClose &&
+                ReferenceEquals(page._view.Panel, hiddenClose.Expected))) return false;
             long next = transition.Next.Page.Get(InformationPageKey);
             long previous = transition.Previous?.Page.Get(InformationPageKey) ?? 0L;
             return transition.Action switch
@@ -151,19 +175,35 @@ public sealed partial class MainPage
 
         public async ValueTask<bool> CanLeaveAsync(UiNavigationPresentation transition, CancellationToken token)
         {
-            bool allowed = false;
-            await owner.InvokeAsync(() => allowed = CanTransition(transition), token).ConfigureAwait(false);
-            return allowed;
+            Task<bool>? pending = null;
+            var intent = page._informationCloseIntent.Value;
+            await owner.InvokeAsync(() =>
+            {
+                if (!CanTransition(transition, intent)) return;
+                if (transition.Action != UiNavigationAction.Back)
+                {
+                    pending = Task.FromResult(true);
+                    return;
+                }
+                if (page._view.Panel is not { } current ||
+                    intent is not null && !ReferenceEquals(current, intent.Expected)) return;
+                pending = intent?.Approval is { } approval
+                    ? Task.FromResult(approval())
+                    : page._view.CanCloseInformationPageAsync(current, token);
+            }, token).ConfigureAwait(false);
+            return pending is not null && await pending.ConfigureAwait(false);
         }
 
         public async ValueTask<IUiNavigationActivation> PrepareAsync(UiNavigationPresentation transition,
             CancellationToken token)
         {
             IUiNavigationActivation? activation = null;
+            // Capture before dispatch: native dispatchers need not flow ExecutionContext.
+            var intent = page._informationCloseIntent.Value;
             await owner.InvokeAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-                if (!CanTransition(transition))
+                if (!CanTransition(transition, intent))
                     throw new InvalidOperationException("Unsupported or stale information route.");
                 long next = transition.Next!.Page.Get(InformationPageKey);
                 long previous = transition.Previous?.Page.Get(InformationPageKey) ?? 0L;
@@ -176,8 +216,14 @@ public sealed partial class MainPage
                         candidate => page.OnInformationClosed(next, candidate));
                 else if (transition.Action == UiNavigationAction.Back &&
                     page._managedInformationPages.TryGetValue(previous, out var current))
+                {
+                    if (intent is not null && (!ReferenceEquals(current, intent.Expected) ||
+                        intent.Approval is { } approval && !approval()))
+                        throw new InvalidOperationException("The explicit information close is no longer valid.");
                     activation = page._view.PrepareInformationPageClose(current,
-                        next == 0 ? page._informationParent : page._managedInformationPages[next], owner);
+                        next == 0 ? page._informationParent : page._managedInformationPages[next], owner,
+                        intent?.BeforeClosed);
+                }
                 else throw new InvalidOperationException("Unsupported information presentation.");
             }, token).ConfigureAwait(false);
             return activation!;

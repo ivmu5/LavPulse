@@ -124,6 +124,10 @@ public sealed partial class MainPage
             _systemPlayback.CommandReceived -= OnSystemPlaybackCommand;
             try { _systemPlayback.Dispose(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            // All navigation operations were joined above; no rollback can now
+            // resurrect a forcibly removed information page.
+            try { while (_view.TryCloseInformationPage()) { } }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             // All implementations Dispose by stopping their integration.
             // Always release the independent audio/library resources as well.
             try { _playback.Dispose(); }

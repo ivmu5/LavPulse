@@ -28,8 +28,11 @@ public sealed partial class PlayerView
     }
 
 #if LAVPULSE_OWNED_WORKSPACE
-    /// <summary>Null means the current legacy editor owns the candidate instead.</summary>
+    /// <summary>Submits an information candidate to the window coordinator.</summary>
     public Func<View, View?, CancellationToken, Task<bool>?>? ManagedInformationOpenRequested { get; set; }
+
+    /// <summary>Submits an exact-page close; a supplied approval applies only to this command.</summary>
+    public Func<View, Func<bool>?, Action?, CancellationToken, Task<bool>>? ManagedInformationCloseRequested { get; set; }
 
     public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationPageOpen(
         View candidate, View? expectedOrigin, Laveyana.Maui.UI.Core.IUiDispatcher owner,
@@ -45,14 +48,15 @@ public sealed partial class PlayerView
 
     /// <summary>Prepares removal of the exact approved page and verifies its covered predecessor.</summary>
     public Laveyana.Maui.UI.Navigation.IUiNavigationActivation PrepareInformationPageClose(
-        View expected, View? expectedPrevious, Laveyana.Maui.UI.Core.IUiDispatcher owner)
+        View expected, View? expectedPrevious, Laveyana.Maui.UI.Core.IUiDispatcher owner,
+        Action? beforeClosed = null)
     {
         var previous = _informationHost.Children.Count > 1
             ? _informationHost.Children[^2] as View : _panelHost.Content;
         if (CurrentInformationPage is not { } page || !ReferenceEquals(page, expected) ||
             !ReferenceEquals(previous, expectedPrevious))
             throw new InvalidOperationException("The information page or its predecessor is no longer current.");
-        return new InformationNavigationActivation(owner, PrepareInformationPagePop(page));
+        return new InformationNavigationActivation(owner, PrepareInformationPagePop(page, beforeClosed));
     }
 #endif
 
@@ -80,7 +84,7 @@ public sealed partial class PlayerView
         return true;
     }
 
-    private InformationPageTransition PrepareInformationPagePop(InformationPage page)
+    private InformationPageTransition PrepareInformationPagePop(InformationPage page, Action? beforeClosed = null)
     {
         var previous = _informationHost.Children.Count > 1
             ? _informationHost.Children[^2] as InformationPage : null;
@@ -131,8 +135,9 @@ public sealed partial class PlayerView
                 else if (_panelHost.Content is { } panel && covered is not null)
                     InformationPageTransition.AfterCommit(() => covered.Restore(panel, () => ReferenceEquals(Panel, panel)));
                 InformationPageTransition.AfterCommit(() => page.Chart?.ReleaseGraphics());
-                InformationPageTransition.AfterCommit(() => page.OnClosed?.Invoke());
+                if (beforeClosed is not null) InformationPageTransition.AfterCommit(beforeClosed);
                 InformationPageTransition.AfterCommit(() => page.ManagedClosed?.Invoke());
+                InformationPageTransition.AfterCommit(() => page.OnClosed?.Invoke());
             },
             validate: () =>
             {
@@ -141,14 +146,44 @@ public sealed partial class PlayerView
             });
     }
 
-    private void PushInformationPage(InformationPage page)
+    private async Task<bool> CloseExactInformationPageAsync(InformationPage page, Func<bool>? approval = null,
+        Action? beforeClosed = null, CancellationToken token = default)
     {
+        if (!ReferenceEquals(CurrentInformationPage, page)) return false;
+#if LAVPULSE_OWNED_WORKSPACE
+        if (page.ManagedBack is not null)
+        {
+            if (ManagedInformationCloseRequested is not { } close) return false;
+            return await close(page, approval, beforeClosed, token);
+        }
+#endif
+        token.ThrowIfCancellationRequested();
+        if (approval is null ? !await CanCloseInformationPageAsync(page, token) : !approval()) return false;
+        token.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(CurrentInformationPage, page)) return false;
         CloseTrackDetail();
         TryDismissActionOverlay();
-        PrepareInformationPagePush(page).Execute();
+        if (!ReferenceEquals(CurrentInformationPage, page)) return false;
+        PrepareInformationPagePop(page, beforeClosed).Execute();
+        return true;
     }
 
-    // Result-bearing pages continue using PushInformationPage until their close protocol is migrated.
+    // Cancellation must unwind only the branch containing this result owner.
+    // Shutdown owns forced removal after the coordinator stops, not while it applies.
+    private async Task CancelInformationBranchAsync(InformationPage ownerPage)
+    {
+        while (_informationHost.Children.Contains(ownerPage) && CurrentInformationPage is { } current)
+        {
+            CloseTrackDetail();
+            TryDismissActionOverlay();
+            if (!ReferenceEquals(CurrentInformationPage, current)) continue;
+            if (!await CloseExactInformationPageAsync(current,
+                () => _informationHost.Children.Contains(ownerPage) && ReferenceEquals(CurrentInformationPage, current)))
+                break;
+        }
+    }
+
+    // All information pages use the same presentation path; results belong to the caller.
     private async Task<bool> PushBrowsableInformationPageAsync(InformationPage page, CancellationToken token,
         Action? opened = null)
     {

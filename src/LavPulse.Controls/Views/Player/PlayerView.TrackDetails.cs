@@ -274,13 +274,25 @@ public sealed partial class PlayerView
     {
         token.ThrowIfCancellationRequested();
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var page = CreateStoragePage(report, () => TryCloseInformationPage(), () => closed.TrySetResult());
-        PushInformationPage(page);
-        try { await closed.Task.WaitAsync(token); }
+        InformationPage? page = null;
+        page = CreateStoragePage(report, () => _ = CloseStorageAsync(), () => closed.TrySetResult());
+        try
+        {
+            if (await PushBrowsableInformationPageAsync(page, token))
+                await closed.Task.WaitAsync(token);
+        }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally
         {
-            if (ReferenceEquals(CurrentInformationPage, page)) TryCloseInformationPage();
+            if (_informationHost.Children.Contains(page))
+                await CancelInformationBranchAsync(page);
+        }
+
+        async Task CloseStorageAsync()
+        {
+            try { if (page is not null) await CloseExactInformationPageAsync(page, token: token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
     }
 

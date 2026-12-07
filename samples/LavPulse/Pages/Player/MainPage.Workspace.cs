@@ -66,6 +66,7 @@ public sealed partial class MainPage
             _importNavigation = null;
             _importScopePanel = null;
             _view.ManagedInformationOpenRequested = null;
+            _view.ManagedInformationCloseRequested = null;
             _informationNavigation = null;
             RetireInformationBranch();
             if (_view.Panel is TrackLibraryPanel library)
