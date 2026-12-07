@@ -43,8 +43,8 @@ public sealed partial class MainPage
             editing == settings.IsPaletteEditorOpen || !settings.CanNavigatePalette ||
             navigation.OutstandingCount != 0) return;
 
-        // A newly requested sibling replaces a retained diagnostic Forward branch.
-        if (editing && IsInformationReplayBase) RetireInformationBranch();
+        // Hide a retained information branch while selecting this sibling.
+        // Retire it only after the actual editor opening commits.
         _paletteRequestPending = true;
         var previousPanel = _paletteScopePanel;
         _paletteScopePanel = settings;
@@ -110,24 +110,27 @@ public sealed partial class MainPage
             CancellationToken token)
         {
             IUiNavigationActivation? activation = null;
+            var acceptance = page._paletteAcceptance.Value;
             await owner.InvokeAsync(() =>
             {
                 if (page._closed || page._paletteScopePanel is not { } settings ||
                     !ReferenceEquals(page._view.Panel, settings) || transition.Next is null)
                     throw new InvalidOperationException("The settings palette is no longer available.");
                 bool next = transition.Next.Page.Get(PalettePageKey);
-                PlayerColors? colors = !next && page._paletteAcceptance.Value is { } acceptance &&
+                PlayerColors? colors = !next && acceptance is not null &&
                     ReferenceEquals(acceptance.Panel, settings) ? acceptance.Colors : null;
                 activation = new PaletteDispatchActivation(page, settings, owner,
-                    settings.PreparePaletteTransition(next, colors));
+                    settings.PreparePaletteTransition(next, colors), next);
             }, token).ConfigureAwait(false);
             return activation!;
         }
     }
 
     private sealed class PaletteDispatchActivation(MainPage page, PlayerSettingsPanel settings,
-        IUiDispatcher owner, IUiNavigationActivation activation) : IUiNavigationActivation
+        IUiDispatcher owner, IUiNavigationActivation activation, bool opening) : IUiNavigationActivation
     {
+        private bool _applied, _disposed;
+
         private async ValueTask OnOwnerAsync(Func<ValueTask> work, CancellationToken token = default)
         {
             ValueTask operation = default;
@@ -140,18 +143,34 @@ public sealed partial class MainPage
             await operation.ConfigureAwait(false);
         }
 
-        public ValueTask ApplyAsync(CancellationToken token) => OnOwnerAsync(() =>
+        public async ValueTask ApplyAsync(CancellationToken token)
         {
-            if (page._closed || !ReferenceEquals(page._view.Panel, settings))
-                throw new InvalidOperationException("The settings screen changed before palette apply.");
-            return activation.ApplyAsync(token);
-        }, token);
+            await OnOwnerAsync(() =>
+            {
+                if (page._closed || !ReferenceEquals(page._view.Panel, settings))
+                    throw new InvalidOperationException("The settings screen changed before palette apply.");
+                return activation.ApplyAsync(token);
+            }, token).ConfigureAwait(false);
+            _applied = true;
+        }
 
-        public ValueTask RollbackAsync() => OnOwnerAsync(() =>
-            page._closed || !ReferenceEquals(page._view.Panel, settings)
-                ? ValueTask.CompletedTask : activation.RollbackAsync());
+        public ValueTask RollbackAsync()
+        {
+            _applied = false;
+            return OnOwnerAsync(activation.RollbackAsync);
+        }
 
-        public ValueTask DisposeAsync() => OnOwnerAsync(activation.DisposeAsync);
+        public async ValueTask DisposeAsync()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { await OnOwnerAsync(activation.DisposeAsync).ConfigureAwait(false); }
+            finally
+            {
+                if (_applied && opening)
+                    await owner.InvokeAsync(() => page.RetireInformationReplayFor(settings)).ConfigureAwait(false);
+            }
+        }
     }
 }
 #endif

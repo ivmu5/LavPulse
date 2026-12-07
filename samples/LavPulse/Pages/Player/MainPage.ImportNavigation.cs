@@ -32,7 +32,6 @@ public sealed partial class MainPage
             navigation.Root.Snapshot.Current?.Page.Get(PrimaryKey) != PrimaryPage.Library ||
             !panel.CanNavigateImport || navigation.OutstandingCount != 0) return;
 
-        if (IsInformationReplayBase) RetireInformationBranch();
         _importRequestPending = true;
         var previousPanel = _importScopePanel;
         _importScopePanel = panel;
@@ -87,22 +86,27 @@ public sealed partial class MainPage
         {
             TrackLibraryPanel? panel = null;
             Task<IUiNavigationActivation>? pending = null;
+            bool opening = false;
             await owner.InvokeAsync(() =>
             {
                 panel = page._importScopePanel;
                 if (page._closed || panel is null || !ReferenceEquals(page._view.Panel, panel) ||
                     transition.Next is null)
                     throw new InvalidOperationException("The library screen is no longer available.");
-                pending = panel.PrepareImportTransitionAsync(transition.Next.Page.Get(ImportPageKey).Folder, token);
+                var folder = transition.Next.Page.Get(ImportPageKey).Folder;
+                opening = folder is not null;
+                pending = panel.PrepareImportTransitionAsync(folder, token);
             }, token).ConfigureAwait(false);
             var activation = await pending!.ConfigureAwait(false);
-            return new ImportDispatchActivation(page, panel!, owner, activation);
+            return new ImportDispatchActivation(page, panel!, owner, activation, opening);
         }
     }
 
     private sealed class ImportDispatchActivation(MainPage page, TrackLibraryPanel panel,
-        IUiDispatcher owner, IUiNavigationActivation activation) : IUiNavigationActivation
+        IUiDispatcher owner, IUiNavigationActivation activation, bool opening) : IUiNavigationActivation
     {
+        private bool _applied, _disposed;
+
         private async ValueTask OnOwnerAsync(Func<ValueTask> work, CancellationToken token = default)
         {
             ValueTask operation = default;
@@ -110,15 +114,34 @@ public sealed partial class MainPage
             await operation.ConfigureAwait(false);
         }
 
-        public ValueTask ApplyAsync(CancellationToken token) => OnOwnerAsync(() =>
+        public async ValueTask ApplyAsync(CancellationToken token)
         {
-            if (page._closed || !ReferenceEquals(page._view.Panel, panel))
-                throw new InvalidOperationException("The library changed before import apply.");
-            return activation.ApplyAsync(token);
-        }, token);
+            await OnOwnerAsync(() =>
+            {
+                if (page._closed || !ReferenceEquals(page._view.Panel, panel))
+                    throw new InvalidOperationException("The library changed before import apply.");
+                return activation.ApplyAsync(token);
+            }, token).ConfigureAwait(false);
+            _applied = true;
+        }
 
-        public ValueTask RollbackAsync() => OnOwnerAsync(activation.RollbackAsync);
-        public ValueTask DisposeAsync() => OnOwnerAsync(activation.DisposeAsync);
+        public ValueTask RollbackAsync()
+        {
+            _applied = false;
+            return OnOwnerAsync(activation.RollbackAsync);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { await OnOwnerAsync(activation.DisposeAsync).ConfigureAwait(false); }
+            finally
+            {
+                if (_applied && opening)
+                    await owner.InvokeAsync(() => page.RetireInformationReplayFor(panel)).ConfigureAwait(false);
+            }
+        }
     }
 }
 #endif

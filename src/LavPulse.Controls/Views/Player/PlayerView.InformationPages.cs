@@ -191,12 +191,9 @@ public sealed partial class PlayerView
     {
         if (!ReferenceEquals(CurrentInformationPage, page)) return false;
 #if LAVPULSE_OWNED_WORKSPACE
-        if (page.ManagedBack is not null)
-        {
-            if (ManagedInformationCloseRequested is not { } close) return false;
-            return await close(page, approval, beforeClosed, token);
-        }
-#endif
+        if (page.ManagedBack is null || ManagedInformationCloseRequested is not { } close) return false;
+        return await close(page, approval, beforeClosed, token);
+#else
         token.ThrowIfCancellationRequested();
         if (approval is null ? !await CanCloseInformationPageAsync(page, token) : !approval()) return false;
         token.ThrowIfCancellationRequested();
@@ -206,6 +203,7 @@ public sealed partial class PlayerView
         if (!ReferenceEquals(CurrentInformationPage, page)) return false;
         PrepareInformationPagePop(page, beforeClosed).Execute();
         return true;
+#endif
     }
 
     // Cancellation must unwind only the branch containing this result owner.
@@ -235,12 +233,15 @@ public sealed partial class PlayerView
             TryDismissActionOverlay();
             if (!ReferenceEquals(Panel, origin)) return false;
 #if LAVPULSE_OWNED_WORKSPACE
-            if (ManagedInformationOpenRequested?.Invoke(page, origin, token) is { } managed)
-                return await managed;
-#endif
+            // A stopped or not-yet-attached coordinator must not create an
+            // untracked information page through the compatibility path.
+            return ManagedInformationOpenRequested?.Invoke(page, origin, token) is { } managed &&
+                await managed;
+#else
             PrepareInformationPagePush(page).Execute();
             opened?.Invoke();
             return true;
+#endif
         }
         finally
         {
