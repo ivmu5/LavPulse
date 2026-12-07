@@ -7,7 +7,9 @@ internal static partial class Program
 {
     private static void CheckWorkspaceNavigationAndDrafts()
     {
+#if !LAVPULSE_OWNED_WORKSPACE
         CheckTypedForwardHistory();
+#endif
         CheckReversiblePrimaryPanels();
         CheckInformationPageTransitions();
         CheckInformationDepartureAsync().GetAwaiter().GetResult();
@@ -871,6 +873,7 @@ internal static partial class Program
     }
 #endif
 
+#if !LAVPULSE_OWNED_WORKSPACE
     private static void CheckTypedForwardHistory()
     {
         var history = new PlayerForwardHistory();
@@ -908,6 +911,8 @@ internal static partial class Program
         history.Clear();
         Require(history.Count == 0 && !history.IsReopening, "Window close retained forward routes.");
     }
+
+#endif
 
     private static void CheckReversiblePrimaryPanels()
     {
