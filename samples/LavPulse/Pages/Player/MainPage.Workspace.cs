@@ -24,9 +24,8 @@ public sealed partial class MainPage
 #else
             static () => false,
 #endif
-            () => !IsManagedInformationCurrent && _view.TryNavigateInformationBack(),
-            () => !IsManagedInformationCurrent && TryNavigatePanelBack(), NavigateForwardCoreAsync,
-            () => _view.Panel is null && _view.TryDismissQueueTransient());
+            static () => false, TryNavigateManagedPanelTransientBack, forward: null,
+            dismissQueueTransient: () => _view.Panel is null && _view.TryDismissQueueTransient());
         UiWorkspaceWindow? workspace = null;
         try
         {
