@@ -508,7 +508,15 @@ public sealed partial class PlayerView
         finally
         {
             FinishEditor(null);
-            if (ReferenceEquals(_trackEditorResult, completion)) _trackEditorResult = null;
+            // If cancellation cleanup could not remove the editor, keep its
+            // result owner until a later successful close. Do not strand a
+            // visible editor whose Cancel and Save handlers can no longer run.
+            if (!_informationHost.Children.Contains(editorPage) &&
+                ReferenceEquals(_trackEditorResult, completion))
+            {
+                _trackEditorResult = null;
+                completion.TrySetResult(null);
+            }
             pageClosed?.Invoke();
         }
     }
