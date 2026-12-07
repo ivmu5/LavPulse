@@ -62,3 +62,59 @@ internal sealed class InformationPageTransition(
         catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
     }
 }
+
+
+/// <summary>Owner-thread leave guard. Approval never closes a page or completes its result.</summary>
+internal sealed class InformationDepartureGuard(Func<bool> isCurrent, Func<bool> hasChanges,
+    Func<CancellationToken, Task<bool>> confirm)
+{
+    internal bool IsPending { get; private set; }
+
+    internal async Task<bool> CanLeaveAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (IsPending || !isCurrent()) return false;
+        if (!hasChanges()) return true;
+        IsPending = true;
+        try
+        {
+            bool accepted = await confirm(token);
+            token.ThrowIfCancellationRequested();
+            return accepted && isCurrent();
+        }
+        finally { IsPending = false; }
+    }
+}
+
+#if LAVPULSE_OWNED_WORKSPACE
+/// <summary>Adapts the reversible information presentation to the library commit contract.</summary>
+internal sealed class InformationNavigationActivation(
+    Laveyana.Maui.UI.Core.IUiDispatcher owner, InformationPageTransition transition)
+    : Laveyana.Maui.UI.Navigation.IUiNavigationActivation
+{
+    private bool _applied, _disposed;
+
+    public ValueTask ApplyAsync(CancellationToken token) => owner.InvokeAsync(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        transition.Apply();
+        _applied = true;
+    }, token);
+
+    public ValueTask RollbackAsync() => owner.InvokeAsync(() =>
+    {
+        _applied = false;
+        transition.Rollback();
+    });
+
+    public ValueTask DisposeAsync() => owner.InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        _disposed = true;
+        // The library calls Rollback on failed/cancelled apply, then always
+        // disposes. A prepared but unapplied candidate must be abandoned too.
+        if (_applied) transition.Commit();
+        else transition.Rollback();
+    });
+}
+#endif
