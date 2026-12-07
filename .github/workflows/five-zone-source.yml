@@ -8,6 +8,7 @@ on:
       - 'samples/LavPulse/**'
       - 'tests/**'
       - '.github/workflows/five-zone-source.yml'
+      - '.github/scripts/check-workspace-mode.py'
 permissions:
   contents: read
 jobs:
@@ -23,8 +24,12 @@ jobs:
             os: windows-2025
           - target: android
             os: ubuntu-24.04
+          - target: ios
+            os: macos-26-intel
+          - target: maccatalyst
+            os: macos-26-intel
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       EnableFiveZoneWorkspace: 'true'
       EnableOwnedWorkspace: 'true'
@@ -36,12 +41,21 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: ivmu5/Laveyana.Maui.UI
-          ref: edb64138c5e89d091352c50c7aacdd17d8a32e86
+          ref: 1498ff0b6480b517c8008fbee7629858835a62d5
           path: .shared-ui-source
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - if: matrix.target != 'ios' && matrix.target != 'maccatalyst'
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - if: matrix.target == 'ios' || matrix.target == 'maccatalyst'
+        uses: actions/setup-dotnet@v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet-apple
+        with:
+          dotnet-version: '10.0.203'
+      - if: matrix.target == 'portable'
+        run: python3 .github/scripts/check-workspace-mode.py
       - if: matrix.target == 'portable'
         run: dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release
       - if: matrix.target == 'windows'
@@ -67,3 +81,23 @@ jobs:
           dotnet build samples/LavPulse/LavPulse.Android.csproj -c Release
           -p:AndroidSdkDirectory="$ANDROID_HOME"
           -p:JavaSdkDirectory="$JAVA_HOME"
+      - if: matrix.target == 'ios' || matrix.target == 'maccatalyst'
+        name: Select Xcode and install workload
+        shell: bash
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.4.1.app/Contents/Developer
+          xcodebuild -version
+          dotnet workload install maui-${{ matrix.target }} --version 10.0.203.1
+      - if: matrix.target == 'ios'
+        run: >-
+          dotnet build samples/LavPulse/LavPulse.csproj -c Release
+          -p:LavPulsePlatform=ios -p:RuntimeIdentifier=iossimulator-x64
+          -p:EnableCodeSigning=false
+      - if: matrix.target == 'ios'
+        name: Launch owned workspace on iPhone simulator
+        run: bash .github/scripts/ios-smoke.sh
+      - if: matrix.target == 'maccatalyst'
+        run: >-
+          dotnet build samples/LavPulse/LavPulse.csproj -c Release
+          -p:LavPulsePlatform=maccatalyst -p:CreatePackage=false
+          -p:EnableCodeSigning=false
