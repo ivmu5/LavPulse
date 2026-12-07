@@ -10,13 +10,17 @@
     <!-- The stable V1 package provides the five-zone geometry and split notification flow. Keep explicit opt-outs for regression comparison. -->
     <EnableFiveZoneWorkspace Condition="'$(EnableFiveZoneWorkspace)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and ('$(LaveyanaMauiUiVersion)' == '0.26.12.3' or $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.1')))">true</EnableFiveZoneWorkspace>
     <DefineConstants Condition="'$(EnableFiveZoneWorkspace)' == 'true'">$(DefineConstants);LAVPULSE_FIVE_ZONE_UI</DefineConstants>
-    <!-- M03b is source-only until AttachOwnedIn is released and device parity is verified. -->
+    <!-- Proposed first package containing AttachOwnedIn and AdoptNotifications.
+         Keep the default pin and opt-in until publication and native acceptance. -->
+    <OwnedWorkspaceMinimumVersion>1.26.12.2</OwnedWorkspaceMinimumVersion>
     <EnableOwnedWorkspace Condition="'$(EnableOwnedWorkspace)' == ''">false</EnableOwnedWorkspace>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVPULSE_OWNED_WORKSPACE</DefineConstants>
   </PropertyGroup>
-  <Target Name="ValidateOwnedWorkspaceSource" BeforeTargets="PrepareForBuild"
+  <Target Name="ValidateOwnedWorkspaceDependencies" BeforeTargets="PrepareForBuild"
           Condition="'$(EnableOwnedWorkspace)' == 'true'">
-    <Error Condition="'$(UseSharedLaveyanaUi)' != 'true' or '$(LaveyanaMauiUiSource)' == ''"
-           Text="EnableOwnedWorkspace requires shared UI and a source checkout with UiWorkspaceFactory.AttachOwnedIn." />
+    <Error Condition="'$(UseSharedLaveyanaUi)' != 'true'"
+           Text="EnableOwnedWorkspace requires UseSharedLaveyanaUi=true." />
+    <Error Condition="'$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '$(OwnedWorkspaceMinimumVersion)'))"
+           Text="EnableOwnedWorkspace requires a compatible source checkout or Laveyana.Maui.UI $(OwnedWorkspaceMinimumVersion) or later (AttachOwnedIn and AdoptNotifications)." />
   </Target>
 </Project>
