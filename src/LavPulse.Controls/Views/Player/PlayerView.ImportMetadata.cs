@@ -437,59 +437,43 @@ public sealed partial class PlayerView
             if (scroll.ScrollY != offsets[selected]) await scroll.ScrollToAsync(0, offsets[selected], animated: false);
         }
         string? committedChoice = null;
-        bool finishing = false;
-        void FinishEditor(string? choice)
-        {
-            if (finishing || !ReferenceEquals(_trackEditorResult, completion)) return;
-            finishing = true;
-            committedChoice = choice;
-            try
-            {
-                // Only OnClosed can acknowledge the result, after the editor's
-                // actual visual removal. A failed pop leaves the draft editable.
-                while (editorPage is not null && _informationHost.Children.Contains(editorPage))
-                {
-                    if (!TryCloseInformationPage()) break;
-                }
-            }
-            catch (Exception failure)
-            {
-                System.Diagnostics.Debug.WriteLine(failure);
-                if (ReferenceEquals(CurrentInformationPage, editorPage))
-                {
-                    try { _ = NotifyActionAsync("Редактор трека", "Не удалось закрыть редактор. " + failure.Message); }
-                    catch (Exception reporting) { System.Diagnostics.Debug.WriteLine(reporting); }
-                }
-            }
-            finally
-            {
-                committedChoice = null;
-                finishing = false;
-            }
-        }
+        Task? savePending = null;
         var departure = new InformationDepartureGuard(
-            () => editorPage is not null && ReferenceEquals(CurrentInformationPage, editorPage) &&
-                ReferenceEquals(_trackEditorResult, completion) && !finishing,
+            () => !token.IsCancellationRequested && editorPage is not null &&
+                ReferenceEquals(CurrentInformationPage, editorPage) && ReferenceEquals(_trackEditorResult, completion),
             () => TrackEditorDrafts.HasChanges(requests, values),
-            cancellation => ConfirmActionAsync("Отменить изменения?", "Изменения в редакторе будут потеряны.",
-                "Отменить изменения", "Продолжить редактирование", cancellation));
+            async cancellation =>
+            {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, cancellation);
+                return await ConfirmActionAsync("Отменить изменения?", "Изменения в редакторе будут потеряны.",
+                    "Отменить изменения", "Продолжить редактирование", linked.Token);
+            });
         async Task RequestCloseEditorAsync()
         {
-            if (editorPage is null) return;
+            if (editorPage is null || savePending is { IsCompleted: false }) return;
+            try { await CloseExactInformationPageAsync(editorPage, token: token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
+        bool CanSave() => !token.IsCancellationRequested && !departure.IsPending && save.IsEnabled &&
+            editorPage is not null && ReferenceEquals(CurrentInformationPage, editorPage) &&
+            ReferenceEquals(_trackEditorResult, completion);
+        async Task SaveEditorAsync()
+        {
             try
             {
-                if (await CanCloseInformationPageAsync(editorPage, token))
-                    FinishEditor(null);
+                if (editorPage is not null)
+                    await CloseExactInformationPageAsync(editorPage, CanSave, () => committedChoice = "save", token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
         cancel.Clicked += async (_, _) => await RequestCloseEditorAsync();
-        save.Clicked += (_, _) =>
+        save.Clicked += async (_, _) =>
         {
-            if (!token.IsCancellationRequested && !departure.IsPending && save.IsEnabled &&
-                ReferenceEquals(CurrentInformationPage, editorPage))
-                FinishEditor("save");
+            if (!CanSave() || savePending is { IsCompleted: false }) return;
+            savePending = SaveEditorAsync();
+            await savePending;
         };
         Refresh();
 
@@ -501,23 +485,31 @@ public sealed partial class PlayerView
             {
                 if (ReferenceEquals(_trackEditorResult, completion)) _trackEditorResult = null;
                 completion.TrySetResult(committedChoice);
-                if (opened) pageClosed?.Invoke();
+                if (opened && editorPage?.ManagedBack is null) pageClosed?.Invoke();
             }
         };
         _trackEditorResult = completion;
         try
         {
-            PushInformationPage(editorPage);
-            opened = true;
-            pageOpened?.Invoke();
+            if (!await PushBrowsableInformationPageAsync(editorPage, token, () =>
+            {
+                opened = true;
+                pageOpened?.Invoke();
+            })) return null;
             return await completion.Task.WaitAsync(token) == "save" ? values : null;
         }
         finally
         {
-            FinishEditor(null);
-            // If cancellation cleanup could not remove the editor, keep its
-            // result owner until a later successful close. Do not strand a
-            // visible editor whose Cancel and Save handlers can no longer run.
+            if (savePending is not null) await savePending;
+            try
+            {
+                if (_informationHost.Children.Contains(editorPage))
+                    await CancelInformationBranchAsync(editorPage);
+            }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+            // Only detached candidates may release an unacknowledged result.
+            // A still-visible cancelled editor can be dismissed by the close
+            // command's cancellation recovery path or by window teardown.
             if (!_informationHost.Children.Contains(editorPage) &&
                 ReferenceEquals(_trackEditorResult, completion))
             {
