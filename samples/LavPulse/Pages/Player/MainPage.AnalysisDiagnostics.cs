@@ -16,8 +16,25 @@ public sealed partial class MainPage
     private void OpenReportMarker(CachedTrack track, long position, TrackMarkMode mode)
     {
         if (_closed || _view.Panel is not null) return;
-        OpenPanel(() => new TrackReportMarkPanel(track, position, mode,
-            mark => AddReportMarkAsync(track, mark), ClosePanel));
+#if LAVPULSE_OWNED_WORKSPACE
+        _ = RequestReportMarkerAsync(track, position, mode);
+#else
+        OpenPanel(() => CreateReportMarkerPanel(track, position, mode));
+#endif
+    }
+
+    private TrackReportMarkPanel CreateReportMarkerPanel(CachedTrack track, long position, TrackMarkMode mode)
+    {
+        TrackReportMarkPanel? panel = null;
+        panel = new(track, position, mode,
+            mark => ReferenceEquals(_view.Panel, panel) && !_closed
+                ? AddReportMarkAsync(track, mark) : Task.FromResult(false),
+            () =>
+            {
+                // A late save completion must never close another screen.
+                if (ReferenceEquals(_view.Panel, panel)) ClosePanel();
+            });
+        return panel;
     }
 
     // Weak keys prevent diagnostic reports from keeping evicted PCM/waveform/artwork objects alive.
