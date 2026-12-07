@@ -42,6 +42,21 @@ public sealed partial class TrackLibraryPanel
 
     private async Task ShowRootAsync(TrackFolderSource root, bool local, bool preservePosition = false, SavedFolders? restore = null)
     {
+        var candidate = await PrepareRootAsync(root, local, preservePosition, restore, _token);
+        PublishRoot(candidate);
+        if (!candidate.PreservePosition && _tree.ScrollY > 0)
+        {
+            try { await _tree.ScrollToAsync(0, 0, animated: false); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
+    }
+
+    private sealed record RootCandidate(TrackFolderSource Root, bool Local, bool PreservePosition,
+        SavedFolders? Restore, PreparedLibraryTree Prepared, List<TreeRow> Rows, TreeRow Selection);
+
+    private async Task<RootCandidate> PrepareRootAsync(TrackFolderSource root, bool local,
+        bool preservePosition, SavedFolders? restore, System.Threading.CancellationToken token)
+    {
         var previous = restore?.Selection ?? (preservePosition ? _selected : null);
         preservePosition |= restore is not null;
         IEnumerable<string> expanded = restore is not null ? restore.Expanded
@@ -49,15 +64,21 @@ public sealed partial class TrackLibraryPanel
 
         // Neither the live rows nor their lookup dictionaries are changed while
         // reading a provider (including restored expanded descendants).
-        var prepared = await PreparedLibraryTree.ReadAsync(root, expanded, _token);
+        var prepared = await PreparedLibraryTree.ReadAsync(root, expanded, token);
         var listing = prepared.Listings[root.Id];
         var row = new TreeRow([root], null) { Expanded = prepared.Expanded.Contains(root.Id) };
         var rows = new List<TreeRow> { row };
         if (row.Expanded)
             rows.AddRange(ExpandedRows(row, listing, prepared.Expanded, prepared.Listings));
         var selection = RestoreSelection(rows, previous) ?? row;
-        _token.ThrowIfCancellationRequested();
+        token.ThrowIfCancellationRequested();
+        return new(root, local, preservePosition, restore, prepared, rows, selection);
+    }
 
+    private void PublishRoot(RootCandidate candidate)
+    {
+        var (root, local, preservePosition, restore, prepared, rows, selection) = candidate;
+        var listing = prepared.Listings[root.Id];
         // Commit on the owner with no asynchronous gap between replacing the
         // model and publishing the corresponding visual rows.
 #if LAVPULSE_NEXT_SHARED_UI
@@ -89,13 +110,6 @@ public sealed partial class TrackLibraryPanel
         _ = ReadFolderSizesAsync(root, listing);
         _heading.Text = local ? "Медиатека" : "Импорт папки";
         _message.Text = listing is { Files.Count: 0, Children.Count: 0 } ? "Нет аудиофайлов MP3." : "";
-        // A native scroll failure is not a failed directory read: the tree has
-        // already committed. Do not lose or misreport the navigation entry.
-        if (!preservePosition && _tree.ScrollY > 0)
-        {
-            try { await _tree.ScrollToAsync(0, 0, animated: false); }
-            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
-        }
     }
 
     private void RestoreFolderScroll()
@@ -105,7 +119,7 @@ public sealed partial class TrackLibraryPanel
         var root = _rows.FirstOrDefault();
         _tree.Dispatcher.Dispatch(async () =>
         {
-            if (_closed || !_local || !ReferenceEquals(root, _rows.FirstOrDefault())) return;
+            if (_closed || !ReferenceEquals(root, _rows.FirstOrDefault())) return;
             double y = TrackListLayout.RestoreScrollOffset(offset, _tree.ContentHeight, _tree.Height);
             if (_tree.ScrollY != y)
             {
