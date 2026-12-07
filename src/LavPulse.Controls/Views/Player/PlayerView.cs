@@ -263,6 +263,17 @@ public sealed partial class PlayerView : Grid
     }
 
     public bool IsQueueEditorOpen => _queue.IsEditing;
+#if LAVPULSE_OWNED_WORKSPACE
+    /// <summary>Routes the editor's open and Done controls to the window navigation owner.</summary>
+    public Action<bool>? QueueEditingRequest
+    {
+        get => _queue.EditorChangeRequested;
+        set => _queue.EditorChangeRequested = value;
+    }
+    public bool CanChangeQueueEditor => _queue.CanChangeEditor;
+    public Action CaptureQueueEditorRestore() => _queue.CaptureEditorRestore();
+    public bool TryDismissQueueTransient() => _queue.ExitDeleteMode() || (!_queue.IsEditing && _queue.DismissDeleteAction());
+#endif
     public bool TryOpenQueueEditor() => Panel is null && _queue.OpenEditor();
     public bool TryNavigateQueueBack() => _queue.ExitDeleteMode() || TryCloseQueueEditor();
     public bool TryCloseQueueEditor() => _queue.CloseEditor() || _queue.DismissDeleteAction();

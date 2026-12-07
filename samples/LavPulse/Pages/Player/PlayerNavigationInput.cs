@@ -19,7 +19,8 @@ internal sealed class PlayerNavigationInput : IDisposable
 
     internal PlayerNavigationInput(IUiDispatcher owner, CancellationToken stopping,
         Func<bool> available, Func<bool> dismissOverlay, Func<bool> dismissFocus,
-        Func<bool> backFromChild, Func<bool> backFromPanel, Func<ValueTask<bool>> forward)
+        Func<bool> backFromChild, Func<bool> backFromPanel, Func<ValueTask<bool>> forward,
+        Func<bool>? dismissQueueTransient = null)
     {
         _owner = owner;
         _stopping = stopping;
@@ -31,6 +32,14 @@ internal sealed class PlayerNavigationInput : IDisposable
         _registrations =
         [
             Register(UiInputLayer.Overlay, UiInputAction.Back, dismissOverlay),
+            Router.Register(UiInputLayer.Focus, (request, token) =>
+            {
+                if (Volatile.Read(ref _disposed) != 0 || _stopping.IsCancellationRequested || !available() || token.IsCancellationRequested)
+                    return ValueTask.FromResult(new UiInputOutcome(UiInputStatus.Cancelled));
+                return ValueTask.FromResult(new UiInputOutcome(request.Action == UiInputAction.Back &&
+                    request.Source != UiInputSource.Control && dismissQueueTransient?.Invoke() == true
+                    ? UiInputStatus.Handled : UiInputStatus.NotHandled));
+            }),
             Register(UiInputLayer.Focus, UiInputAction.Back, dismissFocus),
             Register(UiInputLayer.NestedScope, UiInputAction.Back, backFromPanel),
             Register(UiInputLayer.NestedScope, UiInputAction.Back, backFromChild),

@@ -46,7 +46,7 @@ public sealed partial class MainPage
 
     private bool CanReplayChild(PlayerRoute route) => route.Kind switch
     {
-        PlayerRouteKind.QueueEditor => _view.Panel is null,
+        PlayerRouteKind.QueueEditor => _queueNavigation is null && _view.Panel is null,
         PlayerRouteKind.PaletteEditor => _view.Panel is PlayerSettingsPanel,
         PlayerRouteKind.ImportFolder => _view.Panel is TrackLibraryPanel,
         _ => false
@@ -165,6 +165,9 @@ public sealed partial class MainPage
                 page._forwardNavigation.Clear();
             if (candidate is not null)
             {
+                // Leaving Home retires its editor branch; no stale child Forward can
+                // reopen the editor after returning from a different primary panel.
+                page._queueScopeEnabled = false;
                 page.RunPanelPostCommit(page._view.CommitPrimaryPanel);
                 if (candidate is TrackLibraryPanel library)
                     page.RunPanelPostCommit(() => { _ = library.InitializeAsync(); });

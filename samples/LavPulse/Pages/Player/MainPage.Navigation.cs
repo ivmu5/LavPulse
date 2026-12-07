@@ -57,7 +57,13 @@ public sealed partial class MainPage
     private bool TryNavigatePanelBack()
     {
         ++_informationRequest;
-        if (_view.Panel is null) return _view.TryNavigateQueueBack();
+        if (_view.Panel is null)
+        {
+#if LAVPULSE_OWNED_WORKSPACE
+            if (_queueNavigation is not null) return false; // Managed queue scope owns editor Back.
+#endif
+            return _view.TryNavigateQueueBack();
+        }
         if (_view.Panel is TrackLibraryPanel library && library.TryNavigateBack()) return true;
         if (_view.Panel is PlayerSettingsPanel settings && settings.TryClosePaletteEditor()) return true;
 #if LAVPULSE_OWNED_WORKSPACE
@@ -189,6 +195,9 @@ public sealed partial class MainPage
 
     private void OnQueueEditingChanged(bool editing)
     {
+#if LAVPULSE_OWNED_WORKSPACE
+        if (_queueNavigation is not null) return; // Presenter commits the history, not view events.
+#endif
         if (_closed || !_windowVisible || _view.Panel is not null) return;
         if (editing) RecordOpeningScreen();
         else _forwardNavigation.Push(new(PlayerRouteKind.QueueEditor));
