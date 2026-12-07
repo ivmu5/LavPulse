@@ -10,6 +10,7 @@ internal static partial class Program
         CheckTypedForwardHistory();
         CheckReversiblePrimaryPanels();
         CheckInformationPageTransitions();
+        CheckInformationDepartureAsync().GetAwaiter().GetResult();
         CheckPreparedLibraryTreeAsync().GetAwaiter().GetResult();
 #if LAVPULSE_OWNED_WORKSPACE
         CheckSharedNavigationInput();
@@ -781,4 +782,42 @@ internal static partial class Program
         accepted.Rollback();
         Require(pages.Count == 0 && acknowledged == 2, "Committed retirement was repeated or reversed.");
     }
+
+    private static async Task CheckInformationDepartureAsync()
+    {
+        bool current = true, dirty = false;
+        int prompts = 0;
+        var response = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var guard = new InformationDepartureGuard(() => current, () => dirty, token =>
+        {
+            prompts++;
+            return response.Task.WaitAsync(token);
+        });
+        Require(await guard.CanLeaveAsync(default) && prompts == 0, "A clean page prompted for discard.");
+        dirty = true;
+        var pending = guard.CanLeaveAsync(default);
+        Require(guard.IsPending && !await guard.CanLeaveAsync(default) && prompts == 1,
+            "Repeated Back started concurrent confirmations.");
+        response.SetResult(false);
+        Require(!await pending && !guard.IsPending, "Discard refusal approved a close.");
+        response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pending = guard.CanLeaveAsync(default);
+        current = false;
+        response.SetResult(true);
+        Require(!await pending && !guard.IsPending, "A stale approval was accepted for a replaced page.");
+        current = true;
+        response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cts = new CancellationTokenSource();
+        pending = guard.CanLeaveAsync(cts.Token);
+        cts.Cancel();
+        bool cancelled = false;
+        try { await pending; }
+        catch (OperationCanceledException) { cancelled = true; }
+        Require(cancelled && !guard.IsPending, "Cancellation retained the confirmation gate.");
+        response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pending = guard.CanLeaveAsync(default);
+        response.SetResult(true);
+        Require(await pending && !guard.IsPending, "Confirmation could not be retried after cancellation.");
+    }
+
 }
