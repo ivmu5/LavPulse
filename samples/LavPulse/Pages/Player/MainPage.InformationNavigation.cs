@@ -1,4 +1,5 @@
 #if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Audio.Playback;
 using Laveyana.LavPulse.Controls;
 using Laveyana.Maui.UI.Core;
 using Laveyana.Maui.UI.Input;
@@ -37,12 +38,16 @@ public sealed partial class MainPage
         }
     }
 
-    // Only the settings base supports first-level replay in this stage. Other
-    // supported routes are nested under a still-attached information page.
+    // Keep an empty branch only while its exact parent is still available.
     private bool IsInformationReplayBase => _managedInformationPages.Count == 0 &&
-        _pendingInformation is null && _informationParent is PlayerSettingsPanel settings &&
-        ReferenceEquals(_view.Panel, settings) && !settings.IsPaletteEditorOpen &&
-        _informationNavigation?.Snapshot.Current?.Page.Get(InformationPageKey) == 0L &&
+        _pendingInformation is null && ReferenceEquals(_view.Panel, _informationParent) &&
+        (_informationParent switch
+        {
+            PlayerSettingsPanel settings => !settings.IsPaletteEditorOpen,
+            TrackLibraryPanel library => !library.IsImportFolderOpen,
+            null => !_view.IsQueueEditorOpen,
+            _ => false
+        }) && _informationNavigation?.Snapshot.Current?.Page.Get(InformationPageKey) == 0L &&
         HasInformationReplayNext;
 
     private bool IsInformationSelected => !_closed && (IsManagedInformationCurrent ||
@@ -194,6 +199,71 @@ public sealed partial class MainPage
             _informationReplay.Remove(id);
     }
 
+    private async Task<(View Page, Func<Task>? Initialize)> PrepareCatalogueReplayAsync(
+        InformationReplay replay, CancellationToken token)
+    {
+        View? candidate = null;
+        Func<Task>? initialize = null;
+        void Capture(View view, Func<Task>? work) { candidate = view; initialize = work; }
+        try
+        {
+            var lifetime = _lifetime.Token;
+            bool readOnly = _view.HasTrackEditor;
+            switch (replay)
+            {
+                case InformationReplay.Artist artist:
+                    var profile = await Task.Run(() => _trackStore.ReadArtistProfileAsync(
+                        new ArtistCreditDraft(artist.Name, ArtistId: artist.Id), token), token);
+                    token.ThrowIfCancellationRequested();
+                    if (profile.Id != artist.Id)
+                        throw new InvalidOperationException("Исполнитель больше не доступен в медиатеке.");
+                    await _view.ShowArtistProfilePageAsync(profile, readOnly ? null : EditCatalogTrackAsync,
+                        readOnly ? null : AddCatalogTrackAsync, readOnly ? null : PlayCatalogTrackAsync,
+                        lifetime, CloseInformationPage, readOnly ? null : ShowCatalogTrackActionsAsync,
+                        prepare: Capture);
+                    break;
+                case InformationReplay.Recording recording:
+                    await ShowTrackInfoAsync(await ResolveReplayTrackAsync(recording.LocalPath, token), token, Capture);
+                    break;
+                case InformationReplay.Related related:
+                    var file = await ResolveReplayTrackAsync(related.LocalPath, token);
+                    var (_, family) = await Task.Run(() => _trackStore.ReadRecordingDetailsAsync(file, token), token);
+                    token.ThrowIfCancellationRequested();
+                    await _view.ShowRelatedRecordingsPageAsync(family,
+                        item => RunListActionAsync(() => ShowTrackInfoAsync(item)), CloseInformationPage,
+                        lifetime, related.LocalPath, Capture);
+                    break;
+                default: throw new ArgumentOutOfRangeException(nameof(replay));
+            }
+            token.ThrowIfCancellationRequested();
+            return (candidate ?? throw new InvalidOperationException("Каталог изменился во время перехода."), initialize);
+        }
+        catch
+        {
+            if (candidate is not null) _view.AbandonInformationCandidate(candidate);
+            throw;
+        }
+    }
+
+    private Task<TrackFile> ResolveReplayTrackAsync(string path, CancellationToken token) => Task.Run(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var file = _trackStore.CatalogFiles().FirstOrDefault(item =>
+            string.Equals(item.LocalPath, path, comparison) && File.Exists(item.LocalPath));
+        return file ?? throw new InvalidOperationException("Трек больше не доступен в медиатеке.");
+    }, token);
+
+    private async Task ObserveCatalogueReplayAsync(Func<Task> initialize)
+    {
+        try { await initialize(); }
+        catch (OperationCanceledException) { }
+        catch (Exception failure)
+        {
+            if (!_closed) RecordDiagnosticFailure("ui.navigation-information", failure);
+        }
+    }
+
     private sealed class InformationPresenter(MainPage page, IUiDispatcher owner) : IUiNavigationPresenter
     {
         private bool CanTransition(UiNavigationPresentation transition, InformationCloseIntent? intent)
@@ -253,6 +323,9 @@ public sealed partial class MainPage
             CancellationToken token)
         {
             IUiNavigationActivation? activation = null;
+            Task<(View Page, Func<Task>? Initialize)>? loading = null;
+            View? replayOrigin = null;
+            long replayId = 0;
             // Capture before dispatch: native dispatchers need not flow ExecutionContext.
             var intent = page._informationCloseIntent.Value;
             await owner.InvokeAsync(() =>
@@ -273,6 +346,13 @@ public sealed partial class MainPage
                     page._informationReplay.TryGetValue(next, out var replay))
                 {
                     var origin = page._view.Panel;
+                    if (replay is InformationReplay.Artist or InformationReplay.Recording or InformationReplay.Related)
+                    {
+                        replayOrigin = origin;
+                        replayId = next;
+                        loading = page.PrepareCatalogueReplayAsync(replay, token);
+                        return;
+                    }
                     var candidate = page._view.CreateInformationReplayPage(replay, page.CloseInformationPage);
                     try
                     {
@@ -299,6 +379,33 @@ public sealed partial class MainPage
                 }
                 else throw new InvalidOperationException("Unsupported information presentation.");
             }, token).ConfigureAwait(false);
+            if (loading is not null)
+            {
+                var prepared = await loading.ConfigureAwait(false);
+                try
+                {
+                    await owner.InvokeAsync(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!CanTransition(transition, intent) || !ReferenceEquals(page._view.Panel, replayOrigin))
+                            throw new InvalidOperationException("The catalogue replay origin changed.");
+                        activation = page._view.PrepareInformationPageOpen(prepared.Page, replayOrigin, owner,
+                            view => _ = page.RequestInformationBackAsync(view),
+                            view =>
+                            {
+                                page.OnInformationOpened(replayId, view);
+                                if (prepared.Initialize is { } initialize)
+                                    _ = page.ObserveCatalogueReplayAsync(initialize);
+                            },
+                            view => page.OnInformationClosed(replayId, view));
+                    }, token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    await owner.InvokeAsync(() => page._view.AbandonInformationCandidate(prepared.Page)).ConfigureAwait(false);
+                    throw;
+                }
+            }
             return activation!;
         }
     }
