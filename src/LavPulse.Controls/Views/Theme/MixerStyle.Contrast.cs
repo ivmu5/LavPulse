@@ -84,6 +84,18 @@ internal static partial class MixerStyle
         RefreshContrast(button, binding);
     }
 
+    internal static void ClearButtonIcon(MauiButton button)
+    {
+        if (ContrastBindings.TryGetValue(button, out var binding))
+        {
+            binding.File = null;
+            binding.Property = null;
+            binding.ThemeFallback = false;
+        }
+        button.RemoveDynamicResource(MauiButton.ImageSourceProperty);
+        button.ClearValue(MauiButton.ImageSourceProperty);
+    }
+
     internal static void SetContrastIcon(VisualElement view, BindableProperty property, string file, double luminance)
     {
         bool dark = IconContrast.DarkIcon(luminance, file);
