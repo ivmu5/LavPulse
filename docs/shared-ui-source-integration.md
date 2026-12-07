@@ -1,6 +1,6 @@
 # Using the shared UI
 
-Normal builds use the published Laveyana.Maui.UI 1.26.12.1 packages on all supported targets. The core, Windows and Android package versions are pinned together in [SharedUi.props](../SharedUi.props), imported by MauiPlatforms.props and the portable regression checks. No local library checkout is required.
+Normal builds pin all Laveyana.Maui.UI packages to 1.26.12.3 on all supported targets. The core, Windows and Android package versions are pinned together in [SharedUi.props](../SharedUi.props), imported by MauiPlatforms.props and the portable regression checks. No local library checkout is required.
 
 The shared path includes notifications, HSV picker, display clock, Android frame callback, adaptive layout, list/tree geometry, swipe math, popup placement, marquee and contrast. The adapters retain LavPulse's theme, musical models, gestures and window insets.
 
@@ -16,7 +16,7 @@ The temporary compatibility path can still be selected explicitly with `-p:UseSh
 
 ## Совместная проверка
 
-Штатная сборка и переносимые регрессионные проверки используют опубликованный пакет 1.26.12.1. Общая версия закреплена в SharedUi.props. Для разработки неопубликованных API можно указать абсолютный путь LaveyanaMauiUiSource. Новые общие компоненты включены по умолчанию; временный резервный путь доступен через UseSharedLaveyanaUi=false до проверки на устройствах. Музыкальные модели, DSP и транспорт остаются в LavPulse.
+Штатная сборка и переносимые регрессионные проверки закреплены на версии 1.26.12.3. Общая версия закреплена в SharedUi.props. Для разработки неопубликованных API можно указать абсолютный путь LaveyanaMauiUiSource. Новые общие компоненты включены по умолчанию; временный резервный путь доступен через UseSharedLaveyanaUi=false до проверки на устройствах. Музыкальные модели, DSP и транспорт остаются в LavPulse.
 
 ## Five-zone workspace and split notification flow
 
@@ -129,3 +129,16 @@ Compare against the existing default artifacts: startup/close and reopening, vie
 Предлагаемая первая совместимая версия — 1.26.12.2 (этот PR её не публикует). Текущий pin 1.26.12.1 и старый режим по умолчанию сохраняются. Проверка MSBuild разрешает новый Workspace при подключении совместимых исходников или стабильного пакета не ниже 1.26.12.2. Добавлены проверки допустимых и недопустимых режимов и Apple-сборки из исходников, включая запуск iOS Simulator.
 
 После публикации трёх совместимых пакетов запустите Build and release с `publish_release=false`, `owned_workspace=true`, `candidate_ui_version=1.26.12.2`. Полученные артефакты предназначены для проверки без выпуска LavPulse. Workflow отклоняет параметры проверки при запросе публикации. Сравните запуск, закрытие и повторное открытие, ориентацию, черновики, прокрутку и перетаскивание, уведомления, ввод, спектр и непрерывность воспроизведения со старой сборкой. Отдельный PR изменит pin и режим по умолчанию только после проверки пакетов и устройств; удаление старого LayoutManager последует после этого. Если фактическая версия пакета отличается, необходимо согласовать минимальную версию и тесты.
+
+
+## M03d3 — audited package acceptance (current)
+
+The package pin is now 1.26.12.3, which incorporates the six stabilization fixes recorded in the library audit. All three packages use the same exact version. The source checkout is pinned to the corresponding library master commit `fc119f032ca0daf7b9870c71f9b0fc8ee5bacb50`. Earlier sections document their historical migration steps, not the current dependency pin. The default Workspace remains the legacy implementation until device acceptance.
+
+The Five-zone source integration workflow exercises the owned Workspace against both dependency modes on portable, Windows, Android, iOS simulator and Mac Catalyst targets. In package mode there is no library checkout; package restore/build is the acceptance gate. Windows and Android package jobs also publish downloadable **CI artifacts**, not GitHub releases: a self-contained Windows ZIP and a debug-signed APK. The ordinary Build and release PR workflow checks the existing fallback with the same package version. To try the package path locally use `-p:EnableOwnedWorkspace=true`; to compare, omit it or use `-p:EnableOwnedWorkspace=false`. Do not replace an installed release-signed APK with a debug-signed APK without planning for signature mismatch and preserving user data. Verify the device scenarios from M03d2 before enabling the new mode by default. CI compilation and simulator launch do not establish native UI parity.
+
+## M03d3 — проверка пакетов после аудита (актуально)
+
+Общая версия трёх пакетов закреплена на 1.26.12.3, включающей шесть исправлений аудита. Исходники CI закреплены на соответствующем SHA библиотеки. Предыдущие разделы отражают историю миграции, а не текущую версию зависимости. Старый Workspace пока остаётся режимом по умолчанию до проверки устройств.
+
+Five-zone source integration проверяет новый Workspace в двух режимах зависимостей на переносимой платформе, Windows, Android, iOS Simulator и Mac Catalyst. В режиме пакетов исходники библиотеки не загружаются; обязательна успешная сборка с NuGet. Windows и Android дополнительно формируют артефакты CI (самодостаточный ZIP и APK с отладочной подписью) без выпуска релиза LavPulse. Обычный Build and release проверяет резервную реализацию с теми же пакетами. Для локального сравнения используйте `-p:EnableOwnedWorkspace=true` или `false`. Не заменяйте установленный APK с релизной подписью отладочным без учёта несовместимости подписей и сохранения данных. До активации по умолчанию проверьте сценарии M03d2 на устройствах.

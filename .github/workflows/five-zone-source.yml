@@ -13,10 +13,12 @@ permissions:
   contents: read
 jobs:
   source:
-    name: Five-zone source / ${{ matrix.target }}
+    name: Five-zone / ${{ matrix.dependency }} / ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
+        dependency: [source, package]
+        target: [portable, windows, android, ios, maccatalyst]
         include:
           - target: portable
             os: ubuntu-24.04
@@ -33,15 +35,16 @@ jobs:
     env:
       EnableFiveZoneWorkspace: 'true'
       EnableOwnedWorkspace: 'true'
-      LaveyanaMauiUiSource: ${{ github.workspace }}/.shared-ui-source
+      LaveyanaMauiUiSource: ${{ matrix.dependency == 'source' && format('{0}/.shared-ui-source', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
+      - if: matrix.dependency == 'source'
+        uses: actions/checkout@v6
         with:
           repository: ivmu5/Laveyana.Maui.UI
-          ref: 1498ff0b6480b517c8008fbee7629858835a62d5
+          ref: fc119f032ca0daf7b9870c71f9b0fc8ee5bacb50
           path: .shared-ui-source
           persist-credentials: false
       - if: matrix.target != 'ios' && matrix.target != 'maccatalyst'
@@ -60,8 +63,28 @@ jobs:
         run: dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release
       - if: matrix.target == 'windows'
         run: dotnet workload install maui-windows
-      - if: matrix.target == 'windows'
+      - if: matrix.target == 'windows' && matrix.dependency == 'source'
         run: dotnet build samples/LavPulse/LavPulse.csproj -c Release -p:RuntimeIdentifierOverride=win-x64 -p:Platform=x64
+      - if: matrix.target == 'windows' && matrix.dependency == 'package'
+        name: Publish owned-workspace acceptance build (Windows)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'owned-workspace-windows'
+          dotnet publish samples/LavPulse/LavPulse.csproj -c Release -p:RuntimeIdentifierOverride=win-x64 -p:Platform=x64 -o $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in @('Laveyana.LavPulse.exe', 'Laveyana.LavPulse.Controls.dll', 'coreclr.dll', 'Microsoft.UI.Xaml.dll')) {
+            if (!(Test-Path (Join-Path $out $file))) { throw "Missing $file" }
+          }
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          Compress-Archive -Path "$out\*" -DestinationPath "artifacts/LavPulse-owned-workspace-windows-x64.zip"
+      - if: matrix.target == 'windows' && matrix.dependency == 'package'
+        uses: actions/upload-artifact@v4
+        with:
+          name: owned-workspace-windows
+          path: artifacts/*.zip
+          if-no-files-found: error
+          retention-days: 14
       - if: matrix.target == 'android'
         uses: actions/setup-java@v5
         with:
@@ -76,11 +99,34 @@ jobs:
           -p:AndroidSdkDirectory="$ANDROID_HOME"
           -p:JavaSdkDirectory="$JAVA_HOME"
           -p:AcceptAndroidSDKLicenses=true
-      - if: matrix.target == 'android'
+      - if: matrix.target == 'android' && matrix.dependency == 'source'
         run: >-
           dotnet build samples/LavPulse/LavPulse.Android.csproj -c Release
           -p:AndroidSdkDirectory="$ANDROID_HOME"
           -p:JavaSdkDirectory="$JAVA_HOME"
+      - if: matrix.target == 'android' && matrix.dependency == 'package'
+        name: Publish owned-workspace acceptance build (Android, debug signing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet publish samples/LavPulse/LavPulse.Android.csproj -c Release \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" \
+            -p:AndroidPackageFormats=apk -p:EmbedAssembliesIntoApk=true \
+            -o "$RUNNER_TEMP/owned-workspace-android"
+          apk="$(find "$RUNNER_TEMP/owned-workspace-android" -type f -name '*-Signed.apk' -print -quit)"
+          test -n "$apk"
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$signer"
+          "$signer" verify --print-certs "$apk"
+          mkdir -p artifacts
+          cp "$apk" artifacts/LavPulse-owned-workspace-android-debug-key.apk
+      - if: matrix.target == 'android' && matrix.dependency == 'package'
+        uses: actions/upload-artifact@v4
+        with:
+          name: owned-workspace-android
+          path: artifacts/*.apk
+          if-no-files-found: error
+          retention-days: 14
       - if: matrix.target == 'ios' || matrix.target == 'maccatalyst'
         name: Select Xcode and install workload
         shell: bash
