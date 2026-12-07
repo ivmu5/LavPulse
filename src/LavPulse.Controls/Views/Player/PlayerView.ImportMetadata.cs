@@ -497,7 +497,11 @@ public sealed partial class PlayerView
             {
                 opened = true;
                 pageOpened?.Invoke();
-            })) return null;
+            }))
+            {
+                token.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("Не удалось открыть редактор метаданных. Повторите редактирование.");
+            }
             return await completion.Task.WaitAsync(token) == "save" ? values : null;
         }
         finally
