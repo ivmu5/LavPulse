@@ -27,11 +27,12 @@ public sealed partial class MainPage
         UiWorkspaceWindow? workspace = null;
         try
         {
-            workspace = _view.AttachOwnedWorkspace(window, scope, owner);
-            input.AttachCoordinator(root => workspace.UseNavigation(root, input.Router,
+            var attached = _view.AttachOwnedWorkspace(window, scope, owner);
+            workspace = attached;
+            input.AttachCoordinator(root => attached.UseNavigation(root, input.Router,
                 new UiNavigationServiceOptions { Capacity = 64 }));
             _navigationInput = input;
-            return workspace;
+            return attached;
         }
         catch
         {
