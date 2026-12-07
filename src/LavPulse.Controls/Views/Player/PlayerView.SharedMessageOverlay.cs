@@ -9,6 +9,7 @@ public sealed partial class PlayerView
     private UiOverlayHost? _sharedOverlayHost;
 #if LAVPULSE_SHARED_UI_126124
     private VisualElement? _sharedOverlayRoot;
+    private static readonly WorkspaceVisualOwners<Element, PlayerView> SharedVisualOwners = new();
 #endif
     private UiOverlaySession? _sharedActionSession;
     private bool _sharedActionOpening;
@@ -41,6 +42,7 @@ public sealed partial class PlayerView
 #if LAVPULSE_SHARED_UI_126124
         ArgumentNullException.ThrowIfNull(root);
         host.ModalBackdropOpacity = MenuBackdropOpacity;
+        SharedVisualOwners.Register(root, this);
         _sharedOverlayRoot = root;
 #endif
         _sharedOverlayHost = host;
@@ -56,6 +58,7 @@ public sealed partial class PlayerView
 #endif
         _sharedOverlayHost = null;
 #if LAVPULSE_SHARED_UI_126124
+        if (_sharedOverlayRoot is { } root) SharedVisualOwners.Unregister(root, this);
         _sharedOverlayRoot = null;
 #endif
         try { TryDismissSharedActionOverlay(); }

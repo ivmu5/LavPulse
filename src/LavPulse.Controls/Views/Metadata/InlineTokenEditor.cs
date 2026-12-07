@@ -95,7 +95,12 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
         }
 
 #if LAVPULSE_OWNED_WORKSPACE
+#if LAVPULSE_SHARED_UI_126124
+        // A missing or busy shared host is a refusal, not a second modal.
+        if (!player.CanUseSharedEditorOverlay) return;
+#else
         if (player.CanUseSharedEditorOverlay)
+#endif
         {
             var options = new List<ActionMenuOption>();
             if (index > 0) options.Add(new("left", "← Переместить влево"));
@@ -108,6 +113,7 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
             return;
         }
 #endif
+#if !LAVPULSE_SHARED_UI_126124
         _selected = index;
         string? selected = null;
         void Select(string choice)
@@ -135,6 +141,7 @@ internal sealed class InlineTokenEditor : VerticalStackLayout
             button.Clicked += (_, _) => Select(choice);
             body.Add(button);
         }
+#endif
     }
 
     private void SplitSelected()

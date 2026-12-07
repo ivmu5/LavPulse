@@ -58,6 +58,42 @@ internal static partial class Program
         Require(closes == 1 && failed.Take(true) is null, "A failed wheel close allowed a second selection.");
     }
 
+    private static void CheckWorkspaceVisualOwners()
+    {
+        var registry = new WorkspaceVisualOwners<object, object>();
+        var rootA = new object(); var rootB = new object();
+        var ownerA = new object(); var ownerB = new object();
+        var palette = new object(); var dropdown = new object(); var detached = new object();
+        var parents = new Dictionary<object, object> { [palette] = rootA, [dropdown] = palette };
+        var direct = new Dictionary<object, object>();
+        bool active = true;
+        object? Find(object element) => registry.Find(element, item => parents.GetValueOrDefault(item),
+            item => direct.GetValueOrDefault(item), (_, _) => active);
+        registry.Register(rootA, ownerA);
+        registry.Register(rootB, ownerB);
+        Require(ReferenceEquals(Find(dropdown), ownerA) && Find(detached) is null,
+            "Sibling overlay did not resolve its own workspace or a detached visual found an owner.");
+        bool rejected = false;
+        try { registry.Register(rootA, ownerB); }
+        catch (InvalidOperationException) { rejected = true; }
+        Require(rejected && ReferenceEquals(Find(dropdown), ownerA), "A second owner replaced a live root.");
+        registry.Unregister(rootA, ownerB);
+        Require(ReferenceEquals(Find(dropdown), ownerA), "Unrelated cleanup removed the root owner.");
+        parents[palette] = rootB;
+        Require(ReferenceEquals(Find(dropdown), ownerB), "Reparented visual retained the previous workspace.");
+        active = false;
+        Require(Find(dropdown) is null, "Stopped workspace still resolved an owner.");
+        active = true;
+        direct[palette] = ownerA;
+        Require(ReferenceEquals(Find(dropdown), ownerA), "Direct player ancestry was not preferred.");
+        direct.Clear();
+        registry.Unregister(rootB, ownerB);
+        Require(Find(dropdown) is null, "Unregistered root still resolved its owner.");
+        registry.Register(rootB, ownerA);
+        registry.Unregister(rootB, ownerB);
+        Require(ReferenceEquals(Find(dropdown), ownerA), "Late cleanup removed replacement ownership.");
+    }
+
     private static void CheckEditorOverlayTarget()
     {
         var tokens = new List<string> { "Artist", "Remix" };
@@ -100,6 +136,7 @@ internal static partial class Program
         CheckInformationPageTransitions();
         CheckSharedMessageDecision();
         CheckSharedOverlayCoordinates();
+        CheckWorkspaceVisualOwners();
         CheckEditorOverlayTarget();
         CheckFeedbackOverlaySession();
         CheckInformationDepartureAsync().GetAwaiter().GetResult();
