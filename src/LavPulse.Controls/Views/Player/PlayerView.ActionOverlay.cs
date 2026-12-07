@@ -124,6 +124,10 @@ public sealed partial class PlayerView
 #if LAVPULSE_SHARED_UI_126124
             if (ToSharedOverlayPoint(anchor.Value) is { } point)
                 return ShowSharedChoiceAsync(title, choices, point: point);
+            // No valid root coordinates (for example during rotation): remain
+            // on the managed host and use a centered menu instead of creating
+            // a second input/visual owner.
+            return ShowSharedChoiceAsync(title, choices);
 #endif
         }
 #endif
