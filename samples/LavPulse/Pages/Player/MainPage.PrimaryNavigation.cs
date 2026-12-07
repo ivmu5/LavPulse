@@ -14,6 +14,8 @@ public sealed partial class MainPage
     private UiNavigationService? _primaryNavigation;
     private bool _primaryForwardSuppressed;
     private ReportMarkerRequest? _pendingReportMarker;
+    // Explicit dismiss buttons must not close a different panel if commands queue.
+    private readonly AsyncLocal<View?> _primaryCloseExpected = new();
     private sealed record ReportMarkerRequest(CachedTrack Track, long Position, TrackMarkMode Mode);
 
     private UiNavigationScope CreatePrimaryScope(IUiDispatcher owner) =>
@@ -48,6 +50,27 @@ public sealed partial class MainPage
         }
     }
 
+    private async Task RequestPrimaryCloseAsync(View expected)
+    {
+        if (_closed || !ReferenceEquals(_view.Panel, expected) || _primaryNavigation is not { } navigation) return;
+        try
+        {
+            Task<UiNavigationOutcome> operation;
+            var prior = _primaryCloseExpected.Value;
+            try
+            {
+                _primaryCloseExpected.Value = expected;
+                operation = navigation.Root.BackAsync(_lifetime.Token);
+            }
+            finally { _primaryCloseExpected.Value = prior; }
+            await ObservePrimaryNavigationAsync(operation);
+        }
+        catch (Exception failure)
+        {
+            if (!_closed) RecordDiagnosticFailure("ui.navigation-primary", failure);
+        }
+    }
+
     private async Task RequestReportMarkerAsync(CachedTrack track, long position, TrackMarkMode mode)
     {
         if (_closed || _view.Panel is not null || _pendingReportMarker is not null ||
@@ -59,6 +82,10 @@ public sealed partial class MainPage
         {
             await ObservePrimaryNavigationAsync(navigation.NavigateAsync(PrimaryKey.At(PrimaryPage.ReportMarker),
                 UiNavigationTarget.Root, cancellationToken: _lifetime.Token));
+        }
+        catch (Exception failure)
+        {
+            if (!_closed) RecordDiagnosticFailure("ui.navigation-primary", failure);
         }
         finally
         {
@@ -81,11 +108,13 @@ public sealed partial class MainPage
         public async ValueTask<bool> CanLeaveAsync(UiNavigationPresentation transition, CancellationToken token)
         {
             bool allowed = false;
+            var expected = page._primaryCloseExpected.Value;
             await owner.InvokeAsync(() =>
             {
                 var previous = transition.Previous?.Page.Get(PrimaryKey);
                 var next = transition.Next?.Page.Get(PrimaryKey);
                 allowed = !page._closed && page._windowVisible && !page._view.HasActionOverlay &&
+                    (expected is null || ReferenceEquals(page._view.Panel, expected)) &&
                     previous == page.VisiblePrimaryPage && next is not null &&
                     (previous == next || previous == PrimaryPage.Home || next == PrimaryPage.Home) &&
                     (next != PrimaryPage.Library || !page._pickerOpen) &&
@@ -103,6 +132,7 @@ public sealed partial class MainPage
             CancellationToken token)
         {
             IUiNavigationActivation? prepared = null;
+            var expected = page._primaryCloseExpected.Value;
             await owner.InvokeAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
@@ -110,7 +140,8 @@ public sealed partial class MainPage
                     throw new InvalidOperationException("The primary screen is no longer available.");
                 var next = transition.Next.Page.Get(PrimaryKey);
                 var previous = transition.Previous?.Page.Get(PrimaryKey);
-                if (page.VisiblePrimaryPage != (previous ?? PrimaryPage.Home))
+                if ((expected is not null && !ReferenceEquals(page._view.Panel, expected)) ||
+                    page.VisiblePrimaryPage != (previous ?? PrimaryPage.Home))
                     throw new InvalidOperationException("The displayed screen changed before navigation preparation.");
                 if (next == page.VisiblePrimaryPage)
                 {
