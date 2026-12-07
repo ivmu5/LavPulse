@@ -110,3 +110,22 @@ The owned five-zone path now calculates one value-type geometry snapshot per pro
 ## M03d1 — единый расчёт геометрии
 
 Новый пятизонный режим вычисляет единый снимок геометрии для Grid, боковых секций и отступа компактных уведомлений из одного UiWorkspaceLayout. Удалены повторные измерения зон и лишний метод отступа нового хоста. Прежняя компоновка остаётся для сравнения до публикации совместимого пакета и проверки устройств. Пороги и политика размещения не меняются. Переносимые тесты сравнивают 432 комбинации, четыре некорректных размера и требуют нулевых управляемых аллокаций на 100 000 расчётов. Это не измерение нативного рендеринга.
+
+
+## M03d2 — package acceptance before default activation
+
+The proposed first compatible package is 1.26.12.2 (not published by this PR). The committed pin remains 1.26.12.1 and the new workspace remains opt-in. The dependency guard accepts an explicit compatible source checkout or a stable package version at least 1.26.12.2 with shared UI enabled. A portable MSBuild check exercises accepted and rejected modes. The source workflow now includes the same Apple workload and iOS simulator startup smoke as the regular build, with the owned workspace enabled.
+
+After the library publishes all three compatible packages, run **Build and release** manually with `publish_release=false`, `owned_workspace=true`, and `candidate_ui_version=1.26.12.2`. This produces normal Windows/Android/iOS/Mac Catalyst acceptance artifacts without publishing a LavPulse release. The workflow rejects acceptance overrides when publishing a release. For local builds:
+
+```sh
+dotnet build samples/LavPulse/LavPulse.csproj -c Release -p:RuntimeIdentifierOverride=win-x64 -p:Platform=x64 -p:EnableOwnedWorkspace=true -p:LaveyanaMauiUiVersion=1.26.12.2
+```
+
+Compare against the existing default artifacts: startup/close and reopening, viewport/orientation transitions, navigation and editor drafts, queue drag and scroll, notification progress/compaction, overlay input/focus, spectrum and uninterrupted playback. Only after package and native acceptance should a separate PR change the default pin and mode, then remove the legacy manager. If the eventual compatible library version differs, adjust the minimum and test matrix before activation.
+
+## M03d2 — проверка пакета перед активацией
+
+Предлагаемая первая совместимая версия — 1.26.12.2 (этот PR её не публикует). Текущий pin 1.26.12.1 и старый режим по умолчанию сохраняются. Проверка MSBuild разрешает новый Workspace при подключении совместимых исходников или стабильного пакета не ниже 1.26.12.2. Добавлены проверки допустимых и недопустимых режимов и Apple-сборки из исходников, включая запуск iOS Simulator.
+
+После публикации трёх совместимых пакетов запустите Build and release с `publish_release=false`, `owned_workspace=true`, `candidate_ui_version=1.26.12.2`. Полученные артефакты предназначены для проверки без выпуска LavPulse. Workflow отклоняет параметры проверки при запросе публикации. Сравните запуск, закрытие и повторное открытие, ориентацию, черновики, прокрутку и перетаскивание, уведомления, ввод, спектр и непрерывность воспроизведения со старой сборкой. Отдельный PR изменит pin и режим по умолчанию только после проверки пакетов и устройств; удаление старого LayoutManager последует после этого. Если фактическая версия пакета отличается, необходимо согласовать минимальную версию и тесты.
