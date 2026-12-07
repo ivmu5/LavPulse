@@ -21,9 +21,17 @@ public sealed partial class PlayerView
 
     internal static PlayerView? FindPlayerFor(View view)
     {
+#if LAVPULSE_SHARED_UI_126124
+        return SharedVisualOwners.Find(view, static element => element.Parent,
+            static element => element as PlayerView,
+            (root, player) => ReferenceEquals(player._sharedOverlayRoot, root) &&
+                player._sharedOverlayHost is not null && view.Window is not null &&
+                ReferenceEquals(view.Window, player.Window));
+#else
         for (Element? element = view; element is not null; element = element.Parent)
             if (element is PlayerView player) return player;
         return null;
+#endif
     }
 
     internal bool CanStartFeedback => !_uiFramesSuspended && !HasActionOverlay && _feedbackMenu is null;
@@ -43,16 +51,16 @@ public sealed partial class PlayerView
     {
         if (!CanStartFeedback || !trigger.IsLoaded || trigger.Window != Window || !trigger.IsVisible)
             return false;
+#if LAVPULSE_CAPTURED_POINTER_OVERLAYS
+        return await ShowSharedFeedbackMenuAsync(trigger, menu, held);
+#else
 #if LAVPULSE_OWNED_WORKSPACE
-        if (_sharedOverlayHost is not null
-#if !LAVPULSE_CAPTURED_POINTER_OVERLAYS
-            && !held
-#endif
-            )
+        if (_sharedOverlayHost is not null && !held)
             return await ShowSharedFeedbackMenuAsync(trigger, menu, held);
 #endif
         await ShowTrackDetailAsync(menu, heading, CancellationToken.None, feedbackTrigger: trigger);
         return true;
+#endif
     }
 
     internal void UpdateHeldFeedback(View trigger, AnalysisFeedbackMenu menu, PointF local, bool commit)
@@ -113,18 +121,24 @@ public sealed partial class PlayerView
         }
     }
 
+#if !LAVPULSE_SHARED_UI_126124
     internal Task ShowTokenMenuAsync(View trigger, View content, string heading) =>
         ShowTrackDetailAsync(content, heading, CancellationToken.None, 260, 310, GetDropdownAnchor(trigger));
+#endif
 
     internal Task ShowListSettingsAsync(View trigger, View content, string heading, double height)
     {
-#if LAVPULSE_OWNED_WORKSPACE && (WINDOWS || MACCATALYST || LAVPULSE_ADAPTIVE_OVERLAYS)
+#if LAVPULSE_ADAPTIVE_OVERLAYS
+        return ShowSharedEditorDetailAsync(trigger, content, heading, 350, height, CancellationToken.None);
+#else
+#if LAVPULSE_OWNED_WORKSPACE && (WINDOWS || MACCATALYST)
         if (CanUseSharedEditorOverlay)
             return ShowSharedEditorDetailAsync(trigger, content, heading, 350, height, CancellationToken.None);
 #endif
         // Older package builds keep the existing mobile bottom sheet.
         return ShowTrackDetailAsync(content, heading, CancellationToken.None, 350, height,
             dismissOutside: true, settingsTrigger: trigger);
+#endif
     }
 
     private bool RequestCloseTrackDetail()
