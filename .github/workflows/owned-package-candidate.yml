@@ -48,15 +48,38 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # setup-dotnet installs .NET 10 but does not select it over a
+      # preinstalled .NET 11 SDK. Use the same SDK policy for both trees.
+      - name: Select the candidate SDK before installing workloads
+        shell: pwsh
+        run: |
+          if (Test-Path global.json) {
+            $app = Get-Content global.json -Raw | ConvertFrom-Json
+            $library = Get-Content .shared-ui-source/global.json -Raw | ConvertFrom-Json
+            if ($app.sdk.version -ne $library.sdk.version -or $app.sdk.rollForward -ne $library.sdk.rollForward -or $app.sdk.allowPrerelease -ne $library.sdk.allowPrerelease) {
+              throw 'Application and candidate SDK policies differ'
+            }
+          } else {
+            Copy-Item .shared-ui-source/global.json global.json
+          }
+          $appSdk = dotnet --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location .shared-ui-source
+          try {
+            $librarySdk = dotnet --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { Pop-Location }
+          if ($appSdk -ne $librarySdk -or $appSdk -notmatch '^10\.') { throw "SDK mismatch: $appSdk / $librarySdk" }
+          Write-Host "Both trees use SDK $appSdk"
       - if: matrix.target == 'windows'
-        run: dotnet workload install maui-windows
+        run: dotnet workload install maui-windows --skip-manifest-update
       - if: matrix.target == 'android'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
       - if: matrix.target == 'android'
-        run: dotnet workload install maui-android
+        run: dotnet workload install maui-android --skip-manifest-update
       - name: Pack exact candidate and isolate package consumption
         run: python .github/scripts/check-owned-package-candidate.py prepare ${{ matrix.target }}
       - if: matrix.target == 'portable'
