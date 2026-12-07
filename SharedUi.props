@@ -21,10 +21,11 @@
     <EnableSharedUi126124 Condition="'$(EnableSharedUi126124)' == '' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.4'))">true</EnableSharedUi126124>
     <EnableSharedUi126124 Condition="'$(EnableSharedUi126124)' == ''">false</EnableSharedUi126124>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(EnableSharedUi126124)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_UI_126124</DefineConstants>
-    <!-- Source-only until the adaptive overlay contract has a published package. -->
+    <!-- A published compatible package enables the new APIs; source candidates explicitly opt in. -->
+    <EnableSharedAdaptiveOverlays Condition="'$(EnableSharedAdaptiveOverlays)' == '' and '$(EnableSharedUi126124)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.5'))">true</EnableSharedAdaptiveOverlays>
     <EnableSharedAdaptiveOverlays Condition="'$(EnableSharedAdaptiveOverlays)' == ''">false</EnableSharedAdaptiveOverlays>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedAdaptiveOverlays)' == 'true'">$(DefineConstants);LAVPULSE_ADAPTIVE_OVERLAYS</DefineConstants>
-    <!-- Source-only until the captured-pointer contract has a published package. -->
+    <EnableSharedCapturedPointerOverlays Condition="'$(EnableSharedCapturedPointerOverlays)' == '' and '$(EnableSharedAdaptiveOverlays)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.5'))">true</EnableSharedCapturedPointerOverlays>
     <EnableSharedCapturedPointerOverlays Condition="'$(EnableSharedCapturedPointerOverlays)' == ''">false</EnableSharedCapturedPointerOverlays>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedCapturedPointerOverlays)' == 'true'">$(DefineConstants);LAVPULSE_CAPTURED_POINTER_OVERLAYS</DefineConstants>
   </PropertyGroup>
@@ -36,9 +37,9 @@
            Text="EnableOwnedWorkspace requires a compatible source checkout or Laveyana.Maui.UI $(OwnedWorkspaceMinimumVersion) or later (AttachOwnedIn and AdoptNotifications)." />
     <Error Condition="'$(EnableSharedUi126124)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.4'))"
            Text="EnableSharedUi126124 requires a compatible source checkout or Laveyana.Maui.UI 1.26.12.4 or later." />
-    <Error Condition="'$(EnableSharedAdaptiveOverlays)' == 'true' and ('$(LaveyanaMauiUiSource)' == '' or '$(EnableSharedUi126124)' != 'true')"
-           Text="EnableSharedAdaptiveOverlays requires the compatible source checkout and EnableSharedUi126124=true." />
-    <Error Condition="'$(EnableSharedCapturedPointerOverlays)' == 'true' and ('$(LaveyanaMauiUiSource)' == '' or '$(EnableSharedAdaptiveOverlays)' != 'true')"
-           Text="EnableSharedCapturedPointerOverlays requires the compatible source checkout and EnableSharedAdaptiveOverlays=true." />
+    <Error Condition="'$(EnableSharedAdaptiveOverlays)' == 'true' and ('$(EnableSharedUi126124)' != 'true' or ('$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.5'))))"
+           Text="EnableSharedAdaptiveOverlays requires a compatible source checkout or package 1.26.12.5 or later, and EnableSharedUi126124=true." />
+    <Error Condition="'$(EnableSharedCapturedPointerOverlays)' == 'true' and ('$(EnableSharedAdaptiveOverlays)' != 'true' or ('$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.5'))))"
+           Text="EnableSharedCapturedPointerOverlays requires a compatible source checkout or package 1.26.12.5 or later, and EnableSharedAdaptiveOverlays=true." />
   </Target>
 </Project>
