@@ -1,0 +1,154 @@
+#if LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Overlays;
+
+namespace Laveyana.LavPulse.Controls;
+
+public sealed partial class PlayerView
+{
+    private async Task<string?> ShowSharedChoiceAsync(string title, IReadOnlyList<ActionMenuOption> choices,
+        View? trigger = null)
+    {
+        if (HasActionOverlay || _sharedOverlayHost is not { } host || choices.Count == 0) return null;
+        if (trigger is not null && (!trigger.IsLoaded || trigger.Window != Window || !trigger.IsVisible))
+            return null;
+
+        var decision = new SharedMessageDecision();
+        string? selected = null;
+        UiOverlaySession? session = null;
+        var heading = MixerStyle.RoleLabel(title, MixerTextRole.MenuHeading);
+        SemanticProperties.SetDescription(heading, title);
+        SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level1);
+
+        // A compact snapshot avoids observing a mutable source after the menu opens.
+        var items = choices.ToArray();
+        var buttons = new VerticalStackLayout { Spacing = 2 };
+        var subscriptions = new List<(Button Button, EventHandler Handler)>(items.Length);
+        foreach (var item in items)
+        {
+            var button = CreateMenuOption(item);
+            EventHandler clicked = (_, _) =>
+            {
+                if (session is not { } exact || !ReferenceEquals(_sharedActionSession, exact) ||
+                    exact.Completion.IsCompleted) return;
+                try
+                {
+                    if (decision.TryAccept(exact.Close)) selected = item.Value;
+                }
+                catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+            };
+            button.Clicked += clicked;
+            subscriptions.Add((button, clicked));
+            buttons.Add(button);
+        }
+
+        var body = new ScrollView { Content = buttons, VerticalScrollBarVisibility = ScrollBarVisibility.Default };
+        var layout = new Grid
+        {
+            RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)],
+            RowSpacing = 5
+        };
+        layout.Add(heading);
+        layout.Add(body, row: 1);
+
+        // A centered menu retains an explicit Back button; anchored dropdowns
+        // use the host's outside dismissal and follow the element on resize.
+        Button? dismiss = null;
+        if (trigger is null)
+        {
+            dismiss = MixerStyle.Button("Назад", primary: true);
+            dismiss.HorizontalOptions = LayoutOptions.Fill;
+            layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            layout.Add(dismiss, row: 2);
+        }
+
+        var card = new Border();
+        MixerStyle.StyleCard(card, layout);
+        MixerStyle.UseColor(card, BackgroundColorProperty, MixerColor.Overlay);
+        card.Padding = new Thickness(7, 6);
+        void Resize(object? sender, EventArgs args)
+        {
+            double preferred = trigger is { Width: > 0 } && double.IsFinite(trigger.Width)
+                ? Math.Clamp(trigger.Width, 230, 320) : 320;
+            if (double.IsFinite(Width) && Width > 32)
+            {
+                double width = Math.Min(preferred, Width - 32);
+                if (card.WidthRequest != width) card.WidthRequest = width;
+            }
+            if (double.IsFinite(Height) && Height > 32)
+            {
+                double maximum = Height - 32;
+                double headingHeight = double.IsFinite(heading.Height) ? Math.Max(22, heading.Height) : 22;
+                double footer = dismiss is null ? 0 :
+                    (double.IsFinite(dismiss.Height) ? Math.Max(44, dismiss.Height) : 44);
+                double bodyHeight = Math.Max(24, maximum - card.Padding.VerticalThickness -
+                    headingHeight - footer - (dismiss is null ? 5 : 10) - 4);
+                if (card.MaximumHeightRequest != maximum) card.MaximumHeightRequest = maximum;
+                if (body.MaximumHeightRequest != bodyHeight) body.MaximumHeightRequest = bodyHeight;
+            }
+        }
+
+        void Dismiss(object? sender, EventArgs args)
+        {
+            if (session is not { } exact || !ReferenceEquals(_sharedActionSession, exact)) return;
+            try { exact.Close(); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
+
+        _sharedActionOpening = true;
+        try
+        {
+            SizeChanged += Resize;
+            heading.SizeChanged += Resize;
+            if (trigger is not null) trigger.SizeChanged += Resize;
+            if (dismiss is not null)
+            {
+                dismiss.SizeChanged += Resize;
+                dismiss.Clicked += Dismiss;
+            }
+            Resize(null, EventArgs.Empty);
+            session = host.Show(card, new UiOverlayOptions
+            {
+                Anchor = trigger,
+                // Modal keeps keyboard and accessibility focus out of the
+                // underlying screen, as the player's previous menu did.
+                IsModal = true,
+                DismissOnBack = true,
+                DismissOnOutsideTap = true,
+                InitialFocus = subscriptions[0].Button
+            });
+            _sharedActionSession = session;
+            _sharedActionOpening = false;
+            var reason = await session.Completion;
+            return decision.IsAccepted(reason == UiOverlayCloseReason.Programmatic && session.CloseError is null)
+                ? selected : null;
+        }
+        catch (Exception failure)
+        {
+            // A detached anchor or a faulted host must not execute a menu action.
+            System.Diagnostics.Debug.WriteLine(failure);
+            return null;
+        }
+        finally
+        {
+            _sharedActionOpening = false;
+            SizeChanged -= Resize;
+            heading.SizeChanged -= Resize;
+            if (trigger is not null) trigger.SizeChanged -= Resize;
+            if (dismiss is not null)
+            {
+                dismiss.SizeChanged -= Resize;
+                dismiss.Clicked -= Dismiss;
+            }
+            foreach (var (button, clicked) in subscriptions) button.Clicked -= clicked;
+            try
+            {
+                if (session is not null && !session.Completion.IsCompleted) session.Close();
+            }
+            finally
+            {
+                if (ReferenceEquals(_sharedActionSession, session)) _sharedActionSession = null;
+            }
+        }
+    }
+}
+#endif
