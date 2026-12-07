@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as directory:
     ET.ElementTree(tree).write(project, encoding="utf-8")
     clean_env = dict(os.environ)
     for key in ("LaveyanaMauiUiVersion", "EnableOwnedWorkspace", "LaveyanaMauiUiSource", "UseSharedLaveyanaUi",
-                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays", "EnableSharedCapturedPointerOverlays", "EnableSharedOverlayExit"):
+                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays", "EnableSharedCapturedPointerOverlays", "EnableSharedOverlayExit", "EnableSharedGuardDismissal"):
         clean_env.pop(key, None)
     for name, version, enabled, source, shared, five_zone, expected, owned in cases:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
@@ -183,4 +183,29 @@ with tempfile.TemporaryDirectory() as directory:
                                         cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
             if ("LAVPULSE_SHARED_OVERLAY_EXIT" in evaluation.stdout.strip().split(";")) != symbol:
                 raise SystemExit(f"{name}: wrong exit symbol: {evaluation.stdout}")
+        print(f"OK: {name}")
+
+    for name, source, mode, opt_in, expected, symbol in [
+        ("guard dismissal compatible source", "candidate-source", "true", "true", True, True),
+        ("guard dismissal unpublished package rejected", "", "true", "true", False, False),
+        ("guard dismissal excluded from legacy mode", "candidate-source", "false", "true", True, False),
+        ("guard dismissal source defaults off", "candidate-source", "true", "", True, False),
+        ("guard dismissal explicit opt-out", "candidate-source", "true", "false", True, False),
+    ]:
+        args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
+                "-p:LaveyanaMauiUiVersion=1.26.12.5", f"-p:LaveyanaMauiUiSource={source}",
+                "-p:UseSharedLaveyanaUi=true", f"-p:EnableOwnedWorkspace={mode}"]
+        if opt_in:
+            args.append(f"-p:EnableSharedGuardDismissal={opt_in}")
+        result = subprocess.run(args + ["-t:ValidateOwnedWorkspaceDependencies"], cwd=ROOT, env=clean_env,
+                                text=True, capture_output=True)
+        if (result.returncode == 0) != expected:
+            raise SystemExit(f"{name}: unexpected validation {result.returncode}\n{result.stdout}\n{result.stderr}")
+        if not expected and "EnableSharedGuardDismissal requires" not in result.stdout + result.stderr:
+            raise SystemExit(f"{name}: wrong guard dismissal validation error")
+        if expected:
+            evaluation = subprocess.run(args + ["-getProperty:DefineConstants"],
+                                        cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
+            if ("LAVPULSE_SHARED_GUARD_DISMISSAL" in evaluation.stdout.strip().split(";")) != symbol:
+                raise SystemExit(f"{name}: wrong guard dismissal symbol: {evaluation.stdout}")
         print(f"OK: {name}")
