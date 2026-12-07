@@ -1,6 +1,7 @@
 #if LAVPULSE_OWNED_WORKSPACE
 using Laveyana.Maui.UI.Core;
 using Laveyana.Maui.UI.Input;
+using Laveyana.Maui.UI.Navigation;
 
 namespace Laveyana.LavPulse;
 
@@ -21,7 +22,11 @@ internal sealed class PlayerNavigationInput : IDisposable
     {
         _owner = owner;
         _stopping = stopping;
-        Router = new UiInputRouter(owner);
+        // Home is not yet a managed route. A long Back press must still emit Back.
+        Router = new UiNavigationConfigurationBuilder()
+            .Input(bindings => bindings.DisableHold(UiInputGesture.MouseBack)
+                .DisableHold(UiInputGesture.AltLeft))
+            .Build().CreateInputRouter(owner);
         _registrations =
         [
             Register(UiInputLayer.Overlay, UiInputAction.Back, dismissOverlay),

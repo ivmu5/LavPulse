@@ -12,7 +12,7 @@ internal static class WindowsMouseNavigation
     private const int Forward = 2;
     private const nuint SubclassId = 1;
 
-    public static void Attach(NativeWindow window, Func<bool> back, Func<bool> forward)
+    public static void Attach(NativeWindow window, Func<bool> back, Func<bool> forward, Func<bool>? escape = null)
     {
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
         WindowSubclass callback = OnMessage;
@@ -25,7 +25,7 @@ internal static class WindowsMouseNavigation
             {
                 if (args.Handled || args.Key != global::Windows.System.VirtualKey.Escape) return;
                 // Give navigation priority over the shared fullscreen accelerator.
-                if (!args.KeyStatus.WasKeyDown) escapeHandled = back();
+                if (!args.KeyStatus.WasKeyDown) escapeHandled = (escape ?? back)();
                 if (escapeHandled) args.Handled = true;
             };
             root.PreviewKeyDown += key;
