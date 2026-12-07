@@ -27,22 +27,22 @@ public sealed partial class MainPage
         try
         {
 #if LAVPULSE_NEXT_SHARED_UI
-        library.ConfigureSearchMetadata(_library.GetDisplayMetadata);
+            library.ConfigureSearchMetadata(_library.GetDisplayMetadata);
 #endif
-        library.BackgroundScanRequested = StartLibraryNotificationScan;
-        library.ConfigureListActions(_settings,ShowLibraryActionsAsync,ExecuteLibrarySwipeAsync);
-        library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
-        library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,
-            ShowCatalogTrackActionsAsync, OpenArtistAsync);
-        library.ImportFolderOpened += () =>
-        {
-            if (!_closed && ReferenceEquals(_view.Panel, library)) RecordOpeningScreen();
-        };
-        library.ImportFolderClosed += root =>
-        {
-            if (!_closed && ReferenceEquals(_view.Panel, library))
-                _forwardNavigation.Push(PlayerRoute.Import(root));
-        };
+            library.BackgroundScanRequested = StartLibraryNotificationScan;
+            library.ConfigureListActions(_settings,ShowLibraryActionsAsync,ExecuteLibrarySwipeAsync);
+            library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
+            library.ConfigureCatalog(OpenCompositionTreeAsync, EditCatalogTrackAsync, AddCatalogTrackAsync, PlayCatalogTrackAsync,
+                ShowCatalogTrackActionsAsync, OpenArtistAsync);
+            library.ImportFolderOpened += () =>
+            {
+                if (!_closed && ReferenceEquals(_view.Panel, library)) RecordOpeningScreen();
+            };
+            library.ImportFolderClosed += root =>
+            {
+                if (!_closed && ReferenceEquals(_view.Panel, library))
+                    _forwardNavigation.Push(PlayerRoute.Import(root));
+            };
             return library;
         }
         catch
