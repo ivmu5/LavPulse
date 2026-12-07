@@ -19,6 +19,22 @@ internal static partial class Program
             "An unmeasured or invalid root admitted a point menu.");
     }
 
+    private static void CheckEditorOverlayTarget()
+    {
+        var tokens = new List<string> { "Artist", "Remix" };
+        Require(EditorOverlayTarget.IsCurrent(true, 1, tokens, "Remix"),
+            "A valid editor chip was rejected.");
+        Require(!EditorOverlayTarget.IsCurrent(false, 1, tokens, "Remix") &&
+            !EditorOverlayTarget.IsCurrent(true, -1, tokens, "Remix"),
+            "A detached or invalid chip accepted a stale action.");
+        tokens.RemoveAt(0);
+        Require(!EditorOverlayTarget.IsCurrent(true, 1, tokens, "Remix"),
+            "A shifted chip accepted its previous index.");
+        tokens[0] = "Other";
+        Require(!EditorOverlayTarget.IsCurrent(true, 0, tokens, "Remix"),
+            "A changed chip accepted a stale action.");
+    }
+
     private static void CheckSharedMessageDecision()
     {
         var decision = new SharedMessageDecision();
@@ -45,6 +61,7 @@ internal static partial class Program
         CheckInformationPageTransitions();
         CheckSharedMessageDecision();
         CheckSharedOverlayCoordinates();
+        CheckEditorOverlayTarget();
         CheckInformationDepartureAsync().GetAwaiter().GetResult();
         CheckPreparedLibraryTreeAsync().GetAwaiter().GetResult();
 #if LAVPULSE_OWNED_WORKSPACE
