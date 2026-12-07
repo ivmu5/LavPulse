@@ -86,6 +86,28 @@ internal static partial class Program
                     "Library rails narrowed the central view.");
         }
 #endif
+        var compactQueue = new AdaptivePanelLayout(340, 0);
+        var twoColumnQueue = new AdaptivePanelLayout(600, 140, IsTwoColumn: true);
+        var wideQueue = new AdaptivePanelLayout(1120, 184);
+        foreach (var layout in new[] { compactQueue, twoColumnQueue, wideQueue })
+        foreach (bool editing in new[] { false, true })
+        foreach (bool shortWindow in new[] { false, true })
+        foreach (bool external in new[] { false, true })
+        {
+            var editor = QueueEditorRailLayout.Resolve(layout, editing, shortWindow, external);
+            bool wide = editing && (external || layout.IsWide);
+            Require(editor.Wide == wide && editor.DoneOnRail == (wide && shortWindow),
+                "Queue editor actions or Done changed visibility on a layout transition.");
+            if (!editing || external || !layout.IsWide)
+                Require(editor.Left == 0 && editor.Right == 0 && editor.Gap == 0 && editor.Gutter == 0,
+                    "Queue editor reserved duplicate internal rail space.");
+            else
+                Require(editor.Left == layout.LeftColumnWidth(navigation: false) &&
+                    editor.Right == layout.RightColumnWidth(navigation: false) &&
+                    editor.Gap == layout.ColumnSpacing && editor.Gutter == layout.RailGutter,
+                    "Queue editor lost its compact/inline fallback.");
+        }
+
         const int measurements = 100_000;
         _ = PlayerWorkspaceBounds.Measure(400, 800, 12, 14);
         long start = Stopwatch.GetTimestamp();
