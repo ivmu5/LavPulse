@@ -44,10 +44,16 @@ public sealed partial class PlayerView
         _sharedOverlayRoot = root;
 #endif
         _sharedOverlayHost = host;
+#if LAVPULSE_SHARED_OVERLAY_EXIT
+        SetSharedExitClock(!_uiFramesSuspended);
+#endif
     }
 
     private void StopSharedOverlayHost()
     {
+#if LAVPULSE_SHARED_OVERLAY_EXIT
+        SetSharedExitClock(false);
+#endif
         _sharedOverlayHost = null;
 #if LAVPULSE_SHARED_UI_126124
         _sharedOverlayRoot = null;
@@ -184,6 +190,9 @@ public sealed partial class PlayerView
             session = host.Show(card, new UiOverlayOptions
             {
                 IsModal = true, DismissOnBack = true, DismissOnOutsideTap = false,
+#if LAVPULSE_SHARED_OVERLAY_EXIT
+                ExitFadeSeconds = SharedExitFadeSeconds,
+#endif
                 InitialFocus = (VisualElement?)dismiss ?? confirm
             });
             _sharedActionSession = session;

@@ -135,6 +135,9 @@ public sealed partial class PlayerView
                 IsModal = true,
                 DismissOnBack = true,
                 DismissOnOutsideTap = true,
+#if LAVPULSE_SHARED_OVERLAY_EXIT
+                ExitFadeSeconds = SharedExitFadeSeconds,
+#endif
                 InitialFocus = subscriptions[0].Button
             });
             _sharedActionSession = session;

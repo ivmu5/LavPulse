@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as directory:
     ET.ElementTree(tree).write(project, encoding="utf-8")
     clean_env = dict(os.environ)
     for key in ("LaveyanaMauiUiVersion", "EnableOwnedWorkspace", "LaveyanaMauiUiSource", "UseSharedLaveyanaUi",
-                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays", "EnableSharedCapturedPointerOverlays"):
+                "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays", "EnableSharedCapturedPointerOverlays", "EnableSharedOverlayExit"):
         clean_env.pop(key, None)
     for name, version, enabled, source, shared, five_zone, expected, owned in cases:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
@@ -157,4 +157,30 @@ with tempfile.TemporaryDirectory() as directory:
                        ("LAVPULSE_SHARED_UI_126124", "LAVPULSE_ADAPTIVE_OVERLAYS", "LAVPULSE_CAPTURED_POINTER_OVERLAYS"))
         if actual != expected:
             raise SystemExit(f"{name}: wrong package mode {actual}, expected {expected}")
+        print(f"OK: {name}")
+
+    for name, source, prior, mode, opt_in, expected, symbol in [
+        ("exit compatible source", "candidate-source", "true", "true", "true", True, True),
+        ("exit unpublished package rejected", "", "true", "true", "true", False, False),
+        ("exit requires point-era API", "candidate-source", "false", "true", "true", False, False),
+        ("exit excluded from legacy mode", "candidate-source", "true", "false", "true", True, False),
+        ("exit source defaults off", "candidate-source", "true", "true", "", True, False),
+    ]:
+        args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
+                "-p:LaveyanaMauiUiVersion=1.26.12.5", f"-p:LaveyanaMauiUiSource={source}",
+                "-p:UseSharedLaveyanaUi=true", f"-p:EnableOwnedWorkspace={mode}",
+                f"-p:EnableSharedUi126124={prior}"]
+        if opt_in:
+            args.append(f"-p:EnableSharedOverlayExit={opt_in}")
+        result = subprocess.run(args + ["-t:ValidateOwnedWorkspaceDependencies"], cwd=ROOT, env=clean_env,
+                                text=True, capture_output=True)
+        if (result.returncode == 0) != expected:
+            raise SystemExit(f"{name}: unexpected validation {result.returncode}\n{result.stdout}\n{result.stderr}")
+        if not expected and "EnableSharedOverlayExit requires" not in result.stdout + result.stderr:
+            raise SystemExit(f"{name}: wrong exit validation error")
+        if expected:
+            evaluation = subprocess.run(args + ["-getProperty:DefineConstants"],
+                                        cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
+            if ("LAVPULSE_SHARED_OVERLAY_EXIT" in evaluation.stdout.strip().split(";")) != symbol:
+                raise SystemExit(f"{name}: wrong exit symbol: {evaluation.stdout}")
         print(f"OK: {name}")

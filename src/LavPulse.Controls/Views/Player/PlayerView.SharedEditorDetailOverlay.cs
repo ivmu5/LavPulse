@@ -71,7 +71,11 @@ public sealed partial class PlayerView
 #if LAVPULSE_ADAPTIVE_OVERLAYS && (ANDROID || IOS)
                 Placement = UiOverlayPlacementMode.AdaptiveBottomSheet,
 #endif
-                DismissOnOutsideTap = true, InitialFocus = close
+                DismissOnOutsideTap = true,
+#if LAVPULSE_SHARED_OVERLAY_EXIT
+                ExitFadeSeconds = SharedExitFadeSeconds,
+#endif
+                InitialFocus = close
             });
             _sharedActionSession = session;
             _sharedActionOpening = false;

@@ -28,6 +28,9 @@
     <EnableSharedCapturedPointerOverlays Condition="'$(EnableSharedCapturedPointerOverlays)' == '' and '$(EnableSharedAdaptiveOverlays)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.5'))">true</EnableSharedCapturedPointerOverlays>
     <EnableSharedCapturedPointerOverlays Condition="'$(EnableSharedCapturedPointerOverlays)' == ''">false</EnableSharedCapturedPointerOverlays>
     <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedCapturedPointerOverlays)' == 'true'">$(DefineConstants);LAVPULSE_CAPTURED_POINTER_OVERLAYS</DefineConstants>
+    <!-- Exit transitions are not yet part of a published package contract. -->
+    <EnableSharedOverlayExit Condition="'$(EnableSharedOverlayExit)' == ''">false</EnableSharedOverlayExit>
+    <DefineConstants Condition="'$(EnableOwnedWorkspace)' == 'true' and '$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedOverlayExit)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_OVERLAY_EXIT</DefineConstants>
   </PropertyGroup>
   <Target Name="ValidateOwnedWorkspaceDependencies" BeforeTargets="PrepareForBuild"
           Condition="'$(EnableOwnedWorkspace)' == 'true'">
@@ -41,5 +44,7 @@
            Text="EnableSharedAdaptiveOverlays requires a compatible source checkout or package 1.26.12.5 or later, and EnableSharedUi126124=true." />
     <Error Condition="'$(EnableSharedCapturedPointerOverlays)' == 'true' and ('$(EnableSharedAdaptiveOverlays)' != 'true' or ('$(LaveyanaMauiUiSource)' == '' and !$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.5'))))"
            Text="EnableSharedCapturedPointerOverlays requires a compatible source checkout or package 1.26.12.5 or later, and EnableSharedAdaptiveOverlays=true." />
+    <Error Condition="'$(EnableSharedOverlayExit)' == 'true' and ('$(LaveyanaMauiUiSource)' == '' or '$(EnableSharedUi126124)' != 'true')"
+           Text="EnableSharedOverlayExit requires a compatible source checkout and EnableSharedUi126124=true." />
   </Target>
 </Project>
