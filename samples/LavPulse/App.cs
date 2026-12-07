@@ -89,8 +89,8 @@ public sealed class App : Application
                 inputWindow = native;
                 native.VisibilityChanged += OnVisibilityChanged;
             }
-            if (native.Content is not Microsoft.UI.Xaml.UIElement root) return;
-            if (nativeInput is not null && ReferenceEquals(inputRoot, root)) return;
+            var root = native.Content as Microsoft.UI.Xaml.UIElement;
+            if (nativeInput is not null && root is not null && ReferenceEquals(inputRoot, root)) return;
             if (nativeInput is { } old)
             {
                 nativeInput = null;
@@ -102,6 +102,7 @@ public sealed class App : Application
                     return;
                 }
             }
+            if (root is null) return;
             try
             {
                 nativeInput = UiWindowsInputAdapter.Attach(window, router);
