@@ -6,12 +6,13 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerView
 {
     private UiOverlaySession? _sharedFeedbackSession;
+    private View? _sharedFeedbackTrigger;
 
-    // Persistent invocation does not own a native press. It can therefore
-    // use the ordinary workspace modal input target without losing capture.
-    private async Task<bool> ShowSharedFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu)
+    // Persistent invocations use a true modal. Held gestures keep the native
+    // source enabled and use the exclusive captured-pointer surface.
+    private async Task<bool> ShowSharedFeedbackMenuAsync(View trigger, AnalysisFeedbackMenu menu, bool held)
     {
-        if (HasActionOverlay || _sharedOverlayHost is not { } host || menu.Parent is not null) return false;
+        if (!CanStartFeedback || _sharedOverlayHost is not { } host || menu.Parent is not null) return false;
         UiOverlaySession? session = null;
 #if LAVPULSE_SHARED_UI_126124
         // Capture the subscribed root: StopSharedOverlayHost clears its field
@@ -28,12 +29,14 @@ public sealed partial class PlayerView
 #else
             var viewport = this;
 #endif
-            if (double.IsFinite(viewport.Width) && viewport.Width > 0)
+            // The captured-pointer host already arranges its visual to the
+            // entire root; only the ordinary modal needs explicit requests.
+            if (!held && double.IsFinite(viewport.Width) && viewport.Width > 0)
             {
                 double width = viewport.Width > 16 ? viewport.Width - 16 : viewport.Width;
                 if (menu.WidthRequest != width) menu.WidthRequest = width;
             }
-            if (double.IsFinite(viewport.Height) && viewport.Height > 0)
+            if (!held && double.IsFinite(viewport.Height) && viewport.Height > 0)
             {
                 double height = viewport.Height > 16 ? viewport.Height - 16 : viewport.Height;
                 if (menu.HeightRequest != height) menu.HeightRequest = height;
@@ -50,6 +53,7 @@ public sealed partial class PlayerView
 
         _sharedActionOpening = true;
         _feedbackMenu = menu;
+        _sharedFeedbackTrigger = trigger;
         try
         {
             SizeChanged += Resize;
@@ -62,14 +66,18 @@ public sealed partial class PlayerView
             menu.Surface.SizeChanged += SyncAnchor;
             menu.AnimationChanged += SyncUiFrames;
             Resize(null, EventArgs.Empty);
-            session = host.Show(menu, new UiOverlayOptions
-            {
-                IsModal = true, DismissOnBack = true, DismissOnOutsideTap = true
-            });
+            session = host.Show(menu,
+#if LAVPULSE_CAPTURED_POINTER_OVERLAYS
+                held
+                    ? new UiOverlayOptions { PointerCaptureOwner = trigger, DismissOnOutsideTap = true }
+                    :
+#endif
+                new UiOverlayOptions { IsModal = true, DismissOnBack = true, DismissOnOutsideTap = true });
             _sharedFeedbackSession = _sharedActionSession = session;
             _sharedActionOpening = false;
             SyncUiFrames();
             var reason = await session.Completion;
+            menu.StopInput();
             return reason == UiOverlayCloseReason.Programmatic && session.CloseError is null;
         }
         finally
@@ -90,7 +98,11 @@ public sealed partial class PlayerView
             }
             finally
             {
-                if (ReferenceEquals(_sharedFeedbackSession, session)) _sharedFeedbackSession = null;
+                if (ReferenceEquals(_sharedFeedbackSession, session))
+                {
+                    _sharedFeedbackSession = null;
+                    _sharedFeedbackTrigger = null;
+                }
                 if (ReferenceEquals(_sharedActionSession, session)) _sharedActionSession = null;
                 if (ReferenceEquals(_feedbackMenu, menu)) _feedbackMenu = null;
                 try { menu.ReleaseGraphics(); }
