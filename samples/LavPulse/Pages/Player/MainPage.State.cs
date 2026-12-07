@@ -10,7 +10,7 @@ public sealed partial class MainPage
         UpdateQueueAnalysis();
         if (IsPlayerVisible)
         {
-            _view.ShowQueue(_queue.Tracks, _queue.Current, _queue.PlayedCount, ReadQueueItem);
+            _view.ShowQueue(_queue.CaptureTracks(), _queue.Current, _queue.PlayedCount, ReadQueueItem);
         }
         UpdateTransport();
     }

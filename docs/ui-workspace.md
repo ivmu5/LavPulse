@@ -30,3 +30,9 @@
 Consecutive additions from the saved library extend one transient notification. It counts only newly queued tracks and retains up to eight recent names. Builds using the pinned source or isolated candidate append folder additions to the same card with one UI update. The published package can merge up to eight names per action into the current card and shows larger folder additions in one summary. Importing external files keeps its own progress and result.
 
 При последовательном добавлении из сохранённой медиатеки обновляется одно обычное уведомление. Оно учитывает только новые треки в очереди и показывает до восьми последних названий. Сборка с закреплёнными исходниками или изолированным кандидатом добавляет папку в ту же карточку за одно обновление интерфейса. Опубликованный пакет объединяет до восьми названий за действие и показывает более крупное добавление одной сводкой. Импорт внешних файлов сохраняет собственную карточку прогресса и результата.
+
+## Queue order / Порядок очереди
+
+The queue publishes a read-only row order for the player and editor. Playback position and metadata refresh reuse that order. Successful additions, removals and moves publish a new order so a current search or sort can rebuild its index. The list retains rows by track identity and reuses the visible views. When a successor change fails, the queue restores its previous order and playback boundary.
+
+Очередь передаёт плееру и редактору снимок порядка треков. Обновление позиции воспроизведения и метаданных использует тот же снимок. После успешного добавления, удаления или перемещения редактор получает новый порядок и обновляет индекс текущего поиска или сортировки. Список переиспользует видимые строки по идентификатору трека. Если не удаётся переключить следующий трек, очередь восстанавливает прежний порядок и границу воспроизведения.

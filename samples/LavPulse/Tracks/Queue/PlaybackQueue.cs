@@ -7,10 +7,13 @@ internal sealed class PlaybackQueue
 {
     private readonly List<TrackFile> _tracks = [];
     private readonly HashSet<TrackFile> _members = [];
+    private IReadOnlyList<TrackFile>? _trackSnapshot;
     private int? _detachedIndex;
     private int NextIndex => _detachedIndex ?? (Current is null ? 0 : PlayedCount + 1);
 
     public IReadOnlyList<TrackFile> Tracks => _tracks;
+    /// <summary>Shares the committed row order with list and search views until the order changes.</summary>
+    public IReadOnlyList<TrackFile> CaptureTracks() => _trackSnapshot ??= Array.AsReadOnly(_tracks.ToArray());
     public TrackFile? Current { get; private set; }
     public int PlayedCount => _detachedIndex ?? (Current is { } track ? Math.Max(0, _tracks.IndexOf(track)) : 0);
     public TrackFile? Next => At(NextIndex);
@@ -38,6 +41,7 @@ internal sealed class PlaybackQueue
                 _detachedIndex = null;
             }
             else _tracks.Add(file);
+            _trackSnapshot = null;
         }
     }
     public bool Contains(TrackFile file) => _members.Contains(file);
@@ -45,6 +49,7 @@ internal sealed class PlaybackQueue
     /// <summary>Removes every row while keeping the active track detached from the queue.</summary>
     public void Clear()
     {
+        if (_tracks.Count != 0) _trackSnapshot = null;
         _tracks.Clear();
         _members.Clear();
         _detachedIndex = Current is null ? null : 0;
@@ -56,6 +61,7 @@ internal sealed class PlaybackQueue
         if (index < 0) return;
         RemoveAt(index);
         _members.Remove(file);
+        _trackSnapshot = null;
         if (Current == file) _detachedIndex = index;
     }
     public void SetCurrent(TrackFile file)
@@ -78,17 +84,28 @@ internal sealed class PlaybackQueue
         if (index < 0) return false;
         var previousNext = Next;
         var previousBoundary = _detachedIndex;
+        CaptureTracks();
         RemoveAt(index);
         if (Current == file) _detachedIndex = index;
-        if ((!refreshSuccessor && ReferenceEquals(previousNext, Next)) || changeNext(Next))
+        bool committed = false;
+        try
         {
-            _members.Remove(file);
-            return true;
+            if ((!refreshSuccessor && ReferenceEquals(previousNext, Next)) || changeNext(Next))
+            {
+                _members.Remove(file);
+                _trackSnapshot = null;
+                committed = true;
+            }
+            return committed;
         }
-
-        _tracks.Insert(index, file);
-        _detachedIndex = previousBoundary;
-        return false;
+        finally
+        {
+            if (!committed)
+            {
+                _tracks.Insert(index, file);
+                _detachedIndex = previousBoundary;
+            }
+        }
     }
 
     /// <summary>Moves any row without restarting playback. Commits only if a changed successor can be armed.</summary>
@@ -108,6 +125,7 @@ internal sealed class PlaybackQueue
 
         var previousNext = Next;
         var previousBoundary = _detachedIndex;
+        CaptureTracks();
         RemoveAt(source);
         _tracks.Insert(position, from);
         if (_detachedIndex is int anchor &&
@@ -115,16 +133,23 @@ internal sealed class PlaybackQueue
         {
             _detachedIndex = anchor + 1;
         }
-        var next = Next;
-        if (ReferenceEquals(previousNext, next) || changeNext(next))
+        bool committed = false;
+        try
         {
-            return true;
+            var next = Next;
+            committed = ReferenceEquals(previousNext, next) || changeNext(next);
+            if (committed) _trackSnapshot = null;
+            return committed;
         }
-
-        _tracks.RemoveAt(position);
-        _tracks.Insert(source, from);
-        _detachedIndex = previousBoundary;
-        return false;
+        finally
+        {
+            if (!committed)
+            {
+                _tracks.RemoveAt(position);
+                _tracks.Insert(source, from);
+                _detachedIndex = previousBoundary;
+            }
+        }
     }
 
     private void RemoveAt(int index)
