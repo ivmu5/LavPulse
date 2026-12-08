@@ -59,6 +59,16 @@ public sealed partial class MainPage
         }
         finally
         {
+            // A control-side failure (for example UpdateQueue) must not restore
+            // the idle budget or discard the worker while audio is still running.
+            if (_worker is { IsCompleted: false } pending)
+            {
+                try { stop.Cancel(); }
+                catch (Exception ex) { RecordDiagnosticFailure("audio.stop", ex); }
+                try { await pending; }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                catch (Exception ex) { RecordDiagnosticFailure("audio.output.cleanup", ex); }
+            }
 #if ANDROID
             _diagnosticPlatformOutput = null;
 #endif
