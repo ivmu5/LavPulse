@@ -102,15 +102,10 @@ public sealed partial class PlayerSettingsPanel
 
     private View CreateSystemSection()
     {
-        var defaults = new PlayerSettings();
-        var visualDelay = Number("Задержка визуализации", "мс", new(0, 1500, defaults.VisualDelayMilliseconds, 10),
-            _settings.VisualDelayMilliseconds, value => _settings = _settings with { VisualDelayMilliseconds = value });
-        var delayHint = MixerStyle.Label("Дополнительная задержка волн и спектра для синхронизации со звуком, в том числе через Bluetooth. " +
-            "Не влияет на воспроизведение аудио.", 11, MixerColor.Muted);
         var sections = new VerticalStackLayout
         {
             Spacing = 8,
-            Children = { Section("Синхронизация со звуком", visualDelay.Row, delayHint), CreateFileAssociationSection() }
+            Children = { CreateVisualDelaySection(), CreateFileAssociationSection() }
         };
 #if ANDROID
         var lockScreen = Toggle("Плеер на экране блокировки", _settings.ShowOnLockScreen,

@@ -21,6 +21,38 @@ internal sealed class PlatformAudioOutput : IAudioOutput
         catch (Exception ex) when (ex is ObjectDisposedException or Java.Lang.IllegalStateException) { return null; }
     }
 
+    // Called at low frequency on a control worker, never from Render.
+    internal (int Id, string Route, long Frame, long Stamp, int? Residual)? ReadPresentationDelay()
+    {
+        if (Volatile.Read(ref _activeTrack) is not { } track) return null;
+        try
+        {
+            using var route = track.RoutedDevice;
+            if (route is null) return null;
+            int type = (int)route.Type;
+            string kind = type switch
+            {
+                7 or 8 or 23 or 26 or 27 or 30 => "Bluetooth (кодек неизвестен)",
+                3 or 4 => "Проводное подключение",
+                11 or 12 or 22 => "USB",
+                2 => "Динамик",
+                _ => route.Type.ToString()
+            };
+            using var timestamp = new AudioTimestamp();
+            if (!track.GetTimestamp(timestamp)) return (route.Id, kind, 0, 0, null);
+            uint head = unchecked((uint)track.PlaybackHeadPosition);
+            long now = Java.Lang.JavaSystem.NanoTime();
+            int? residual = global::Laveyana.LavPulse.Controls.VisualDelayPolicy.EstimateResidual(
+                head, timestamp.FramePosition, timestamp.NanoTime, now, PlaybackFormat.SampleRate);
+            // Reject samples captured across a route change.
+            using var current = track.RoutedDevice;
+            if (current?.Id != route.Id || !ReferenceEquals(track, Volatile.Read(ref _activeTrack))) return null;
+            return (route.Id, kind, timestamp.FramePosition, timestamp.NanoTime, residual);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or Java.Lang.IllegalStateException or Java.Lang.SecurityException)
+        { return null; }
+    }
+
     /// <summary>Runs the blocking Android audio writer on a dedicated thread.</summary>
     public Task PlayAsync(IAudioRenderSource source, CancellationToken token) =>
         Task.Factory.StartNew(() => Play(source, token), token, TaskCreationOptions.LongRunning, TaskScheduler.Default);

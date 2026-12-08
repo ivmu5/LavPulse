@@ -39,6 +39,8 @@ public enum SpectrumFrameRate
     Fps360 = 360
 }
 
+public enum VisualDelayMode { Manual, Automatic, Off }
+
 public enum PlayerTheme { System, Dark, Light }
 
 public enum DarkBackground { Classic, Amoled }
@@ -74,6 +76,8 @@ public sealed record PlayerSettings
     public int CrossfadeMilliseconds { get; init; } = 2500;
     /// <summary>Extra UI presentation delay for Bluetooth and output-device buffering (audio is unaffected).</summary>
     public int VisualDelayMilliseconds { get; init; } = 0;
+    public VisualDelayMode VisualDelayMode { get; init; } = VisualDelayMode.Manual;
+    public int VisualDelayCorrectionMilliseconds { get; init; }
     public bool AutoMix { get; init; } = true;
     public bool NormalizeLoudness { get; init; }
     /// <summary>Zero selects the compute budget automatically. Includes the PCM preparation reserve,

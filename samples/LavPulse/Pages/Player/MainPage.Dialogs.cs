@@ -68,6 +68,7 @@ public sealed partial class MainPage
                 , openDefaultApps: WinUI.WindowsFileAssociation.OpenDefaultAppsAsync
 #endif
                 , performanceReport: CreatePerformanceView, diagnostics: CreateDiagnosticSettings);
+        settings.UpdateVisualDelaySource(_visualDelayDescription);
         settings.ExportCompactReport = audio => ExportReportZipAsync(audio, compact: true);
         settings.ExportAnnotationsReport = () => ExportReportZipAsync(includeAudio: false, compact: false, annotationsOnly: true);
 #if LAVPULSE_ADAPTIVE_SETTINGS && LAVPULSE_OWNED_WORKSPACE
@@ -272,7 +273,7 @@ public sealed partial class MainPage
         _playback.SetAutoMix(value.AutoMix);
         _playback.SetLoudnessNormalization(value.NormalizeLoudness);
         _playback.SetCrossfadeDuration(value.CrossfadeMilliseconds);
-        _playback.SetVisualDelay(value.VisualDelayMilliseconds);
+        ApplyVisualDelay();
         _library.SetComputeBudget(value.ComputeBudget, playing: _worker is not null);
         _playback.SetComputePressureEnabled(value.ComputeBudget <= 0);
         UpdateSpectrumAnalysis();
