@@ -17,17 +17,7 @@ internal sealed class TrackOperationGates
     {
         ArgumentNullException.ThrowIfNull(file);
         token.ThrowIfCancellationRequested();
-        string? path = file.LocalPath is { } local ? Path.GetFullPath(local) : null;
-        Entry entry;
-        lock (_gate)
-        {
-            if (path is not null)
-            {
-                if (!_paths.TryGetValue(path, out entry!)) _paths.Add(path, entry = new());
-            }
-            else if (!_files.TryGetValue(file, out entry!)) _files.Add(file, entry = new());
-            entry.Users++;
-        }
+        var (path, entry) = Rent(file);
 
         bool acquired = false;
         try
@@ -41,6 +31,89 @@ internal sealed class TrackOperationGates
         {
             Release(file, path, entry, acquired);
             throw;
+        }
+    }
+
+    private (string? Path, Entry Entry) Rent(TrackFile file)
+    {
+        string? path = file.LocalPath is { } local ? Path.GetFullPath(local) : null;
+        Entry entry;
+        lock (_gate)
+        {
+            if (path is not null)
+            {
+                if (!_paths.TryGetValue(path, out entry!)) _paths.Add(path, entry = new());
+            }
+            else if (!_files.TryGetValue(file, out entry!)) _files.Add(file, entry = new());
+            entry.Users++;
+        }
+        return (path, entry);
+    }
+
+    private IDisposable? TryAcquire(TrackFile file, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var (path, entry) = Rent(file);
+        bool acquired = false, transferred = false;
+        try
+        {
+            acquired = entry.Semaphore.Wait(0, token);
+            if (!acquired) return null;
+            token.ThrowIfCancellationRequested();
+            var lease = new Lease(this, file, path, entry);
+            transferred = true;
+            return lease;
+        }
+        finally
+        {
+            if (!transferred) Release(file, path, entry, acquired);
+        }
+    }
+
+    // Never queue for ordinary compute while owning the track gate, or
+    // queue for a busy track while owning ordinary compute. In either case
+    // the reserved preparation lane must be free to make progress.
+    internal async ValueTask<IDisposable> AcquireScanAsync(TrackAnalysisSlots slots,
+        TrackFile file, CancellationToken token, bool prioritized = false)
+    {
+        while (true)
+        {
+            await slots.AcquireAsync(scan: true, token, prioritized).ConfigureAwait(false);
+            IDisposable? track = null;
+            bool transferred = false;
+            try
+            {
+                track = TryAcquire(file, token);
+                if (track is not null)
+                {
+                    var lease = new ScanLease(slots, track);
+                    transferred = true;
+                    return lease;
+                }
+            }
+            finally
+            {
+                if (!transferred)
+                {
+                    track?.Dispose();
+                    slots.Release(scan: true);
+                }
+            }
+
+            // Join the per-track wait without a compute lease. Re-enter
+            // ordinary admission after the gate opens; do not hold it while waiting.
+            using (await AcquireAsync(file, token).ConfigureAwait(false)) { }
+        }
+    }
+
+    private sealed class ScanLease(TrackAnalysisSlots slots, IDisposable track) : IDisposable
+    {
+        private IDisposable? _track = track;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _track, null) is not { } lease) return;
+            try { lease.Dispose(); }
+            finally { slots.Release(scan: true); }
         }
     }
 
