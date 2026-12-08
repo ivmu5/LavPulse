@@ -11,16 +11,26 @@ public readonly record struct TrackScanResult(TrackFile File, TrackScanOutcome O
 
 public sealed class TrackScanBatch : IDisposable
 {
-    private readonly int _parallelism;
+    private readonly Func<(int Limit, Task? Changed)> _parallelism;
     private readonly CancellationTokenSource _stop;
     private readonly List<Scan> _running;
 
     public TrackScanBatch(int parallelism, CancellationToken lifetime)
+        : this(FixedParallelism(parallelism), lifetime) { }
+
+    /// <summary>Reads the admission policy and its change signal atomically from the owner.</summary>
+    public TrackScanBatch(Func<(int Limit, Task? Changed)> parallelism, CancellationToken lifetime)
+    {
+        ArgumentNullException.ThrowIfNull(parallelism);
+        _parallelism = parallelism;
+        _running = [];
+        _stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+    }
+
+    private static Func<(int Limit, Task? Changed)> FixedParallelism(int parallelism)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(parallelism, 1);
-        _parallelism = parallelism;
-        _running = new List<Scan>(parallelism);
-        _stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        return () => (parallelism, null);
     }
 
     public CancellationToken Token => _stop.Token;
@@ -45,7 +55,10 @@ public sealed class TrackScanBatch : IDisposable
         {
             while (true)
             {
-                while (_running.Count < _parallelism && next < files.Count && !Token.IsCancellationRequested)
+                var (limit, changed) = _parallelism();
+                ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+                while (_running.Count < limit && next < files.Count && !Token.IsCancellationRequested &&
+                    changed?.IsCompleted != true)
                 {
                     var file = files[next++];
                     var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -54,9 +67,24 @@ public sealed class TrackScanBatch : IDisposable
                 if (!Token.IsCancellationRequested)
                     show(_running.Select(item => item.File).ToArray(),
                         scanned + skipped + failed, files.Count);
-                if (_running.Count == 0) break;
+                if (_running.Count == 0)
+                {
+                    if (next < files.Count && !Token.IsCancellationRequested) continue;
+                    break;
+                }
 
-                var work = await Task.WhenAny(_running.Select(item => item.Work));
+                // Wait for either actual completion or a budget change, without
+                // polling. A reduced limit never cancels admitted scans.
+                Task<TrackScanResult> work;
+                if (next < files.Count && !Token.IsCancellationRequested && changed is not null)
+                {
+                    Task winner = await Task.WhenAny(_running.Select(item => (Task)item.Work).Append(changed));
+                    if (ReferenceEquals(winner, changed)) continue;
+                    work = (Task<TrackScanResult>)winner;
+                }
+                else
+                    work = await Task.WhenAny(_running.Select(item => item.Work));
+
                 int index = _running.FindIndex(item => ReferenceEquals(item.Work, work));
                 var finished = _running[index];
                 _running.RemoveAt(index);

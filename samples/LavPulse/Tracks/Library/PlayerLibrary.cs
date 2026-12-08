@@ -146,6 +146,9 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     public void SetAnalysisParallelism(int parallelism) =>
         _analysisSlots.SetParallelism(PlayerSettings.ResolveAnalysisParallelism(parallelism));
 
+    internal (int Limit, Task? Changed) AnalysisParallelismSnapshot() =>
+        _analysisSlots.ParallelismSnapshot();
+
     public Task AnalyzeAsync(TrackFile file) =>
         TrackLibraryWork(() => ScanAsync(file, replaceAnalysis: false, lifetime, preferParallel: true));
 
