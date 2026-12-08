@@ -5,6 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- Allocation assertions measure optimized steady-state managed code.
+         Avoid tier transitions during a measurement; the application and
+         benchmark projects retain their own runtime configuration. -->
+    <TieredCompilation Condition="'$(TieredCompilation)' == ''">false</TieredCompilation>
   </PropertyGroup>
   <Import Project="../../SharedUi.props" />
   <ItemGroup Condition="'$(LaveyanaMauiUiSource)' == '' and '$(UseSharedLaveyanaUi)' == 'true'">
