@@ -10,7 +10,7 @@ public readonly record struct WaveformPoint(float Peak, float Low, float Mid, fl
         Math.Max(Mid, other.Mid), Math.Max(High, other.High));
 }
 
-public sealed record TrackWaveform(IReadOnlyList<WaveformPoint> Points, long TotalFrames, int FramesPerPoint)
+public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, long TotalFrames, int FramesPerPoint)
 {
     /// <summary>Estimated musical rhythm and detected transients, produced by the analysis pass.</summary>
     public TrackBeatGrid? Rhythm { get; init; }

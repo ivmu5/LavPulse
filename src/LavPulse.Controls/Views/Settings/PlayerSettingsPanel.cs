@@ -4,9 +4,30 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerSettingsPanel : ContentView
 {
     private readonly Action<PlayerSettings>? _previewAppearance;
-    private const int SectionCount = 10;
-    private readonly ContentView[] _sectionHosts = new ContentView[SectionCount];
-    private readonly Button[] _sectionButtons = new Button[SectionCount];
+    private enum SettingsSection { Playback, Decks, Colors, FrameRate, Spectrum, Analysis, Storage, Reports, Diagnostics, Notifications }
+    private static readonly (SettingsSection Id, string Name, string? Group)[] Sections =
+    [
+        (SettingsSection.Playback, "Воспроизведение", "Плеер"),
+        (SettingsSection.Decks, "Деки и волны", null),
+        (SettingsSection.Colors, "Темы и цвета", "Внешний вид"),
+        (SettingsSection.FrameRate, "Интерфейс и FPS", null),
+        (SettingsSection.Spectrum, "Мастер-спектр", null),
+        (SettingsSection.Analysis, "Анализ треков", "Медиатека и диагностика"),
+        (SettingsSection.Storage, "Хранилище", null),
+        (SettingsSection.Reports, "Отчёты", null),
+        (SettingsSection.Diagnostics, "Диагностика", null),
+        (SettingsSection.Notifications, "Уведомления", null)
+    ];
+#if !LAVPULSE_ADAPTIVE_SETTINGS
+    private readonly ContentView[] _sectionHosts = new ContentView[Sections.Length];
+    private readonly Button[] _sectionButtons = new Button[Sections.Length];
+    private readonly List<NumericSettingInput> _visibleNumbers = [];
+    private readonly ContentView _wideSectionHost = new();
+    private bool _wide;
+    private readonly ScrollView _detailScroll = new() { IsVisible = false };
+    private ContentView ActiveSectionHost => _wide ? _wideSectionHost : _sectionHosts[_activeSection];
+    private int _activeSection = -1;
+#endif
     private readonly IReadOnlyList<LibraryStorageOption> _storageOptions;
     private readonly Func<Task<string?>>? _pickStorageFolder;
     private readonly Func<bool, Task<string?>>? _exportReportZip;
@@ -16,15 +37,9 @@ public sealed partial class PlayerSettingsPanel : ContentView
     private readonly Func<Task<string?>>? _openDefaultApps;
     private readonly Func<View>? _performanceReport;
     private readonly Func<View>? _diagnostics;
-    private readonly List<NumericSettingInput> _visibleNumbers = [];
     private readonly Grid _settingsLayout;
-    private readonly ContentView _wideSectionHost = new();
-    private bool _wide;
-    private readonly ScrollView _detailScroll = new() { IsVisible = false };
-    private ContentView ActiveSectionHost => _wide ? _wideSectionHost : _sectionHosts[_activeSection];
     private readonly ContentView _paletteEditorHost = new() { IsVisible = false };
     private PlayerSettings _settings;
-    private int _activeSection = -1;
     private bool _loading;
 #if LAVPULSE_OWNED_WORKSPACE && LAVPULSE_FIVE_ZONE_UI
     private Action<ContentView?, ContentView?>? _setWorkspaceRails;
@@ -62,42 +77,46 @@ public sealed partial class PlayerSettingsPanel : ContentView
         {
             _settings = new PlayerSettings();
             _previewAppearance?.Invoke(_settings);
-            ShowSection(_activeSection, commit: false);
+            ReloadSettingsSections();
         };
         var header = new Grid { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 8 };
         header.Add(heading);
         header.Add(reset, 1);
 
+        var save = MixerStyle.Button("Сохранить", primary: true, icon: "player_confirm.png");
+        var cancel = MixerStyle.IconButton("player_cancel.png", 44);
+        SemanticProperties.SetDescription(cancel, "Отмена");
+        ToolTipProperties.SetText(cancel, "Отмена");
+        save.Clicked += (_, _) =>
+        {
+            CommitVisibleNumbers();
+            if (_settings != settings) apply(_settings);
+            dismiss();
+        };
+        cancel.Clicked += (_, _) => dismiss();
+        var actions = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 8 };
+        actions.Add(cancel);
+        actions.Add(save, 1);
+
+#if LAVPULSE_ADAPTIVE_SETTINGS
+        _settingsLayout = CreateAdaptiveSettingsLayout(header, heading, reset, actions, appVersion);
+        Content = new Grid { Children = { _settingsLayout, _paletteEditorHost } };
+#else
         var sections = new VerticalStackLayout { Spacing = 8 };
         var navigation = new ScrollView { Content = sections };
         _detailScroll.Content = _wideSectionHost;
         var detail = _detailScroll;
-        string[] names = ["Воспроизведение", "Деки и волны", "Темы и цвета", "Интерфейс и FPS", "Мастер-спектр",
-            "Анализ треков", "Хранилище", "Отчёты", "Диагностика", "Уведомления"];
-        for (int index = 0; index < names.Length; index++)
+        foreach (var (id, name, group) in Sections)
         {
-            int section = index;
-            if (section == 8 && _diagnostics is null) continue;
-            string? group = index switch
-            {
-                0 => "Плеер",
-                2 => "Внешний вид",
-                5 => "Медиатека и диагностика",
-                _ => null
-            };
-            if (group is not null)
-            {
-                var groupHeading = MixerStyle.Label(group, 12, MixerColor.Muted, bold: true);
-                groupHeading.Margin = new Thickness(0, index == 0 ? 0 : 8, 0, 0);
-                SemanticProperties.SetHeadingLevel(groupHeading, SemanticHeadingLevel.Level2);
-                sections.Children.Add(groupHeading);
-            }
-            var button = MixerStyle.Button(names[index]);
+            int section = (int)id;
+            if (id == SettingsSection.Diagnostics && _diagnostics is null) continue;
+            if (group is not null) sections.Children.Add(GroupHeading(group, id));
+            var button = MixerStyle.Button(name);
             button.HorizontalOptions = LayoutOptions.Fill;
             button.Clicked += (_, _) => ShowSection(section, commit: true);
-            _sectionButtons[index] = button;
+            _sectionButtons[section] = button;
             var content = new ContentView { IsVisible = false };
-            _sectionHosts[index] = content;
+            _sectionHosts[section] = content;
             sections.Children.Add(button);
             sections.Children.Add(content);
         }
@@ -108,21 +127,6 @@ public sealed partial class PlayerSettingsPanel : ContentView
             version.HorizontalTextAlignment = TextAlignment.Center;
             sections.Children.Add(version);
         }
-
-        var save = MixerStyle.Button("Сохранить", primary: true, icon: "player_confirm.png");
-        var cancel = MixerStyle.IconButton("player_cancel.png", 44);
-        SemanticProperties.SetDescription(cancel, "Отмена");
-        ToolTipProperties.SetText(cancel, "Отмена");
-        save.Clicked += (_, _) =>
-        {
-            CommitVisibleNumbers();
-            apply(_settings);
-            dismiss();
-        };
-        cancel.Clicked += (_, _) => dismiss();
-        var actions = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 8 };
-        actions.Add(cancel);
-        actions.Add(save, 1);
 
         _settingsLayout = new Grid
         {
@@ -260,8 +264,43 @@ public sealed partial class PlayerSettingsPanel : ContentView
 
         // Initial UI creates only the playback controls. Other sections are opened on demand.
         ShowSection(0, commit: false);
+#endif
     }
 
+    private static Label GroupHeading(string group, SettingsSection id)
+    {
+        var heading = MixerStyle.Label(group, 12, MixerColor.Muted, bold: true);
+        heading.Margin = new Thickness(0, id == SettingsSection.Playback ? 0 : 8, 0, 0);
+        SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level2);
+        return heading;
+    }
+
+    private View CreateSection(SettingsSection section) => section switch
+    {
+        SettingsSection.Playback => CreatePlaybackSection(),
+        SettingsSection.Decks => CreateDeckSection(),
+        SettingsSection.Colors => CreateColorSection(),
+        SettingsSection.FrameRate => CreateFrameRateSection(),
+        SettingsSection.Spectrum => CreateSpectrumSection(),
+        SettingsSection.Analysis => CreateAnalysisSection(),
+        SettingsSection.Storage => CreateStorageSection(),
+        SettingsSection.Diagnostics => _diagnostics!.Invoke(),
+        SettingsSection.Notifications => CreateNotificationSection(),
+        _ => CreateReportSection()
+    };
+
+    private void ReloadSettingsSections()
+    {
+#if LAVPULSE_ADAPTIVE_SETTINGS
+        _loading = true;
+        try { _sectionNavigation.ReloadSections(); }
+        finally { _loading = false; }
+#else
+        ShowSection(_activeSection, commit: false);
+#endif
+    }
+
+#if !LAVPULSE_ADAPTIVE_SETTINGS
     /// <summary>Changes the expanded section while keeping edits made in earlier sections.</summary>
     private void ShowSection(int index, bool commit)
     {
@@ -277,19 +316,7 @@ public sealed partial class PlayerSettingsPanel : ContentView
         _visibleNumbers.Clear();
         _activeSection = index;
         _sectionHosts[index].IsVisible = !_wide;
-        ActiveSectionHost.Content = index switch
-        {
-            0 => CreatePlaybackSection(),
-            1 => CreateDeckSection(),
-            2 => CreateColorSection(),
-            3 => CreateFrameRateSection(),
-            4 => CreateSpectrumSection(),
-            5 => CreateAnalysisSection(),
-            6 => CreateStorageSection(),
-            8 => _diagnostics?.Invoke(),
-            9 => CreateNotificationSection(),
-            _ => CreateReportSection()
-        };
+        ActiveSectionHost.Content = CreateSection((SettingsSection)index);
         for (int section = 0; section < _sectionButtons.Length; section++)
         {
             bool selected = section == index;
@@ -306,18 +333,27 @@ public sealed partial class PlayerSettingsPanel : ContentView
         try { await _detailScroll.ScrollToAsync(0, 0, false); }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
     }
+#endif
 
     private void CommitVisibleNumbers()
     {
+#if LAVPULSE_ADAPTIVE_SETTINGS
+        _sectionNavigation.CommitSections();
+#else
         foreach (var number in _visibleNumbers) number.CommitText();
+#endif
     }
 
     private (View Row, NumericSettingInput Input) Number(
         string name, string unit, NumericRange range, int selected, Action<int> update)
     {
         var input = new NumericSettingInput(name, unit, range, selected);
-        input.ValueChanged += value => update((int)value);
+        input.ValueChanged += value => { if (!_loading) update((int)value); };
+#if LAVPULSE_ADAPTIVE_SETTINGS
+        _buildingNumbers!.Add(input);
+#else
         _visibleNumbers.Add(input);
+#endif
         return (new VerticalStackLayout { Spacing = 3, Children = { MixerStyle.Label(name, 13), input } }, input);
     }
 

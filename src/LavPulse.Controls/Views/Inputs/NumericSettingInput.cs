@@ -107,6 +107,13 @@ internal sealed class NumericSettingInput : Grid
     public double DefaultValue => _range.DefaultValue;
     public event Action<double>? ValueChanged;
 
+    public void SelectPreset(double value)
+    {
+        if (!IsEnabled) return;
+        _wheelRemainder = 0;
+        SetFromUser(value, moveSlider: true);
+    }
+
     /// <summary>Accepts either decimal separator and keeps the last valid value for incomplete input.</summary>
     public void CommitText()
     {
@@ -143,14 +150,7 @@ internal sealed class NumericSettingInput : Grid
         return true;
     }
 
-    private void Reset()
-    {
-        if (IsEnabled)
-        {
-            _wheelRemainder = 0;
-            SetFromUser(_range.DefaultValue, moveSlider: true);
-        }
-    }
+    private void Reset() => SelectPreset(_range.DefaultValue);
 
     private void SetFromUser(double value, bool moveSlider)
     {

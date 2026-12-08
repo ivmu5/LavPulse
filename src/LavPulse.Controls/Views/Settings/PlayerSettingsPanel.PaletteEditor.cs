@@ -64,7 +64,7 @@ public sealed partial class PlayerSettingsPanel
                 {
                     panel._settings = _previousSettings;
                     panel._previewAppearance?.Invoke(_previousSettings);
-                    panel.ShowSection(panel._activeSection, commit: false);
+                    panel.ReloadSettingsSections();
                 }
             }
             catch (Exception error) { failure = error; }
@@ -116,7 +116,7 @@ public sealed partial class PlayerSettingsPanel
             _settings = _settings with { Palette = PlayerPalette.Custom, CustomColors = colors };
             _previewAppearance?.Invoke(_settings);
             TryClosePaletteEditor();
-            ShowSection(_activeSection, commit: false);
+            ReloadSettingsSections();
         }, () =>
         {
             if (!ReferenceEquals(_paletteEditor, editor)) return;
@@ -132,7 +132,7 @@ public sealed partial class PlayerSettingsPanel
     {
         _settings = _settings with { Palette = PlayerPalette.Custom, CustomColors = colors };
         _previewAppearance?.Invoke(_settings);
-        ShowSection(_activeSection, commit: false);
+        ReloadSettingsSections();
     }
 
     private bool AttachPaletteEditor(PaletteEditor editor)

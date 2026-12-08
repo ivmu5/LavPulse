@@ -60,6 +60,7 @@ internal sealed class WaveformDrawable : IDrawable
     private WaveformDynamics? _dynamics;
     public bool Detailed { get; init; }
     public int DetailWindowSeconds { get; set; } = PlayerSettings.DefaultWaveformDetailSeconds;
+    internal WaveformDetailCache? DetailCache { get; set; }
     public long Position { get; set; }
     public long? Preview { get; set; }
     /// <summary>Manual human bass taps, not machine-generated beat-grid anchors.</summary>
@@ -69,6 +70,7 @@ internal sealed class WaveformDrawable : IDrawable
     private RectF _cachedBounds;
     private long _cachedStart;
     private long _cachedLength;
+    private long _cachedDetailStart = -1;
     private PathF[]? _bands;
     private readonly PathF _cursorTip = CreateCursorTip();
 
@@ -76,11 +78,11 @@ internal sealed class WaveformDrawable : IDrawable
 
     /// <summary>Centers the playhead in the cached detail wave, using a frame-accurate offset.</summary>
     public long WindowStart() => Detailed && Waveform is { TotalFrames: > 0 } waveform
-        ? Math.Clamp((Preview ?? Position) - DetailLength(waveform) / 2, 0, waveform.TotalFrames - DetailLength(waveform))
-        : 0;
+        ? DetailWindow(waveform).Start : 0;
 
-    private long DetailLength(TrackWaveform waveform) =>
-        Math.Min(waveform.TotalFrames, (long)DetailWindowSeconds * PlaybackFormat.SampleRate);
+    private WaveformViewport DetailWindow(TrackWaveform waveform) =>
+        WaveformViewport.Centered(Preview ?? Position, waveform.TotalFrames,
+            (long)DetailWindowSeconds * PlaybackFormat.SampleRate);
 
     private float HorizontalInset => UseProgressBar ? 6 : 4;
 
@@ -136,7 +138,7 @@ internal sealed class WaveformDrawable : IDrawable
                 canvas.FillColor = Theme[MixerColor.Border];
                 canvas.FillRoundedRectangle(bounds.Left + HorizontalInset, bounds.Center.Y - 3, bounds.Width - 2 * HorizontalInset, 6, 3);
                 if (Waveform is { TotalFrames: > 0 } overview)
-                    DrawManualBeatMarks(canvas, bounds, 0, overview.TotalFrames,
+                    DrawManualBeatMarks(canvas, bounds, new(0, overview.TotalFrames),
                         bounds.X + HorizontalInset, bounds.Width - 2 * HorizontalInset);
             }
             return;
@@ -155,27 +157,30 @@ internal sealed class WaveformDrawable : IDrawable
 
         if (Waveform is not { TotalFrames: > 0, FramesPerPoint: > 0 } waveform || waveform.Points.Count == 0) return;
 
-        long start = WindowStart();
-        long length = Detailed ? DetailLength(waveform) : waveform.TotalFrames;
-        if (length <= 0 || !float.IsFinite(width) || width <= 0) return;
+        var viewport = Detailed ? DetailWindow(waveform) : new WaveformViewport(0, waveform.TotalFrames);
+        if (viewport.Length <= 0 || width <= 0) return;
         int columns = Columns(width);
         float spacing = width / columns;
-        long meshStart = start / length * length;
-        if (_cachedBounds != bounds || _cachedStart != meshStart || _cachedLength != length || _bands is null)
+        long meshStart = viewport.Start / viewport.Length * viewport.Length;
+        var detail = Detailed ? DetailCache?.GetPage(viewport, meshStart, allowRead: Preview is null) : null;
+        long detailStart = detail?.StartFrame ?? -1;
+        if (_cachedBounds != bounds || _cachedStart != meshStart || _cachedLength != viewport.Length ||
+            _cachedDetailStart != detailStart || _bands is null)
         {
             ReleaseBands();
             // Two adjacent detail windows cover the viewport until the playhead crosses the next chunk.
             int meshWindows = Detailed ? 2 : 1;
             _dynamics ??= new WaveformDynamics(waveform.Points);
-            _bands = BuildBands(waveform, _dynamics, meshStart, length * meshWindows, columns * meshWindows,
+            _bands = BuildBands(waveform, _dynamics, detail, meshStart, viewport.Length * meshWindows, columns * meshWindows,
                 x, spacing, middle, bounds.Height / 2 - 4);
             _cachedBounds = bounds;
             _cachedStart = meshStart;
-            _cachedLength = length;
+            _cachedLength = viewport.Length;
+            _cachedDetailStart = detailStart;
         }
         canvas.SaveState();
         canvas.ClipRectangle(x, bounds.Top, width, bounds.Height);
-        canvas.Translate((float)((meshStart - start) * (double)width / length), 0);
+        canvas.Translate(viewport.XAt(meshStart, 0, width), 0);
         canvas.StrokeSize = Math.Clamp(spacing * 0.78f, 1, 2);
         canvas.StrokeColor = Colors.WaveLow;
         canvas.DrawPath(_bands[0]);
@@ -190,30 +195,30 @@ internal sealed class WaveformDrawable : IDrawable
         if ((Mode != DeckWaveformMode.Color || AdaptiveRhythm is not null) &&
             (AdaptiveRhythm ?? waveform.Rhythm) is { HasBeatGrid: true } rhythm)
         {
-            DrawBeatGrid(canvas, bounds, rhythm, start, length, x, width);
-            if (Detailed && AdaptiveRhythm is null) DrawDownbeats(canvas, bounds, start, length, x, width);
+            DrawBeatGrid(canvas, bounds, rhythm, viewport, x, width);
+            if (Detailed && AdaptiveRhythm is null) DrawDownbeats(canvas, bounds, viewport, x, width);
         }
         if (Mode == DeckWaveformMode.Transients && Detailed && waveform.Rhythm is { } transients)
-            DrawOnsetMarks(canvas, bounds, transients.TransientFrames, start, length, x, width);
-        DrawManualBeatMarks(canvas, bounds, start, length, x, width);
+            DrawOnsetMarks(canvas, bounds, transients.TransientFrames, viewport, x, width);
+        DrawManualBeatMarks(canvas, bounds, viewport, x, width);
     }
 
-    private void DrawManualBeatMarks(ICanvas canvas, RectF bounds, long start, long length,
+    private void DrawManualBeatMarks(ICanvas canvas, RectF bounds, WaveformViewport viewport,
         float x, float width)
     {
         var beats = ManualBeatFrames;
-        if (beats.Length == 0 || length <= 0 || width <= 0) return;
-        int index = Array.BinarySearch(beats, start);
+        if (beats.Length == 0 || viewport.Length <= 0 || width <= 0) return;
+        int index = Array.BinarySearch(beats, viewport.Start);
         if (index < 0) index = ~index;
         float lastX = float.NegativeInfinity;
         canvas.SaveState();
         canvas.ClipRectangle(x, bounds.Top, width, bounds.Height);
         canvas.StrokeColor = ManualBeatColor;
         canvas.StrokeSize = 2;
-        for (int drawn = 0; index < beats.Length && beats[index] <= start + length &&
+        for (int drawn = 0; index < beats.Length && beats[index] <= viewport.End &&
              drawn < 1000; index++)
         {
-            float marker = x + (float)((beats[index] - start) * (double)width / length);
+            float marker = viewport.XAt(beats[index], x, width);
             if (marker - lastX < (Detailed ? 2 : 3)) continue;
             // Distinct short orange ticks are user presses, never an inferred full grid.
             canvas.DrawLine(marker, bounds.Top + 1, marker,
@@ -225,19 +230,19 @@ internal sealed class WaveformDrawable : IDrawable
     }
 
     /// <summary>Draws real rhythmic ticks, downsampled for a full-track overview to avoid visual noise.</summary>
-    private void DrawBeatGrid(ICanvas canvas, RectF bounds, TrackBeatGrid grid, long start,
-        long length, float x, float width)
+    private void DrawBeatGrid(ICanvas canvas, RectF bounds, TrackBeatGrid grid, WaveformViewport viewport,
+        float x, float width)
     {
         long[] beats = grid.BeatFrames;
         if (beats.Length < 4) return;
-        int first = Array.BinarySearch(beats, start);
+        int first = Array.BinarySearch(beats, viewport.Start);
         if (first < 0) first = ~first;
         if (first >= beats.Length) return;
         int stride = 1;
         if (!Detailed)
         {
             double averagePeriod = (beats[^1] - beats[0]) / (double)(beats.Length - 1);
-            while (stride < 1024 && averagePeriod * stride * width / length < 11) stride *= 2;
+            while (stride < 1024 && averagePeriod * stride * width / viewport.Length < 11) stride *= 2;
             first = (first + stride - 1) / stride * stride;
         }
         canvas.SaveState();
@@ -245,50 +250,48 @@ internal sealed class WaveformDrawable : IDrawable
         canvas.StrokeColor = Detailed ? _detailGridColor : _overviewGridColor;
         canvas.StrokeSize = Detailed ? 1.2f : 1.5f;
         for (int index = first, drawn = 0;
-             index < beats.Length && beats[index] <= start + length && drawn < 300;
+             index < beats.Length && beats[index] <= viewport.End && drawn < 300;
              index += stride, drawn++)
         {
             // BeatFrames includes local tempo corrections; never reconstruct a constant-period grid.
-            float px = x + (float)((beats[index] - start) * (double)width / length);
+            float px = viewport.XAt(beats[index], x, width);
             canvas.DrawLine(px, bounds.Top + 3, px, bounds.Bottom - 3);
         }
         canvas.RestoreState();
     }
 
-    private void DrawDownbeats(ICanvas canvas, RectF bounds, long start,
-        long length, float x, float width)
+    private void DrawDownbeats(ICanvas canvas, RectF bounds, WaveformViewport viewport, float x, float width)
     {
         // Only the detailed beat-grid view needs these markers.
         var downbeats = _downbeats ??= Waveform?.MusicProfile?.Meter.Where(m => m.Confidence >= .35f)
             .SelectMany(m => m.Downbeats).Distinct().Order().ToArray() ?? [];
         if (downbeats.Length == 0) return;
-        int first = Array.BinarySearch(downbeats, start);
+        int first = Array.BinarySearch(downbeats, viewport.Start);
         if (first < 0) first = ~first;
         canvas.SaveState();
         canvas.ClipRectangle(x, bounds.Top, width, bounds.Height);
         canvas.StrokeColor = Colors.Accent;
         canvas.StrokeSize = 2.5f;
-        for (int i=first; i<downbeats.Length && downbeats[i]<=start+length; i++)
+        for (int i = first; i < downbeats.Length && downbeats[i] <= viewport.End; i++)
         {
-            float px=x+(float)((downbeats[i]-start)*(double)width/length);
-            canvas.DrawLine(px,bounds.Top+3,px,bounds.Bottom-3);
+            float px = viewport.XAt(downbeats[i], x, width);
+            canvas.DrawLine(px, bounds.Top + 3, px, bounds.Bottom - 3);
         }
         canvas.RestoreState();
     }
 
-    private void DrawOnsetMarks(ICanvas canvas, RectF bounds, long[] onsets, long start,
-        long length, float x, float width)
+    private void DrawOnsetMarks(ICanvas canvas, RectF bounds, long[] onsets, WaveformViewport viewport, float x, float width)
     {
         if (onsets.Length == 0) return;
-        int first = Array.BinarySearch(onsets, start);
+        int first = Array.BinarySearch(onsets, viewport.Start);
         if (first < 0) first = ~first;
         canvas.SaveState();
         canvas.ClipRectangle(x, bounds.Top, width, bounds.Height);
         canvas.StrokeColor = _onsetColor;
         canvas.StrokeSize = 1.5f;
-        for (int i = first; i < onsets.Length && onsets[i] <= start + length; i++)
+        for (int i = first; i < onsets.Length && onsets[i] <= viewport.End; i++)
         {
-            float px = x + (float)((onsets[i] - start) * (double)width / length);
+            float px = viewport.XAt(onsets[i], x, width);
             canvas.DrawLine(px, bounds.Top + 1, px, bounds.Top + 7);
         }
         canvas.RestoreState();
@@ -301,26 +304,36 @@ internal sealed class WaveformDrawable : IDrawable
         _bands = null;
     }
 
-    private static PathF[] BuildBands(TrackWaveform waveform, WaveformDynamics dynamics, long start, long length,
-        int columns, float x, float spacing, float middle, float scale)
+    private static PathF[] BuildBands(TrackWaveform waveform, WaveformDynamics dynamics, WaveformDetailPage? detail,
+        long start, long length, int columns, float x, float spacing, float middle, float scale)
     {
         PathF[] bands = [new(), new(), new()];
+        IReadOnlyList<WaveformPoint> points = detail?.Points ?? waveform.Points;
+        long origin = detail?.StartFrame ?? 0;
+        int interval = detail is null ? waveform.FramesPerPoint : WaveformDetailPage.FramesPerPoint;
         for (int column = 0; column < columns; column++)
         {
             long fromFrame = start + length * column / columns;
             if (fromFrame >= waveform.TotalFrames) break;
-            long toFrame = Math.Min(waveform.TotalFrames, start + length * (column + 1) / columns);
-            long firstPoint = fromFrame / waveform.FramesPerPoint;
-            if (firstPoint < 0 || firstPoint >= waveform.Points.Count) break;
+            long columnEnd = start + length * (column + 1) / columns;
+            long toFrame = Math.Min(waveform.TotalFrames, columnEnd);
+            long firstPoint = (fromFrame - origin) / interval;
+            if (firstPoint < 0 || firstPoint >= points.Count) break;
             int from = (int)firstPoint;
-            int to = (int)Math.Min(waveform.Points.Count - 1L, Math.Max(fromFrame, toFrame - 1) / waveform.FramesPerPoint);
-            WaveformPoint point = waveform.Points[from];
-            float bassAttack = dynamics.BassAttack(from);
-            for (int index = from + 1; index <= to; index++)
-            {
-                point = point.Combine(waveform.Points[index]);
+            long lastFrame = Math.Max(fromFrame, toFrame - 1);
+            int to = (int)Math.Min(points.Count - 1L, (lastFrame - origin) / interval);
+            WaveformPoint point = points[from];
+            for (int index = from + 1; index <= to; index++) point = point.Combine(points[index]);
+
+            // Both levels use the same track-wide reference so a finer page cannot
+            // change the amplitude scale or the bass emphasis as it scrolls into view.
+            int firstCoarse = detail is null ? from :
+                (int)Math.Min(waveform.Points.Count - 1L, fromFrame / waveform.FramesPerPoint);
+            int lastCoarse = detail is null ? to :
+                (int)Math.Min(waveform.Points.Count - 1L, lastFrame / waveform.FramesPerPoint);
+            float bassAttack = dynamics.BassAttack(firstCoarse);
+            for (int index = firstCoarse + 1; index <= lastCoarse; index++)
                 bassAttack = Math.Max(bassAttack, dynamics.BassAttack(index));
-            }
 
             // Preserve the differences between quiet material and real transients. The former
             // sqrt(Peak) curve raised weak intervals so much that drum hits looked almost flat.
@@ -331,7 +344,8 @@ internal sealed class WaveformDrawable : IDrawable
             if (!float.IsFinite(height) || height <= 0) continue;
             float low = height * (point.Low * 1.35f / sum);
             float mid = height * (point.Mid / sum);
-            float bar = x + spacing * (column + 0.5f);
+            float fraction = toFrame < columnEnd ? (float)(toFrame - fromFrame) / (columnEnd - fromFrame) : 1;
+            float bar = x + spacing * (column + 0.5f * fraction);
             AddBand(bands[0], bar, middle, 0, low);
             AddBand(bands[1], bar, middle, low, low + mid);
             AddBand(bands[2], bar, middle, low + mid, height);
@@ -361,20 +375,18 @@ internal sealed class WaveformDrawable : IDrawable
         if (waveform.Points.Count == 0) return;
         float x = bounds.Left + HorizontalInset;
         float width = bounds.Width - 2 * HorizontalInset;
-        long detailLength = DetailLength(waveform);
-        long start = WindowStart();
-        long length = Detailed ? detailLength : waveform.TotalFrames;
+        var detail = DetailWindow(waveform);
+        var viewport = Detailed ? detail : new WaveformViewport(0, waveform.TotalFrames);
         if (!Detailed)
         {
-            long detailStart = Math.Clamp((Preview ?? Position) - detailLength / 2, 0, waveform.TotalFrames - detailLength);
+            float left = viewport.XAt(detail.Start, x, width);
             canvas.FillColor = _overviewHighlight;
-            canvas.FillRectangle(x + width * detailStart / waveform.TotalFrames, bounds.Y + 4,
-                width * detailLength / waveform.TotalFrames, bounds.Height - 8);
+            canvas.FillRectangle(left, bounds.Y + 4, viewport.XAt(detail.End, x, width) - left, bounds.Height - 8);
         }
 
         if (Preview is long preview)
         {
-            float marker = x + width * (preview - start) / length;
+            float marker = viewport.XAt(preview, x, width);
             canvas.FillColor = Theme[MixerColor.Preview];
             for (float y = bounds.Y + 3; y < bounds.Bottom - 5; y += 7)
             {
@@ -382,9 +394,9 @@ internal sealed class WaveformDrawable : IDrawable
             }
         }
 
-        if (Position >= start && Position <= start + length)
+        if (Position >= viewport.Start && Position <= viewport.End)
         {
-            float marker = x + width * (Position - start) / length;
+            float marker = viewport.XAt(Position, x, width);
             canvas.StrokeColor = Theme[MixerColor.Text];
             canvas.StrokeSize = 2;
             canvas.DrawLine(marker, bounds.Y + 3, marker, bounds.Bottom - 3);

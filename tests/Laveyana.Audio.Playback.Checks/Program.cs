@@ -73,7 +73,10 @@ internal static partial class Program
 #if LAVEYANA_SHARED_UI
             await CheckPlayerUiScopesAsync();
             CheckPlayerPreferenceWrites();
+            CheckWaveformPreferences();
+            CheckWaveformDrawing();
 #endif
+            await CheckWaveformDetailAsync(directory);
             CheckRenderMetrics();
             CheckPlaybackUiDiagnostics(directory);
             CheckRenderTimeline();

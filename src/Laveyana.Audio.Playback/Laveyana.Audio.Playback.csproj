@@ -11,5 +11,6 @@
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <InternalsVisibleTo Include="Laveyana.Audio.Playback.Checks" />
     <InternalsVisibleTo Include="Laveyana.LavPulse" />
+    <InternalsVisibleTo Include="Laveyana.LavPulse.Controls" />
   </ItemGroup>
 </Project>

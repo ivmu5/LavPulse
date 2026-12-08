@@ -41,7 +41,14 @@
     <!-- Published and local 1.26.12.7 packages have the same batch API. Source checkouts opt in explicitly. -->
     <EnableSharedNotificationBatches Condition="'$(EnableSharedNotificationBatches)' == '' and '$(UseSharedLaveyanaUi)' == 'true' and '$(LaveyanaMauiUiSource)' == '' and $([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.7'))">true</EnableSharedNotificationBatches>
     <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedNotificationBatches)' == 'true'">$(DefineConstants);LAVPULSE_SHARED_NOTIFICATION_BATCHES</DefineConstants>
+    <!-- Validate the pending Settings API against the coordinated source candidate until the accumulated release. -->
+    <DefineConstants Condition="'$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedAdaptiveSettings)' == 'true' and '$(LaveyanaMauiUiSource)' != ''">$(DefineConstants);LAVPULSE_ADAPTIVE_SETTINGS</DefineConstants>
   </PropertyGroup>
+  <Target Name="ValidateSharedAdaptiveSettingsDependency" BeforeTargets="PrepareForBuild"
+          Condition="'$(EnableSharedAdaptiveSettings)' == 'true'">
+    <Error Condition="'$(LaveyanaMauiUiSource)' == '' or '$(UseSharedLaveyanaUi)' != 'true'"
+           Text="EnableSharedAdaptiveSettings requires the updated Laveyana.Maui.UI source and UseSharedLaveyanaUi=true." />
+  </Target>
   <Target Name="ValidateSharedNotificationBatchDependency" BeforeTargets="PrepareForBuild"
           Condition="'$(UseSharedLaveyanaUi)' == 'true' and '$(EnableSharedNotificationBatches)' == 'true' and '$(LaveyanaMauiUiSource)' == ''">
     <Error Condition="!$([MSBuild]::VersionGreaterThanOrEquals('$(LaveyanaMauiUiVersion)', '1.26.12.7'))"

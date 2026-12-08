@@ -5,6 +5,26 @@ using Laveyana.LavPulse.Settings;
 
 internal static partial class Program
 {
+    private static void CheckWaveformPreferences()
+    {
+        const string key = "waveform-detail-seconds";
+        var store = new RecordingPreferences();
+        Require(PlayerPreferences.Load(store).WaveformDetailSeconds == 15 &&
+            PlayerSettings.WaveformDetailStepSeconds == 1, "The waveform default or step changed.");
+        foreach (int seconds in WaveformZoomCases)
+        {
+            PlayerPreferences.Save(new PlayerSettings { WaveformDetailSeconds = seconds }, store);
+            Require(store.Get(key, -1) == seconds && PlayerPreferences.Load(store).WaveformDetailSeconds == seconds,
+                $"The {seconds}-second waveform preference did not round-trip.");
+        }
+        store.Set(key, 0);
+        Require(PlayerPreferences.Load(store).WaveformDetailSeconds == 1, "The lower waveform limit was not enforced.");
+        store.Set(key, 61);
+        Require(PlayerPreferences.Load(store).WaveformDetailSeconds == 60, "The upper waveform limit was not enforced.");
+        store.Set(key, "damaged");
+        Require(PlayerPreferences.Load(store).WaveformDetailSeconds == 15, "A damaged waveform setting did not use the default.");
+    }
+
     private static void CheckPlayerPreferenceWrites()
     {
         var store = new RecordingPreferences();

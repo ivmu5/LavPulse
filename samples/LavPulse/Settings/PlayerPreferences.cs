@@ -73,8 +73,7 @@ internal static class PlayerPreferences
             DetailedWaveform = (DeckWaveformMode)Math.Clamp(
                 ReadSetting("detailed-waveform-mode", (int)defaults.DetailedWaveform),
                 0, (int)DeckWaveformMode.Transients),
-            WaveformDetailSeconds = Math.Clamp(ReadSetting("waveform-detail-seconds", defaults.WaveformDetailSeconds),
-                PlayerSettings.MinimumWaveformDetailSeconds, PlayerSettings.MaximumWaveformDetailSeconds),
+            WaveformDetailSeconds = ReadSetting("waveform-detail-seconds", defaults.WaveformDetailSeconds),
             Theme = (PlayerTheme)Math.Clamp(ReadSetting("interface-theme", (int)defaults.Theme), 0, (int)PlayerTheme.Light),
             NotificationPosition = (NotificationCorner)Math.Clamp(ReadSetting("notification-corner", (int)defaults.NotificationPosition), 0, (int)NotificationCorner.BottomRight),
             PinnedNotificationSeconds = Math.Clamp(ReadSetting("notification-pinned-seconds", defaults.PinnedNotificationSeconds), 3, 60),

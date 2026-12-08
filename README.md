@@ -71,7 +71,7 @@ Select the title on a deck to open its actions. During a handoff, the rhythm and
 | Auto mix | Automatically crossfade to the prepared successor near the end; default transition 2.5 seconds. |
 | Repeat one | Repeat the current track rather than automatically advancing. |
 | Current / incoming decks | The incoming track appears during a transition; it becomes current when the mix finishes. |
-| Detailed waveform | Color, estimated beat grid or transient markers; configurable 5–60 s window (default 15 s). |
+| Detailed waveform | Color, estimated beat grid or transient markers. Set a 1–60 s window in 1 s steps (default 15 s), or choose 1, 3, 5, 15 or 30 s. |
 | Overview | Progress bar or colored overview, optionally with beat marks. Tap/drag to seek. |
 | Detailed-wave drag | Preview signed scrubbing; release inside to commit, drag above the waveform to cancel. Seeking is disabled during a transition. |
 | Queue | Played entries remain visible but muted; current, prepared, unprepared and analyzing states have distinct styling. |
