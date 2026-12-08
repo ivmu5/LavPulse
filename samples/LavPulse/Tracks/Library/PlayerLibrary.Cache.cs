@@ -62,12 +62,15 @@ internal sealed partial class PlayerLibrary
             var retainedPcm = new HashSet<string>(comparer);
             foreach (var entry in _prepared.Values)
                 if (entry.Work.IsCompletedSuccessfully) retainedPcm.Add(entry.Work.Result.Path);
+            // A restore may publish its decoded track just before its task is
+            // marked complete. Protect that handoff as well as completed entries.
+            foreach (var track in _decodedFiles.Keys) retainedPcm.Add(track.Path);
             foreach (var track in new[] { current, incoming, presentedCurrent, presentedIncoming, shownCurrent, shownIncoming })
                 if (track is not null) retainedPcm.Add(track.Path);
             // Retired aliases can refer to exactly the same decoded file.
             // Never delete a retained path, and delete each obsolete path once.
             evicted.RemoveAll(entry => !retainedPcm.Add(entry.Pcm));
-            if (evicted.Count != 0) _cacheCleanup = DeleteAsync(_cacheCleanup, evicted);
+            if (evicted.Count != 0) _cacheCleanup.Enqueue(evicted);
         }
 
         TrimArtwork(_metadata, _tagAccess, ArtworkBudgetBytes);
@@ -98,15 +101,4 @@ internal sealed partial class PlayerLibrary
             access.Remove(file);
         }
     }
-
-    private Task DeleteAsync(Task previous, List<(TrackFile File, string Pcm)> tracks) => Task.Run(async () =>
-    {
-        try { await previous.ConfigureAwait(false); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-        foreach (var (file, pcm) in tracks)
-        {
-            try { store.EvictPcm(file, pcm); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-        }
-    });
 }

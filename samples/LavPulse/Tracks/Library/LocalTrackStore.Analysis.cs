@@ -65,11 +65,15 @@ internal sealed partial class LocalTrackStore
         return null;
     }
 
+    // Resolve the owned path before probing disk so restoration can reserve
+    // that exact path against the asynchronous eviction queue.
+    internal string? PcmCandidate(StoredAnalysis analysis) =>
+        analysis.TotalFrames > 0 && analysis.TotalFrames <= long.MaxValue / PlaybackFormat.Pcm16FrameBytes
+            ? PcmPath(analysis.PcmFile) : null;
+
     public string? FindPcm(StoredAnalysis analysis)
     {
-        if (analysis.TotalFrames <= 0 ||
-            analysis.TotalFrames > long.MaxValue / PlaybackFormat.Pcm16FrameBytes ||
-            PcmPath(analysis.PcmFile) is not { } path) return null;
+        if (PcmCandidate(analysis) is not { } path) return null;
         // Eviction or an external storage change may race a cache lookup.
         // A disappearing/inaccessible file is a cache miss, not a fatal decode error.
         return FileSize(path) == analysis.TotalFrames * PlaybackFormat.Pcm16FrameBytes ? path : null;
@@ -136,8 +140,8 @@ internal sealed partial class LocalTrackStore
         if (file.LocalPath is { } path) _restoredPcm.TryRemove(path, out _);
     }
 
-    // Called under the player's cache gate. A new preparation must await the
-    // resulting cleanup task before reading the saved PCM reference.
+    // Called under the player's cache gate. The owner registers the returned
+    // PCM paths for eviction; restoration pins or awaits the matching path.
     internal List<(TrackFile File, string Pcm)> TakeUnclaimedPcm(IReadOnlyCollection<TrackFile> retained)
     {
         var removed = new List<(TrackFile File, string Pcm)>();

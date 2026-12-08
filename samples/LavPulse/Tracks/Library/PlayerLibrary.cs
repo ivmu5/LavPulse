@@ -20,7 +20,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     private readonly Dictionary<TrackFile, long> _tagAccess = new();
     private readonly Dictionary<TrackFile, long> _thumbnailAccess = new();
     private long _access;
-    private Task _cacheCleanup = Task.CompletedTask;
+    private readonly PcmCleanupQueue _cacheCleanup = new(store.EvictPcm);
     private readonly Dictionary<TrackFile, Preparation> _prepared = new();
     private readonly Dictionary<TrackFile, int> _analyzing = new();
     private readonly HashSet<Task> _libraryWork = [];
@@ -77,7 +77,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 // ordinary tag work: decode can read its own tags within the reserved lane.
                 if (metadata?.IsCompletedSuccessfully != true)
                     metadata = null;
-                pending = new(DecodeAsync(file, metadata, token, pending?.Work, _cacheCleanup), token);
+                pending = new(DecodeAsync(file, metadata, token, pending?.Work), token);
                 _prepared[file] = pending;
             }
             return selection.CanBeCanceled ? pending.Work.WaitAsync(selection) : pending.Work;
@@ -287,7 +287,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
 
     /// <summary>Limits simultaneous MP3 analysis on mobile while letting playback continue.</summary>
     private async Task<CachedTrack> DecodeAsync(TrackFile file, Task<TrackMetadata>? metadata,
-        CancellationToken token, Task<CachedTrack>? previous, Task cacheCleanup)
+        CancellationToken token, Task<CachedTrack>? previous)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
         token = linked.Token;
@@ -301,8 +301,6 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             token.ThrowIfCancellationRequested();
         }
 
-        // A prior eviction may still be deleting the PCM named by this track's saved analysis.
-        await cacheCleanup.WaitAsync(token).ConfigureAwait(false);
         TrackMetadata? tags = null;
         try
         {
@@ -317,14 +315,28 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         using var gate = await _trackGates.AcquireAsync(file, token).ConfigureAwait(false);
         await ReadStoredDisplayMetadataAsync(file, token).ConfigureAwait(false);
         var analysis = await store.ReadAnalysisAsync(file, token).ConfigureAwait(false);
-        if (analysis is not null && store.FindPcm(analysis) is { } pcm)
+        if (analysis is not null && store.PcmCandidate(analysis) is { } candidate)
         {
-            tags ??= await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
-            var cached = new CachedTrack(file.Name, pcm, analysis.Waveform, tags, analysis.AudioInfo);
-            PublishDecodedMetadata(cached, file);
-            store.ClaimRestoredPcm(file);
-            AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, true);
-            return cached;
+            // Reserve by actual PCM path (not TrackFile identity). An unrelated
+            // deletion cannot delay this restore. If its own deletion already
+            // won admission, wait only for that entry and recheck the disk.
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                using var pin = _cacheCleanup.TryPin(candidate, out var cleanup);
+                if (cleanup is not null)
+                {
+                    await cleanup.WaitAsync(token).ConfigureAwait(false);
+                    continue;
+                }
+                if (store.FindPcm(analysis) is not { } pcm) break;
+                tags ??= await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
+                var cached = new CachedTrack(file.Name, pcm, analysis.Waveform, tags, analysis.AudioInfo);
+                PublishDecodedMetadata(cached, file);
+                store.ClaimRestoredPcm(file);
+                AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, true);
+                return cached;
+            }
         }
 
         // Only a cache miss competes with background work for a decoder.
@@ -376,7 +388,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             if (_closeTask is not null) return _closeTask;
             _closing = true;
             var tasks = _prepared.Values.Select(entry => (Task)entry.Work).Concat(_metadata.Values)
-                .Concat(_queueMetadata.Values).Concat(_libraryWork).Append(_cacheCleanup).ToArray();
+                .Concat(_queueMetadata.Values).Concat(_libraryWork).Append(_cacheCleanup.DrainSnapshot()).ToArray();
             return _closeTask = CloseCoreAsync(tasks);
         }
     }
