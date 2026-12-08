@@ -86,7 +86,7 @@ public sealed partial class MainPage
     {
         var folders = selection.Folders;
         var files = selection.File is { } file
-            ? (IReadOnlyList<FolderTrack>)[new(file, folders.Select(folder => new StoredFolder(folder.Id, folder.Name)).ToArray())]
+            ? (FolderTrack[])[new(file, folders.Select(folder => new StoredFolder(folder.Id, folder.Name)).ToArray())]
             : await TrackFolderReader.ReadTracksAsync(folders[^1], _lifetime.Token,
                 folders.Take(folders.Count - 1).ToArray());
         var (_, updated) = await ImportLocalTracksAsync(files, loadFirst: addToQueue, alreadyLocal: selection.Local,
@@ -103,7 +103,7 @@ public sealed partial class MainPage
     private Task<bool> ScanLibraryTrackAsync(TrackFile file, bool replaceAnalysis, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return _library.ScanLibraryTrackAsync(_library.Add([file], [])[0], replaceAnalysis, token);
+        return _library.ScanLibraryTrackAsync(_library.Add(new[] { file }, [])[0], replaceAnalysis, token);
     }
 
     private async Task<int> RemoveLibrarySelectionAsync(TrackLibrarySelection selection)

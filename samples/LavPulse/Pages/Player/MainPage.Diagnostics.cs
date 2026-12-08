@@ -101,8 +101,7 @@ public sealed partial class MainPage
         if (!_diagnostics.IsFailureEnabled(source)) return;
         _diagnostics.RecordFailure(where, failure, operation, track, source: source);
         if (_diagnosticAnomalies.RepeatedFailure(where, Stopwatch.GetTimestamp()))
-            _diagnostics.Record(DiagnosticCategory.Error, "errors.repeated", operation, track, detail: where,
-                level: DiagnosticLevel.Extended, severity: DiagnosticSeverity.Anomaly, failureSource: source);
+            RecordDiagnosticAnomaly(DiagnosticCategory.Error, "errors.repeated", operation, track, detail: where, failureSource: source);
     }
 
     private void OnDiagnosticAnalysisFailed(TrackFile file, Exception failure)
@@ -205,9 +204,9 @@ public sealed partial class MainPage
     }
 
     private void RecordDiagnosticAnomaly(DiagnosticCategory category, string code, Guid? operation = null, string? track = null,
-        double? value = null, double? reference = null, string? detail = null) =>
+        double? value = null, double? reference = null, string? detail = null, DiagnosticFailureSource? failureSource = null) =>
         _diagnostics.Record(category, code, operation, track, value, reference, detail, severity: DiagnosticSeverity.Anomaly,
-            metrics: new() { ["beforeSeconds"] = 30, ["afterSeconds"] = 30 });
+            metrics: new() { ["beforeSeconds"] = 30, ["afterSeconds"] = 30 }, failureSource: failureSource);
 
     private void UpdateDiagnosticInstrumentation()
     {

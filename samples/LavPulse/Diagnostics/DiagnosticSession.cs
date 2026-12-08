@@ -93,14 +93,17 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
         DiagnosticFailureSource? failureSource = null)
     {
         if (!IsEnabled(category, level) || Volatile.Read(ref _disposed) != 0) return;
-        if (category == DiagnosticCategory.Error && !IsFailureEnabled(failureSource ?? DiagnosticFailureSource.Application,
-            severity == DiagnosticSeverity.Critical)) return;
+        // Honor the caller's event level; only RecordFailure has its own
+        // fixed Basic/Minimal threshold. Keep severity and source orthogonal.
+        var source = severity == DiagnosticSeverity.Critical ? DiagnosticFailureSource.Crash :
+            failureSource ?? DiagnosticFailureSource.Application;
+        if (category == DiagnosticCategory.Error && (Options.FailureSources & source) == 0) return;
         var capture = Volatile.Read(ref _capture);
         var item = CreateEvent(category, eventName, operation, track, value, secondary,
             detail is null ? null : DiagnosticText.Limit(detail, 512), severity) with
         {
             Capture = capture?.Id, Deck = deck, Metrics = metrics,
-            FailureSource = category == DiagnosticCategory.Error ? failureSource ?? DiagnosticFailureSource.Application : null
+            FailureSource = category == DiagnosticCategory.Error ? source : null
         };
         Enqueue(item, capture);
     }
