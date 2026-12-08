@@ -532,3 +532,11 @@ Player and equalizer preferences write only keys whose values differ from storag
 ## M13 — частичная запись настроек
 
 Настройки плеера и эквалайзера записывают только изменённые или повреждённые значения. Ключи сохраняют прежние форматы. Если запись прерывается посередине, повторное сохранение сверяется с хранилищем и записывает оставшиеся изменения.
+
+## M18 — accumulated 1.26.12.7 acceptance
+
+The source and isolated package workflows use library PR #89 at `9d348da0f8b7c5e3ac5c36fa33448132449f8e32` to cover stable notification action buttons alongside the earlier batch and theme fixes. The existing legacy job also runs the portable checks with shared UI disabled, supplying MAUI Graphics directly for the ring geometry checks. The public default stays on the available 1.26.12.6 packages during acceptance.
+
+## M18 — приёмка накопительной 1.26.12.7
+
+Матрицы исходников и изолированных пакетов используют PR #89 библиотеки `9d348da0f8b7c5e3ac5c36fa33448132449f8e32` с переиспользованием кнопок уведомлений, ранее добавленной группировкой и исправлениями темы. Задание совместимого режима дополнительно запускает переносимые проверки с отключёнными интеграциями общей UI. Проверки геометрии кольца получают MAUI Graphics явно. Во время приёмки штатная сборка использует доступные пакеты 1.26.12.6.
