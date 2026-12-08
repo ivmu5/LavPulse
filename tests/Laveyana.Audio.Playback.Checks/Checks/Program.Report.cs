@@ -8,6 +8,17 @@ internal static partial class Program
 {
     private static void CheckAnalysisFeedbackWheel()
     {
+        var rounding = new AnalysisFeedbackWheel.Layout(120, 80, 117, -.9833333333333333, 121 / 720d);
+        Require(rounding.Start + rounding.Span - rounding.Span < rounding.Start,
+            "The original Android clamp regression input no longer exercises rounding.");
+        var firstChild = AnalysisFeedbackWheel.Child(rounding, 0, 6, 0, 4, .5);
+        var lastChild = AnalysisFeedbackWheel.Child(rounding, 0, 6, 3, 4, .5);
+        var firstChildCenter = SectorPoint(firstChild, .5, .5);
+        Require(firstChild.Start >= rounding.Start && lastChild.End <= rounding.Start + rounding.Span &&
+            firstChild.Contains(firstChildCenter.X, firstChildCenter.Y),
+            "A child fan that uses the entire available arc escaped its parent or lost its hit area.");
+        CheckGeneratedFeedbackGeometry();
+
         using var ring = RingSectorPath.Build(100, 100, 22, 87, -.36, .44, samplesPerTurn: 144, minimum: 3);
         const int steps = 116;
         Require(ring.Closed && ring.Count == 2 * (steps + 1), "Ring sector changed its point count or winding.");

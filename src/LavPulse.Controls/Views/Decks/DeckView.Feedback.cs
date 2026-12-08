@@ -7,6 +7,7 @@ public sealed partial class DeckView
     private readonly Grid _like = new();
     private readonly Grid _dislike = new();
     private bool _feedbackOpen;
+    private AnalysisFeedbackMenu? _activeFeedbackMenu;
     public event Action<CachedTrack, TrackBeatGrid?, TrackAnalysisFeedback>? AnalysisFeedbackRequested;
 
     private View CreateFeedbackRail()
@@ -119,6 +120,7 @@ public sealed partial class DeckView
             return;
         }
         _feedbackOpen = true;
+        _activeFeedbackMenu = menu;
         var selection = new FeedbackOverlaySelection();
         void Cancel()
         {
@@ -147,7 +149,11 @@ public sealed partial class DeckView
             menu.Canceled -= Cancel;
             menu.Chosen -= Choose;
             try { menu.ReleaseGraphics(); }
-            finally { _feedbackOpen = false; }
+            finally
+            {
+                _activeFeedbackMenu = null;
+                _feedbackOpen = false;
+            }
         }
     }
 

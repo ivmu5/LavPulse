@@ -13,7 +13,7 @@ internal static class AnalysisFeedbackWheel
         if (count <= 0 || !double.IsFinite(turn) || !double.IsFinite(start) || !(span > 0 && span <= 1))
             return -1;
         double relative = Normalize(turn - start);
-        if (relative >= span) return -1;
+        if (!(relative < span)) return -1;
         return Math.Min(count - 1, (int)Math.Floor(relative / span * count));
     }
 
@@ -31,9 +31,12 @@ internal static class AnalysisFeedbackWheel
     internal const double Lift = 5;
     internal const double RingGap = 8;
     internal const double Gap = 4d / 360;
+    internal const double ChildRevealThreshold = .015;
 
     internal readonly record struct Layout(double X, double Y, double Radius, double Start, double Span)
     {
+        public bool IsVisible => double.IsFinite(X) && double.IsFinite(Y) &&
+            double.IsFinite(Radius) && Radius > 0 && double.IsFinite(Start) && Span > 0 && Span <= 1;
         public double Scale => Radius / PreferredRadius;
         public double Inner => Math.Min(InnerRadius, Radius * .43);
         public double Main => MainRadius * Scale;
@@ -43,7 +46,8 @@ internal static class AnalysisFeedbackWheel
     // the longest available inward arc at the preferred compact radius.
     internal static Layout Fit(double width, double height, double x, double y)
     {
-        if (!(width > 0 && height > 0)) return default;
+        if (!(width > 0 && width <= float.MaxValue && height > 0 && height <= float.MaxValue) ||
+            !double.IsFinite(x) || !double.IsFinite(y)) return default;
         x = Math.Clamp(x, 0, width); y = Math.Clamp(y, 0, height);
         double room = Math.Min(Math.Min(x, width - x), Math.Min(y, height - y)) - 2;
         if (room >= 96) return new(x, y, Math.Min(PreferredRadius, room), -1d / 12, 1);
@@ -85,26 +89,30 @@ internal static class AnalysisFeedbackWheel
 
     internal static bool IsCenter(Layout layout, double x, double y)
     {
-        if (layout.Radius <= 0) return false;
+        if (!layout.IsVisible) return false;
         double dx = x - layout.X, dy = y - layout.Y;
         return dx * dx + dy * dy < layout.Inner * layout.Inner;
     }
 
     internal readonly record struct Sector(double X, double Y, double Inner, double Outer, double Start, double End)
     {
+        public bool IsVisible => Outer > Inner && Inner >= 0 && End > Start;
+
         public bool Contains(double x, double y)
         {
+            if (!IsVisible) return false;
             double dx = x - X, dy = y - Y;
-            double r = Math.Sqrt(dx * dx + dy * dy);
-            return Outer > Inner && End > Start && r >= Inner && r <= Outer &&
+            double radiusSquared = dx * dx + dy * dy;
+            return radiusSquared >= Inner * Inner && radiusSquared <= Outer * Outer &&
                 Normalize(Math.Atan2(dx, -dy) / Math.Tau - Start) <= End - Start;
         }
     }
 
     internal static Sector MainSector(Layout layout, int index, int count, double progress)
     {
+        if (!layout.IsVisible || (uint)index >= (uint)count || count <= 0) return default;
         double step = layout.Span / count, mid = layout.Start + (index + .5) * step;
-        double lift = Lift * layout.Scale * progress;
+        double lift = Lift * layout.Scale * VisualProgress(progress);
         double gap = Math.Min(Gap, step * .14) / 2;
         return new(layout.X + Math.Sin(mid * Math.Tau) * lift, layout.Y - Math.Cos(mid * Math.Tau) * lift,
             layout.Inner, layout.Main + lift, mid - step / 2 + gap, mid + step / 2 - gap);
@@ -112,16 +120,24 @@ internal static class AnalysisFeedbackWheel
 
     internal static Sector Child(Layout layout, int reason, int count, int index, int details, double progress, double highlight = 0)
     {
-        double mid = layout.Start + (reason + .5) * layout.Span / count;
+        if (!layout.IsVisible || count <= 0 || (uint)reason >= (uint)count ||
+            details <= 0 || (uint)index >= (uint)details || !(progress > ChildRevealThreshold) ||
+            !double.IsFinite(progress)) return default;
+        progress = Math.Min(1, progress);
         double span = Math.Min(layout.Span, Math.Min(.625, details * .65 / Math.Tau));
-        double start = mid - span / 2;
-        if (layout.Span < .999)
-            start = Math.Clamp(start, layout.Start, layout.Start + layout.Span - span);
+        // Clamp the offset from the start of the arc. Span is bounded by the
+        // arc's span, so the available travel is nonnegative, even at equality.
+        double offset = (reason + .5) * (layout.Span / count) - span / 2;
+        if (layout.Span < 1) offset = Math.Clamp(offset, 0, layout.Span - span);
+        double start = layout.Start + offset;
         double step = span / details, gap = Math.Min(Gap * .7, step * .14) / 2;
         double inner = layout.Main + RingGap * layout.Scale + Lift * layout.Scale * progress;
-        double outer = inner + (layout.Radius - 3 * layout.Scale - inner) * progress + 3 * layout.Scale * highlight * progress;
+        double outer = inner + (layout.Radius - 3 * layout.Scale - inner) * progress +
+            3 * layout.Scale * VisualProgress(highlight) * progress;
         return new(layout.X, layout.Y, inner, outer, start + index * step + gap, start + (index + 1) * step - gap);
     }
+
+    private static double VisualProgress(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
 
     internal static Layout FitWithHeader(double width, double height, double x, double y)
     {
@@ -197,7 +213,8 @@ internal static class AnalysisFeedbackWheel
     // currently animated sector. Hovering never repositions the heading.
     internal static HeaderBounds PlaceHeader(Layout layout, double width, double height)
     {
-        if (layout.Radius <= 0 || layout.Span <= 0 || width <= 0 || height <= 0) return default;
+        if (!layout.IsVisible || !double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
+            return default;
         double left = layout.X, right = layout.X, top = layout.Y, bottom = layout.Y;
         Include(layout.Start);
         Include(layout.Start + layout.Span);
@@ -207,8 +224,8 @@ internal static class AnalysisFeedbackWheel
         double w = Math.Min(desiredWidth, width - margin * 2);
         double h = desiredHeight;
         if (w < minWidth || height < h + margin * 2) return default;
-        double alignedX = Math.Clamp(layout.X - w / 2, margin, width - margin - w);
-        double alignedY = Math.Clamp(layout.Y - h / 2, margin, height - margin - h);
+        double alignedX = margin + Math.Clamp(layout.X - w / 2 - margin, 0, width - 2 * margin - w);
+        double alignedY = margin + Math.Clamp(layout.Y - h / 2 - margin, 0, height - 2 * margin - h);
         if (top - gap - h >= margin) return new(alignedX, top - gap - h, w, h);
         double rightWidth = Math.Min(w, width - margin - right - gap);
         if (rightWidth >= minWidth) return new(right + gap, alignedY, rightWidth, h);

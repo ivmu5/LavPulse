@@ -45,7 +45,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
 
     private void UpdateLayout()
     {
-        if (_released || _surface.Width <= 0 || _surface.Height <= 0) return;
+        if (_released) return;
         var layout = _anchor is { } center
             ? AnalysisFeedbackWheel.FitWithHeader(_surface.Width, _surface.Height, center.X, center.Y)
             : default;
@@ -57,22 +57,22 @@ internal sealed class AnalysisFeedbackMenu : Grid
     private (int Kind, int Index) Hit(Point point)
     {
         var layout = _wheel.Layout;
-        if (_anchor is null || _released || _surface.Width <= 0 || _surface.Height <= 0 ||
-            !double.IsFinite(point.X) || !double.IsFinite(point.Y) || layout.Radius <= 0) return (-1, -1);
+        if (_anchor is null || _released || !_wheel.HasDrawnLayout || !layout.IsVisible ||
+            !(point.X >= 0 && point.X <= _surface.Width && point.Y >= 0 && point.Y <= _surface.Height)) return (-1, -1);
         if (AnalysisFeedbackWheel.IsCenter(layout, point.X, point.Y)) return (0, 0);
         int count = AnalysisFeedbackReasons.All.Count;
-        if (_selected >= 0)
+        if (_selected >= 0 && _selected == _wheel.DrawnReason)
         {
-            double progress = _wheel.Progress[_selected];
+            double progress = _wheel.DrawnProgress[_selected];
             for (int i = 0; i < _details[_selected].Length; i++)
             {
                 var sector = AnalysisFeedbackWheel.Child(layout, _selected, count, i, _details[_selected].Length,
-                    progress, i == _highlight ? 1 : 0);
+                    progress, i == _wheel.DrawnHighlight ? 1 : 0);
                 if (sector.Contains(point.X, point.Y)) return (2, i);
             }
         }
         for (int i = 0; i < count; i++)
-            if (AnalysisFeedbackWheel.MainSector(layout, i, count, _wheel.Progress[i]).Contains(point.X, point.Y))
+            if (AnalysisFeedbackWheel.MainSector(layout, i, count, _wheel.DrawnProgress[i]).Contains(point.X, point.Y))
                 return (1, i);
         return (-1, -1);
     }
@@ -138,7 +138,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
 
     internal void Advance(double time)
     {
-        if (!_moving) return;
+        if (!_moving || !double.IsFinite(time)) return;
         _start ??= time;
         double t = Math.Clamp((time - _start.Value) / .18, 0, 1);
         double eased = PlayerMotion.Ease(t);
@@ -162,7 +162,11 @@ internal sealed class AnalysisFeedbackMenu : Grid
         _released = true;
         _completed = true;
         _moving = false;
-        try { _surface.Drawable = null; }
+        try
+        {
+            _surface.GestureRecognizers.Clear();
+            _surface.Drawable = null;
+        }
         finally { _wheel.Dispose(); }
     }
 
@@ -177,6 +181,10 @@ internal sealed class AnalysisFeedbackMenu : Grid
         internal int Selected = -1;
         internal int Highlight = -1;
         internal bool CenterHovered = true;
+        internal bool HasDrawnLayout { get; private set; }
+        internal int DrawnReason { get; private set; } = -1;
+        internal int DrawnHighlight { get; private set; } = -1;
+        internal readonly double[] DrawnProgress = new double[AnalysisFeedbackReasons.All.Count];
         internal AnalysisFeedbackWheel.Layout Layout { get; private set; }
         private AnalysisFeedbackWheel.HeaderBounds _header;
         private readonly Dictionary<int, string[]> _lines = new();
@@ -186,7 +194,11 @@ internal sealed class AnalysisFeedbackMenu : Grid
         internal void SetLayout(AnalysisFeedbackWheel.Layout layout, double width, double height)
         {
             var header = AnalysisFeedbackWheel.PlaceHeader(layout, width, height);
-            if (layout != Layout) _lines.Clear();
+            if (layout != Layout)
+            {
+                HasDrawnLayout = false;
+                _lines.Clear();
+            }
             if (header != _header) _headerKey = (-2, -2, false);
             Layout = layout;
             _header = header;
@@ -198,7 +210,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
 
         public void Draw(ICanvas canvas, RectF rect)
         {
-            if (_disposed || Layout.Radius <= 0 || Layout.Span <= 0) return;
+            if (_disposed || !Layout.IsVisible) return;
             int count = AnalysisFeedbackReasons.All.Count;
             // Old fans retract while the new fan expands. The new fan is on top.
             for (int i = 0; i < count; i++)
@@ -222,11 +234,17 @@ internal sealed class AnalysisFeedbackMenu : Grid
                 canvas.DrawCircle((float)Layout.X, (float)Layout.Y, (float)Math.Max(0, Layout.Inner - 1));
             }
             DrawHeader(canvas);
+            // A pointer event can arrive between requesting an animation frame
+            // and its draw. Only expose the last painted geometry to hit testing.
+            Array.Copy(Progress, DrawnProgress, Progress.Length);
+            DrawnReason = Selected;
+            DrawnHighlight = Highlight;
+            HasDrawnLayout = true;
 
             void DrawChildren(int reason)
             {
                 double p = Progress[reason];
-                if (p <= .015) return;
+                if (p <= AnalysisFeedbackWheel.ChildRevealThreshold) return;
                 var labels = _labels[reason];
                 int slot = count;
                 for (int i = 0; i < reason; i++) slot += _labels[i].Length;
@@ -245,7 +263,7 @@ internal sealed class AnalysisFeedbackMenu : Grid
             void Paint(int slot, AnalysisFeedbackWheel.Sector sector, Color fill, string label, string compact,
                 AnalysisFeedbackWheel.Sector textBounds, float opacity, float active, int number)
             {
-                if (sector.Outer <= sector.Inner || sector.End <= sector.Start) return;
+                if (!sector.IsVisible) return;
                 Sector(canvas, slot, (float)sector.X, (float)sector.Y, (float)sector.Inner, (float)sector.Outer,
                     sector.Start, sector.End, WithOpacity(fill, opacity),
                     WithOpacity(active == 0 ? _border : active == 1 ? _accent : MixerTheme.Blend(_border, _accent, active), opacity));

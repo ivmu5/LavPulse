@@ -9,6 +9,22 @@ internal static partial class TimelineInput
     public static void Attach(GraphicsView view, Func<PointF, bool> begin, Action<PointF> move, Action<PointF> end, Action cancel)
     {
         bool tracking = false;
+        IViewParent? captureParent = null;
+
+        PointF Position(NativeView native, MotionEvent motion)
+        {
+            float density = native.Resources?.DisplayMetrics?.Density ?? 1;
+            if (!float.IsFinite(density) || density <= 0) density = 1;
+            return new PointF(motion.GetX() / density, motion.GetY() / density);
+        }
+
+        void ReleaseParent()
+        {
+            var parent = captureParent;
+            captureParent = null;
+            parent?.RequestDisallowInterceptTouchEvent(false);
+        }
+
         void Touch(object? sender, NativeView.TouchEventArgs args)
         {
             if (sender is not NativeView native || args.Event is not { } motion)
@@ -16,28 +32,27 @@ internal static partial class TimelineInput
                 return;
             }
 
-            float density = native.Resources?.DisplayMetrics?.Density ?? 1;
-            var point = new PointF(motion.GetX() / density, motion.GetY() / density);
             switch (motion.ActionMasked)
             {
                 case MotionEventActions.Down:
-                    tracking = begin(point);
+                    tracking = begin(Position(native, motion));
                     if (tracking)
                     {
-                        native.Parent?.RequestDisallowInterceptTouchEvent(true);
+                        captureParent = native.Parent;
+                        captureParent?.RequestDisallowInterceptTouchEvent(true);
                     }
                     args.Handled = tracking;
                     break;
                 case MotionEventActions.Move when tracking:
-                    move(point);
+                    move(Position(native, motion));
                     args.Handled = true;
                     break;
                 case MotionEventActions.Up when tracking:
                     tracking = false;
-                    try { end(point); }
+                    try { end(Position(native, motion)); }
                     finally
                     {
-                        native.Parent?.RequestDisallowInterceptTouchEvent(false);
+                        ReleaseParent();
                         args.Handled = true;
                     }
                     break;
@@ -46,7 +61,7 @@ internal static partial class TimelineInput
                     try { cancel(); }
                     finally
                     {
-                        native.Parent?.RequestDisallowInterceptTouchEvent(false);
+                        ReleaseParent();
                         args.Handled = true;
                     }
                     break;
@@ -65,12 +80,9 @@ internal static partial class TimelineInput
             if (args.OldHandler?.PlatformView is NativeView native)
             {
                 native.Touch -= Touch;
-                if (tracking)
-                {
-                    native.Parent?.RequestDisallowInterceptTouchEvent(false);
-                }
                 tracking = false;
-                cancel();
+                try { cancel(); }
+                finally { ReleaseParent(); }
             }
         };
     }
