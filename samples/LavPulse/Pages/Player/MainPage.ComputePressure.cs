@@ -7,6 +7,11 @@ public sealed partial class MainPage
 {
     private Task _computePressureWorker = Task.CompletedTask;
 
+    // Temporary calibration-only opt-in. The normal Auto mode uses the
+    // conservative processor/playback policy until native acceptance.
+    private readonly bool _experimentalComputePressure =
+        AppContext.TryGetSwitch("LavPulse.Experimental.AdaptiveComputePressure", out bool enabled) && enabled;
+
     // Independent of report settings and UI refresh. No audio callback or
     // dispatcher timer runs the process sampling or admission decisions.
     private async Task MonitorComputePressureAsync(CancellationToken token)
