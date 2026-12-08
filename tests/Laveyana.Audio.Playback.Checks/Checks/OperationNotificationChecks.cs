@@ -1,5 +1,11 @@
 using Laveyana.LavPulse.Controls;
 using Laveyana.LavPulse;
+#if LAVEYANA_SHARED_UI
+using Laveyana.Maui.UI.Notifications;
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Dispatching;
+#endif
 
 internal static partial class Program
 {
@@ -40,5 +46,88 @@ internal static partial class Program
         Require(!native.PublishedIds.Any() && native.MarkPublished(Guid.NewGuid(), 50, completed: true) is null,
             "Foreground cleanup left stale native completion history.");
         Console.WriteLine("OK: operation notifications preserve identity, pause, complete and ignore late progress.");
+#if LAVEYANA_SHARED_UI
+        CheckOperationNotificationCapacity();
+#endif
     }
+
+#if LAVEYANA_SHARED_UI
+    private static void CheckOperationNotificationCapacity()
+    {
+        var oldDispatcher = DispatcherProvider.Current;
+        DispatcherProvider.SetCurrent(new NotificationDispatcher());
+        try
+        {
+            var root = new Grid();
+            using var host = new UiNotificationHost(root, new() { Policy = new() { MaximumRunning = 1 } }, null, () => { });
+            var registry = new OperationNotifications();
+            var changes = new List<OperationNotice>();
+            registry.Changed += changes.Add;
+
+            var first = host.ShowNotification("First", "", running: true);
+            var hidden = new PlayerNotification(host, registry, "Import", "Preparing", true, "import");
+            Require(hidden.IsRunning && host.GetUsage().Running == 1 && host.GetUsage().Rejected == 1,
+                "A full overlay prevented a new operation from running.");
+            int stopped = 0;
+            NotificationAction[] stop = [new("Stop import", () => stopped++)];
+            hidden.Update("Copying", .5, stop);
+            Require(changes[^1].Progress == .5 && changes[^1].Actions == stop && host.GetUsage().Rejected == 1,
+                "Progress on an unseen operation lost its actions or retried admission.");
+
+            var failed = new PlayerNotification(host, registry, "Export", "Preparing", true, "export");
+            failed.Complete("Export failed", "Disk full", outcome: OperationOutcome.Failed);
+            failed.Complete("Duplicate", "", outcome: OperationOutcome.Failed);
+            Require(host.GetUsage().Running == 1 && host.GetUsage().Transient == 1 &&
+                changes.Count(change => change.Outcome == OperationOutcome.Failed) == 1 &&
+                !failed.IsRunning && first.IsRunning && hidden.IsRunning,
+                "An unseen failure did not leave a terminal summary or changed another running operation.");
+
+            first.Complete("First done", "");
+            hidden.Update("Choose metadata", .75, waiting: true);
+            Require(host.GetUsage().Running == 1 && changes[^1].Outcome == OperationOutcome.WaitingForInput,
+                "A waiting operation did not pick up a newly available card.");
+            var button = FindButton(root, "Stop import");
+            Require(button is not null, "The recovered card did not render the previous action.");
+            ((IButton)button!).Clicked();
+            Require(stopped == 1, "The recovered card lost the previous action.");
+
+            registry.Clear();
+            host.ClearNotifications();
+            int previous = changes.Count;
+            hidden.Update("Late", .9);
+            hidden.Complete("Late", "");
+            Require(!hidden.IsRunning && host.GetUsage().Running == 0 && changes.Count == previous,
+                "A closed window was repopulated by a late update.");
+        }
+        finally { DispatcherProvider.SetCurrent(oldDispatcher); }
+        Console.WriteLine("OK: full operation overlays preserve execution, outcomes, and waiting actions.");
+    }
+
+    private static Button? FindButton(IVisualTreeElement root, string title)
+    {
+        if (root is Button button && button.Text == title) return button;
+        foreach (var child in root.GetVisualChildren())
+            if (FindButton(child, title) is { } match) return match;
+        return null;
+    }
+
+    private sealed class NotificationDispatcher : IDispatcherProvider, IDispatcher
+    {
+        public IDispatcher GetForCurrentThread() => this;
+        public bool IsDispatchRequired => false;
+        public bool Dispatch(Action action) { action(); return true; }
+        public bool DispatchDelayed(TimeSpan delay, Action action) => true;
+        public IDispatcherTimer CreateTimer() => new NotificationTimer();
+    }
+
+    private sealed class NotificationTimer : IDispatcherTimer
+    {
+        public TimeSpan Interval { get; set; }
+        public bool IsRepeating { get; set; }
+        public bool IsRunning { get; private set; }
+        public event EventHandler? Tick { add { } remove { } }
+        public void Start() => IsRunning = true;
+        public void Stop() => IsRunning = false;
+    }
+#endif
 }

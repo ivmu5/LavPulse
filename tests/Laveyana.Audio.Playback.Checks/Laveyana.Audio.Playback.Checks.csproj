@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup Condition="'$(UseSharedLaveyanaUi)' == 'true'">
     <Compile Include="../../samples/LavPulse/PlayerUiScopes.cs" Link="PlayerUiScopes.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Player/PlayerNotification.cs" Link="PlayerNotification.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />

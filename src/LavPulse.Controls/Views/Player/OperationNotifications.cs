@@ -16,6 +16,8 @@ internal sealed class OperationNotifications
     public event Action<OperationNotice>? Changed;
     public IEnumerable<OperationNotice> Active => _active.Values;
 
+    public OperationNotice? FindActive(Guid id) => _active.GetValueOrDefault(id);
+
     public Guid Begin(string category, string title, string message)
     {
         Guid id = Guid.NewGuid();

@@ -508,3 +508,11 @@ The source and package jobs pin the merge of library PR #88 at `2de0740e473f2ce6
 ## M01 — пакетный кандидат 1.26.12.7
 
 Обе матрицы используют коммит слияния PR #88 библиотеки `2de0740e473f2ce6037e78e203557db5d39fcb99`. Изолированная сборка упаковывает эту ревизию и проверяет те же условия версии, что и обычное восстановление пакетов. Пакеты от 1.26.12.7 автоматически включают пакетное добавление уведомлений. Более ранние пакеты используют совместимый путь. Для подключения исходников возможность включается явно. Штатная сборка использует опубликованные пакеты 1.26.12.6 до появления всех трёх пакетов 1.26.12.7.
+
+## M09 — background operations under notification pressure
+
+LavPulse tracks running operations independently of card admission. An import or export continues to publish progress and a terminal outcome when the overlay's running limit is reached. A hidden operation can obtain a card with its existing actions when it first waits for input. On completion, it tries to show a regular operation result and can fall back to a short summary if running slots are still occupied. Window shutdown invalidates the active handles before disposing the host.
+
+## M09 — фоновые операции при заполнении уведомлений
+
+LavPulse ведёт состояние операции независимо от наличия карточки. Если достигнут лимит работающих карточек, импорт и экспорт продолжают передавать прогресс и итог. При переходе к ожиданию ввода операция может занять освободившееся место и восстановить свои действия. При завершении она пробует показать обычный результат, а при занятых местах может показать короткую сводку. При закрытии окна рабочие уведомления очищаются до освобождения хоста.
