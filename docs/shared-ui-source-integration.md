@@ -516,3 +516,11 @@ LavPulse tracks running operations independently of card admission. An import or
 ## M09 — фоновые операции при заполнении уведомлений
 
 LavPulse ведёт состояние операции независимо от наличия карточки. Если достигнут лимит работающих карточек, импорт и экспорт продолжают передавать прогресс и итог. При переходе к ожиданию ввода операция может занять освободившееся место и восстановить свои действия. При завершении она пробует показать обычный результат, а при занятых местах может показать короткую сводку. При закрытии окна рабочие уведомления очищаются до освобождения хоста.
+
+## M15 — Android track row gestures
+
+The Android row releases touch interception on the original parent before notifying application code of cancellation. Handler replacement clears native listeners and resets the row's click state. Check rotation, recycling during a swipe, a second finger, and vertical scrolling immediately after cancellation on a device.
+
+## M15 — жесты строк Android
+
+Строка Android возвращает перехват касания исходному родителю до передачи отмены коду приложения. При смене обработчика строка отписывается от нативных событий и восстанавливает состояние нажатия. На устройстве проверьте поворот, переиспользование строки при свайпе, второе касание и вертикальную прокрутку сразу после отмены.
