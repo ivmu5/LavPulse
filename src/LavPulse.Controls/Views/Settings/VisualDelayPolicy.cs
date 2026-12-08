@@ -1,9 +1,9 @@
 namespace Laveyana.LavPulse.Controls;
 
 /// <summary>Additional delay beyond the already compensated device position.</summary>
-internal static class VisualDelayPolicy
+public static class VisualDelayPolicy
 {
-    internal static int Resolve(VisualDelayMode mode, int manual, int correction, int? residual) =>
+    public static int Resolve(VisualDelayMode mode, int manual, int correction, int? residual) =>
         mode switch
         {
             VisualDelayMode.Off => 0,
@@ -15,7 +15,7 @@ internal static class VisualDelayPolicy
     // Both positions refer to the same AudioTrack stream. The playback head
     // wraps at 32 bits; use the signed modular difference, not total queued PCM.
     // The timestamp may describe a frame committed to future presentation.
-    internal static int? EstimateResidual(uint head, long frame, long timestampNanos, long nowNanos, int sampleRate)
+    public static int? EstimateResidual(uint head, long frame, long timestampNanos, long nowNanos, int sampleRate)
     {
         if (sampleRate <= 0 || frame < 0 || timestampNanos <= 0) return null;
         double ageMs = ((double)nowNanos - timestampNanos) / 1_000_000;

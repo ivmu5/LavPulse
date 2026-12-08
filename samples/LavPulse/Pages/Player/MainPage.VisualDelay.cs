@@ -8,11 +8,11 @@ public sealed partial class MainPage
 {
     private PlatformAudioOutput? _visualDelayOutput;
     private Task _visualDelaySample = Task.CompletedTask;
-    private long _lastVisualDelaySample;
     private int? _visualResidual;
     private int _appliedVisualDelay = -1;
     private string _visualDelayDescription = "Аудиовыход не определён.";
 #if ANDROID
+    private long _lastVisualDelaySample;
     private (int Id, long Frame, long Stamp)? _previousVisualTimestamp;
 #endif
 
@@ -20,8 +20,8 @@ public sealed partial class MainPage
     {
         _visualDelayOutput = output;
         _visualResidual = null;
-        _lastVisualDelaySample = 0;
 #if ANDROID
+        _lastVisualDelaySample = 0;
         _previousVisualTimestamp = null;
 #endif
         _visualDelayDescription = output is null ? "Аудиовыход не активен." :
@@ -64,7 +64,7 @@ public sealed partial class MainPage
         try
         {
             var reading = await Task.Run(output.ReadPresentationDelay);
-            if (_closed || !ReferenceEquals(output, _visualDelayOutput)) return;
+            if (_closed || !_windowVisible || !ReferenceEquals(output, _visualDelayOutput)) return;
             _visualResidual = null;
             if (reading is { } sample)
             {
@@ -87,7 +87,7 @@ public sealed partial class MainPage
         }
         catch (Exception failure)
         {
-            if (_closed || !ReferenceEquals(output, _visualDelayOutput)) return;
+            if (_closed || !_windowVisible || !ReferenceEquals(output, _visualDelayOutput)) return;
             _previousVisualTimestamp = null;
             _visualResidual = null;
             _visualDelayDescription = "AudioTrack: оценка недоступна.";
