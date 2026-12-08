@@ -415,7 +415,7 @@ public sealed partial class PlayerView
         return true;
     }
 
-    private async Task<string?> ShowActionOverlayAsync(string title, string? message,
+    private Task<string?> ShowActionOverlayAsync(string title, string? message,
         IReadOnlyList<ActionMenuOption> choices, string? accept, string? cancel,
         Point? anchor = null, Rect? dropdownAnchor = null, View? dropdownTrigger = null)
     {
@@ -424,8 +424,8 @@ public sealed partial class PlayerView
 #if LAVPULSE_OWNED_WORKSPACE
             || HasSharedActionOverlay
 #endif
-            ) return null;
-        if (!IsMenuTriggerAvailable(dropdownTrigger)) return null;
+            ) return Task.FromResult<string?>(null);
+        if (!IsMenuTriggerAvailable(dropdownTrigger)) return Task.FromResult<string?>(null);
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.ActionMenu");
 #endif
@@ -504,7 +504,8 @@ public sealed partial class PlayerView
         bool revealed = false;
         void Place()
         {
-            if (!ReferenceEquals(_actionOverlayResult, result) || overlay.Width <= 32 || overlay.Height <= 32) return;
+            if (!ReferenceEquals(_actionOverlayResult, result) || !double.IsFinite(overlay.Width) ||
+                !double.IsFinite(overlay.Height) || overlay.Width <= 32 || overlay.Height <= 32) return;
             if (dropdownTrigger is not null)
             {
                 if (!IsMenuTriggerAvailable(dropdownTrigger))
@@ -559,14 +560,34 @@ public sealed partial class PlayerView
             Place();
             if (!anchored)
                 PlaybackUiDiagnostics.Measure("overlay.ready", "centered", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-            return await result.Task;
+            // Keep the Android synchronous trace scoped to construction,
+            // not the interval during which the user considers the menu.
+            return AwaitChoiceAsync();
         }
-        finally
+        catch
+        {
+            Cleanup();
+            throw;
+        }
+
+        async Task<string?> AwaitChoiceAsync()
+        {
+            try { return await result.Task; }
+            finally { Cleanup(); }
+        }
+
+        void Cleanup()
         {
             layout.SizeChanged -= OnLayoutChanged;
             if (dropdownTrigger is not null) dropdownTrigger.Unloaded -= OnTriggerUnloaded;
-            if (ReferenceEquals(_actionOverlayResult, result)) CompleteOverlay(result, null);
-            if (virtualOptions is not null) virtualOptions.ItemsSource = null;
+            try
+            {
+                if (ReferenceEquals(_actionOverlayResult, result)) CompleteOverlay(result, null);
+            }
+            finally
+            {
+                if (virtualOptions is not null) virtualOptions.ItemsSource = null;
+            }
         }
     }
 

@@ -35,13 +35,13 @@ public sealed partial class PlayerView
         {
             if (session is not { } exact || !ReferenceEquals(_sharedActionSession, exact) ||
                 exact.Completion.IsCompleted) return;
-            if (!IsMenuTriggerAvailable(trigger))
-            {
-                exact.Close();
-                return;
-            }
             try
             {
+                if (!IsMenuTriggerAvailable(trigger))
+                {
+                    exact.Close();
+                    return;
+                }
                 if (decision.TryAccept(exact.Close)) selected = item.Value;
             }
             catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
