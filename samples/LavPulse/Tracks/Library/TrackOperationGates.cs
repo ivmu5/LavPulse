@@ -95,8 +95,8 @@ internal sealed class TrackOperationGates
             {
                 if (!transferred)
                 {
-                    track?.Dispose();
-                    slots.Release(scan: true);
+                    try { track?.Dispose(); }
+                    finally { slots.Release(scan: true); }
                 }
             }
 
