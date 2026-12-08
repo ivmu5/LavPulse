@@ -500,3 +500,11 @@ Both CI paths use library revision `0db81a6e74ff691b3d8b0991ba194e7fcb54995c`, w
 ## M08 — накопительный кандидат библиотеки
 
 Обе проверки CI используют ревизию библиотеки `0db81a6e74ff691b3d8b0991ba194e7fcb54995c` с пакетным добавлением уведомлений и обновлением ресурсов темы. Проверка кандидата собирает указанную ревизию, направляет три идентификатора пакетов в изолированный источник и сверяет хеши восстановленных пакетов. Штатные сборки LavPulse используют опубликованные пакеты базовой версии.
+
+## M01 — 1.26.12.7 package candidate
+
+The source and package jobs pin the merge of library PR #88 at `2de0740e473f2ce6037e78e203557db5d39fcb99`. The isolated job packs this revision and uses the same version checks as an ordinary restore. A 1.26.12.7 or later package enables notification batches automatically. Older packages use the compatible path, and source checkouts opt in explicitly. The standard build uses the published 1.26.12.6 packages pending availability of the three 1.26.12.7 packages.
+
+## M01 — пакетный кандидат 1.26.12.7
+
+Обе матрицы используют коммит слияния PR #88 библиотеки `2de0740e473f2ce6037e78e203557db5d39fcb99`. Изолированная сборка упаковывает эту ревизию и проверяет те же условия версии, что и обычное восстановление пакетов. Пакеты от 1.26.12.7 автоматически включают пакетное добавление уведомлений. Более ранние пакеты используют совместимый путь. Для подключения исходников возможность включается явно. Штатная сборка использует опубликованные пакеты 1.26.12.6 до появления всех трёх пакетов 1.26.12.7.

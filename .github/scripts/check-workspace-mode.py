@@ -241,17 +241,33 @@ with tempfile.TemporaryDirectory() as directory:
             raise SystemExit(f"{name}: wrong lifecycle package mode {actual}, expected {expected}")
         print(f"OK: {name}")
 
-    for name, shared, source, opt_in, expected in [
-        ("public package excludes candidate notification API", "true", "", "", False),
-        ("source enables candidate notification API", "true", "candidate-source", "true", True),
-        ("isolated packages enable candidate notification API", "true", "", "true", True),
-        ("disabled shared UI excludes candidate notification API", "false", "", "true", False),
+    for name, version, shared, source, opt_in, valid, expected in [
+        ("public baseline keeps the legacy notification path", "", "true", "", "", True, False),
+        ("1.26.12.6 rejects the batch API override", "1.26.12.6", "true", "", "true", False, False),
+        ("1.26.12.7 packages enable the batch API", "1.26.12.7", "true", "", "", True, True),
+        ("later packages enable the batch API", "1.27.1.1", "true", "", "", True, True),
+        ("a compatible package can opt out", "1.26.12.7", "true", "", "false", True, False),
+        ("source does not infer a batch API from the version", "1.26.12.7", "true", "candidate-source", "", True, False),
+        ("source explicitly enables the batch API", "", "true", "candidate-source", "true", True, True),
+        ("disabled shared UI excludes the batch API", "1.26.12.7", "false", "", "true", True, False),
     ]:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
-                f"-p:UseSharedLaveyanaUi={shared}", f"-p:LaveyanaMauiUiSource={source}", "-getProperty:DefineConstants"]
+                f"-p:UseSharedLaveyanaUi={shared}", f"-p:LaveyanaMauiUiSource={source}"]
+        if version:
+            args.append(f"-p:LaveyanaMauiUiVersion={version}")
         if opt_in:
             args.append(f"-p:EnableSharedNotificationBatches={opt_in}")
-        evaluation = subprocess.run(args, cwd=ROOT, env=clean_env, text=True, capture_output=True, check=True)
+        validation = subprocess.run(args + ["-t:ValidateSharedNotificationBatchDependency"], cwd=ROOT,
+                                    env=clean_env, text=True, capture_output=True)
+        if (validation.returncode == 0) != valid:
+            raise SystemExit(f"{name}: wrong validation result\n{validation.stdout}\n{validation.stderr}")
+        if not valid:
+            if "EnableSharedNotificationBatches requires" not in validation.stdout + validation.stderr:
+                raise SystemExit(f"{name}: wrong validation failure")
+            print(f"OK: {name}")
+            continue
+        evaluation = subprocess.run(args + ["-getProperty:DefineConstants"], cwd=ROOT,
+                                    env=clean_env, text=True, capture_output=True, check=True)
         enabled = "LAVPULSE_SHARED_NOTIFICATION_BATCHES" in evaluation.stdout.strip().split(";")
         if enabled != expected:
             raise SystemExit(f"{name}: wrong notification API symbol")
