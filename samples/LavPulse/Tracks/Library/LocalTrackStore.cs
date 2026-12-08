@@ -35,7 +35,8 @@ internal sealed partial class LocalTrackStore(string root)
     }
     public event Action<string>? TrackStorageChanged;
 
-    public async Task<TrackFile> CopyAsync(TrackFile file, CancellationToken token)
+    public async Task<TrackFile> CopyAsync(TrackFile file, CancellationToken token,
+        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         token.ThrowIfCancellationRequested();
@@ -48,7 +49,7 @@ internal sealed partial class LocalTrackStore(string root)
             await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite,
                 FileShare.None, 64 * 1024, FileOptions.Asynchronous))
             {
-                id = Convert.ToHexString(await CopyAndHashAsync(file, stream, token).ConfigureAwait(false));
+                id = Convert.ToHexString(await CopyAndHashAsync(file, stream, token, acquireCompute).ConfigureAwait(false));
                 await stream.FlushAsync(token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 stream.Flush(flushToDisk: true);
@@ -74,27 +75,51 @@ internal sealed partial class LocalTrackStore(string root)
         }
     }
 
-    private static async Task<byte[]> CopyAndHashAsync(TrackFile file, FileStream output, CancellationToken token)
+    private static async Task<byte[]> CopyAndHashAsync(TrackFile file, FileStream output, CancellationToken token,
+        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute)
     {
         // Custom copy delegates still get a seekable destination and are hashed after writing.
         if (file.OpenCopySource is not { } open)
         {
             await file.CopyToAsync(output, token).ConfigureAwait(false);
             output.Position = 0;
-            return await SHA256.HashDataAsync(output, token).ConfigureAwait(false);
+            return await HashStreamAsync(output, null, token, acquireCompute).ConfigureAwait(false);
         }
 
         await using var source = await open().ConfigureAwait(false);
+        return await HashStreamAsync(source, output, token, acquireCompute).ConfigureAwait(false);
+    }
+
+    private static async Task<byte[]> HashStreamAsync(Stream source, Stream? output, CancellationToken token,
+        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute)
+    {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        // Accumulate up to 128 KiB per admission even for short provider reads.
+        // No compute lease covers provider reads, destination writes or flush.
+        const int blockBytes = 128 * 1024;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(blockBytes);
         try
         {
-            int read;
-            while ((read = await source.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
+            while (true)
             {
-                await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                hash.AppendData(buffer, 0, read);
+                int count = 0;
+                while (count < blockBytes)
+                {
+                    int read = await source.ReadAsync(buffer.AsMemory(count, blockBytes - count), token).ConfigureAwait(false);
+                    if (read == 0) break;
+                    count += read;
+                }
+                if (count == 0) break;
+                using (acquireCompute is null ? null : await acquireCompute(token).ConfigureAwait(false))
+                {
+                    token.ThrowIfCancellationRequested();
+                    hash.AppendData(buffer, 0, count);
+                }
+                if (output is not null)
+                    await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                if (count < blockBytes) break;
             }
+            token.ThrowIfCancellationRequested();
             return hash.GetHashAndReset();
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }

@@ -13,6 +13,7 @@ internal static class LocalTrackStoreChecks
         var duplicate = await store.CopyAsync(Source("copy.mp3", 1), default);
         Require(first.LocalPath == duplicate.LocalPath, "Identical imports duplicated local media.");
         await CheckStreamedCopyAsync(store);
+        await CheckImportComputeAsync(directory);
         await CheckStorageRecoveryAsync(directory);
         await CheckWaveStorageAsync(directory);
         await CheckStorageMigrationAsync(directory);
@@ -513,6 +514,91 @@ internal static class LocalTrackStoreChecks
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static async Task CheckImportComputeAsync(string directory)
+    {
+        string root = Path.Combine(directory, "import-compute");
+        var store = new LocalTrackStore(root);
+        var slots = new TrackAnalysisSlots(1);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        byte[] bytes = new byte[280_027];
+        new Random(23).NextBytes(bytes);
+        var copied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hashing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var file = new TrackFile("coordinated.mp3", async (destination, token) =>
+        {
+            copied.TrySetResult();
+            await releaseCopy.Task.WaitAsync(token);
+            await destination.WriteAsync(bytes, token);
+        });
+        await slots.AcquireAsync(true, timeout.Token);
+        bool held = true;
+        var pending = store.CopyAsync(file, timeout.Token, token =>
+        {
+            var lease = slots.AcquireAuxiliaryAsync(token);
+            hashing.TrySetResult();
+            return lease;
+        });
+        try
+        {
+            await copied.Task.WaitAsync(timeout.Token);
+            Require(!hashing.Task.IsCompleted && slots.UsageSnapshot().WaitingOrdinary == 0,
+                "Import requested compute admission before copying the custom source.");
+            releaseCopy.TrySetResult();
+            await hashing.Task.WaitAsync(timeout.Token);
+            Require(!pending.IsCompleted && slots.UsageSnapshot().WaitingOrdinary == 1,
+                "Import hashing escaped the shared budget.");
+            await slots.AcquireAsync(false, timeout.Token);
+            slots.Release(false);
+            slots.Release(true);
+            held = false;
+            var saved = await pending.WaitAsync(timeout.Token);
+            Require(Path.GetFileNameWithoutExtension(saved.LocalPath) ==
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) &&
+                (await File.ReadAllBytesAsync(saved.LocalPath!, timeout.Token)).SequenceEqual(bytes) &&
+                slots.UsageSnapshot().OrdinaryActive == 0, "Coordinated import changed the content ID or leaked admission.");
+        }
+        finally
+        {
+            releaseCopy.TrySetResult();
+            if (held) slots.Release(true);
+            try { await pending.WaitAsync(timeout.Token); }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+        }
+
+        var streamed = TrackFile.FromStream("streamed.mp3", () => Task.FromResult<Stream>(new MemoryStream(bytes)));
+        await slots.AcquireAsync(true, timeout.Token);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocked = store.CopyAsync(streamed, cancel.Token, token =>
+        {
+            var lease = slots.AcquireAuxiliaryAsync(token);
+            requested.TrySetResult();
+            return lease;
+        });
+        try
+        {
+            await requested.Task.WaitAsync(timeout.Token);
+            cancel.Cancel();
+            try { await blocked; throw new InvalidOperationException("Cancelled import hashing completed."); }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            Require(slots.UsageSnapshot().WaitingOrdinary == 0 &&
+                !Directory.EnumerateFiles(store.MediaFolder, "*.tmp").Any(),
+                "Cancelled import retained a temporary copy or pending admission.");
+        }
+        finally
+        {
+            cancel.Cancel();
+            slots.Release(true);
+            try { await blocked; }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        }
+        var streamedSaved = await store.CopyAsync(streamed, timeout.Token, token => slots.AcquireAuxiliaryAsync(token));
+        Require(Path.GetFileNameWithoutExtension(streamedSaved.LocalPath) ==
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) &&
+            slots.UsageSnapshot().OrdinaryActive == 0, "Streamed import changed identity or retained compute admission.");
     }
 
     private static async Task CheckStreamedCopyAsync(LocalTrackStore store)

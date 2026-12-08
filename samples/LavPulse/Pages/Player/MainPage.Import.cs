@@ -63,7 +63,7 @@ public sealed partial class MainPage
                     visited++;
                     if (!TrackFile.IsSupportedAudio(file.Name)) continue;
                     TrackFile local;
-                    try { local = alreadyLocal ? file : await Task.Run(() => _trackStore.CopyAsync(file, token), token); }
+                    try { local = alreadyLocal ? file : await Task.Run(() => _trackStore.CopyAsync(file, token, _library.AcquireBackgroundComputeAsync), token); }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _view.Status.Text = $"Не удалось сохранить {file.Name}. {ex.Message}";

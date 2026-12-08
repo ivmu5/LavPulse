@@ -159,6 +159,24 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     internal ValueTask<IDisposable> AcquireExportComputeAsync(CancellationToken token) =>
         _analysisSlots.AcquireAuxiliaryAsync(token);
 
+    internal ValueTask<IDisposable> AcquireBackgroundComputeAsync(CancellationToken token) =>
+        _analysisSlots.AcquireAuxiliaryAsync(token);
+
+    internal Task<T> RunCatalogWorkAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken token,
+        bool prioritized = false) => TrackLibraryWork(() => RunCatalogWorkCoreAsync(work, token, prioritized));
+
+    private async Task<T> RunCatalogWorkCoreAsync<T>(Func<CancellationToken, Task<T>> work,
+        CancellationToken token, bool prioritized)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
+        return await Task.Run(async () =>
+        {
+            using var compute = await _analysisSlots.AcquireAuxiliaryAsync(linked.Token, prioritized).ConfigureAwait(false);
+            linked.Token.ThrowIfCancellationRequested();
+            return await work(linked.Token).ConfigureAwait(false);
+        }, linked.Token).ConfigureAwait(false);
+    }
+
     public Task AnalyzeAsync(TrackFile file) =>
         TrackLibraryWork(() => ScanAsync(file, replaceAnalysis: false, lifetime, preferParallel: true));
 
