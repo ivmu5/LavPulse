@@ -1,4 +1,5 @@
 using NativeView = global::Android.Views.View;
+using NativeViewParent = global::Android.Views.IViewParent;
 using MotionAction = global::Android.Views.MotionEventActions;
 using ViewConfiguration = global::Android.Views.ViewConfiguration;
 
@@ -12,38 +13,45 @@ internal partial class TrackListRow
         Action<GestureStatus,double,double> pan, Action tap, Action<Point?> hold)
     {
         NativeView? attached = null;
+        NativeViewParent? interceptParent = null;
         object? pressedItem = null;
         Point down = default;
         double density = 1, threshold = 12;
-        bool tracking = false, captured = false, suppress = false, interceptHeld = false;
+        bool tracking = false, captured = false, suppress = false;
         bool wasClickable = false, wasLongClickable = false, wasContextClickable = false;
         int[] location = new int[2];
 
-        void Intercept(NativeView native, bool disallow)
+        bool ResetTouch(NativeView native)
         {
-            if (interceptHeld == disallow) return;
-            interceptHeld = disallow;
-            native.Parent?.RequestDisallowInterceptTouchEvent(disallow);
+            bool wasCaptured = captured;
+            captured = tracking = false;
+            pressedItem = null;
+            // Return interception to the parent that granted it, even after reparenting.
+            var parent = interceptParent;
+            interceptParent = null;
+            try
+            {
+                native.CancelLongPress();
+                native.Pressed = false;
+            }
+            finally { parent?.RequestDisallowInterceptTouchEvent(false); }
+            return wasCaptured;
         }
 
         void Cancel(NativeView native)
         {
-            if (captured) pan(GestureStatus.Canceled, 0, 0);
-            captured = tracking = false;
-            pressedItem = null;
-            native.CancelLongPress();
-            native.Pressed = false;
-            Intercept(native, false);
+            if (ResetTouch(native)) pan(GestureStatus.Canceled, 0, 0);
         }
 
         void Touch(object? sender, NativeView.TouchEventArgs args)
         {
-            if (sender is not NativeView native || args.Event is not { } motion) return;
+            if (sender is not NativeView native || !ReferenceEquals(attached, native) || args.Event is not { } motion) return;
             args.Handled = false;
             switch (motion.ActionMasked)
             {
                 case MotionAction.Down:
                     Cancel(native);
+                    if (!ReferenceEquals(attached, native)) return;
                     suppress = false;
                     if ((motion.ButtonState & global::Android.Views.MotionEventButtonState.Secondary) != 0) return;
                     if (item() is not { } current) return;
@@ -54,7 +62,11 @@ internal partial class TrackListRow
                     tracking = true;
                     // Give the child the first movement; immediately hand a
                     // vertical gesture back to the native ScrollView.
-                    Intercept(native, enabled());
+                    if (enabled() && native.Parent is { } parent)
+                    {
+                        interceptParent = parent;
+                        parent.RequestDisallowInterceptTouchEvent(true);
+                    }
                     break;
 
                 case MotionAction.Move:
@@ -87,52 +99,46 @@ internal partial class TrackListRow
                         captured = suppress = true;
                         native.CancelLongPress();
                         native.Pressed = false;
+                        args.Handled = true;
                         pan(GestureStatus.Started, 0, 0);
+                        if (!captured || !ReferenceEquals(attached, native)) return;
                     }
                     pan(GestureStatus.Running, x, y);
                     args.Handled = true;
                     break;
 
                 case MotionAction.Up:
-                    bool sameItem = ReferenceEquals(pressedItem, item());
+                    var expected = pressedItem;
+                    bool sameItem = ReferenceEquals(expected, item());
                     bool complete = captured && enabled() && sameItem;
                     bool click = tracking && !captured && !suppress && sameItem &&
                         TrackListLayout.ClassifyTouch((motion.RawX - down.X) / density,
                             (motion.RawY - down.Y) / density, threshold) == ListTouchIntent.Pending;
-                    bool wasCaptured = captured;
                     bool hadTouch = tracking || suppress;
-                    captured = tracking = false;
-                    pressedItem = null;
-                    Intercept(native, false);
+                    args.Handled = hadTouch;
+                    suppress = false;
+                    if (!hadTouch) return;
+                    bool wasCaptured = ResetTouch(native);
                     if (wasCaptured)
                     {
-                        native.CancelLongPress();
-                        native.Pressed = false;
                         if (complete)
                         {
                             pan(GestureStatus.Running, (motion.RawX - down.X) / density, (motion.RawY - down.Y) / density);
-                            pan(GestureStatus.Completed, 0, 0);
+                            complete = ReferenceEquals(attached, native) && ReferenceEquals(expected, item()) && enabled();
                         }
-                        else pan(GestureStatus.Canceled, 0, 0);
+                        pan(complete ? GestureStatus.Completed : GestureStatus.Canceled, 0, 0);
                     }
-                    args.Handled = hadTouch;
-                    suppress = false;
-                    if (hadTouch)
-                    {
-                        native.CancelLongPress();
-                        native.Pressed = false;
-                        // Perform the native click only after checking that
-                        // this is still the row touched on ACTION_DOWN.
-                        if (click) native.PerformClick();
-                    }
+                    // Perform the native click only for the row touched on ACTION_DOWN.
+                    if (click && ReferenceEquals(attached, native) && ReferenceEquals(expected, item()))
+                        native.PerformClick();
                     break;
 
                 case MotionAction.PointerDown:
                 case MotionAction.Cancel:
                     suppress |= tracking || captured;
-                    Cancel(native);
                     args.Handled = suppress;
                     if (motion.ActionMasked == MotionAction.Cancel) suppress = false;
+                    Cancel(native);
                     break;
 
                 default:
@@ -143,13 +149,12 @@ internal partial class TrackListRow
 
         void Hold(object? sender, NativeView.LongClickEventArgs args)
         {
-            if (sender is not NativeView native || !tracking || captured || !enabled() ||
+            if (sender is not NativeView native || !ReferenceEquals(attached, native) || !tracking || captured || !enabled() ||
                 !ReferenceEquals(pressedItem, item())) return;
             args.Handled = true;
             var anchor = PlayerPoint(down);
             suppress = true;
             Cancel(native);
-            native.Pressed = false;
             hold(anchor);
         }
 
@@ -163,9 +168,10 @@ internal partial class TrackListRow
 
         void Context(object? sender, NativeView.ContextClickEventArgs args)
         {
-            if (sender is not NativeView native || !enabled() || item() is null) return;
+            if (sender is not NativeView native || !ReferenceEquals(attached, native) || !enabled() || item() is not { } expected) return;
             args.Handled = true;
             Cancel(native);
+            if (!ReferenceEquals(attached, native) || !ReferenceEquals(expected, item())) return;
             native.GetLocationOnScreen(location);
             // ContextClick identifies the view, but carries no pointer coordinates.
             hold(PlayerPoint(new Point(location[0] + native.Width / 2d, location[1] + native.Height / 2d)));
@@ -173,22 +179,28 @@ internal partial class TrackListRow
 
         void Click(object? sender, EventArgs args)
         {
-            if (!tracking && !captured && !suppress && item() is not null) tap();
+            if (sender is NativeView native && ReferenceEquals(native, attached) &&
+                !tracking && !captured && !suppress && item() is not null) tap();
         }
 
         void Detach()
         {
             if (attached is not { } native) return;
-            Cancel(native);
+            attached = null;
             suppress = false;
             native.Touch -= Touch;
             native.LongClick -= Hold;
             native.ContextClick -= Context;
             native.Click -= Click;
-            native.Clickable = wasClickable;
-            native.LongClickable = wasLongClickable;
-            native.ContextClickable = wasContextClickable;
-            attached = null;
+            bool wasCaptured;
+            try { wasCaptured = ResetTouch(native); }
+            finally
+            {
+                native.Clickable = wasClickable;
+                native.LongClickable = wasLongClickable;
+                native.ContextClickable = wasContextClickable;
+            }
+            if (wasCaptured) pan(GestureStatus.Canceled, 0, 0);
         }
 
         void Attach()
