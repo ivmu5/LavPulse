@@ -524,3 +524,11 @@ The Android row releases touch interception on the original parent before notify
 ## M15 — жесты строк Android
 
 Строка Android возвращает перехват касания исходному родителю до передачи отмены коду приложения. При смене обработчика строка отписывается от нативных событий и восстанавливает состояние нажатия. На устройстве проверьте поворот, переиспользование строки при свайпе, второе касание и вертикальную прокрутку сразу после отмены.
+
+## M13 — incremental preference writes
+
+Player and equalizer preferences write only keys whose values differ from storage or need repair. The keys retain their existing formats. When a write fails partway through saving, a retry compares against storage again and persists the remaining changes.
+
+## M13 — частичная запись настроек
+
+Настройки плеера и эквалайзера записывают только изменённые или повреждённые значения. Ключи сохраняют прежние форматы. Если запись прерывается посередине, повторное сохранение сверяется с хранилищем и записывает оставшиеся изменения.

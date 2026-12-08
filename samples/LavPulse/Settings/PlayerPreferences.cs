@@ -19,13 +19,14 @@ internal static class PlayerPreferences
         return settings;
     }
 
-    public static void SaveEqualizer(EqualizerSettings settings)
+    public static void SaveEqualizer(EqualizerSettings settings, IPreferences? preferences = null)
     {
-        Preferences.Default.Set("equalizer-enabled", settings.Enabled);
-        Preferences.Default.Set("equalizer-output-gain", settings.OutputGainDb);
+        var store = preferences ?? Preferences.Default;
+        WriteChanged(store, "equalizer-enabled", settings.Enabled);
+        WriteChanged(store, "equalizer-output-gain", settings.OutputGainDb);
         for (int band = 0; band < EqualizerSettings.Frequencies.Count; band++)
         {
-            Preferences.Default.Set($"equalizer-gain-{band}", settings.GainAt(band));
+            WriteChanged(store, $"equalizer-gain-{band}", settings.GainAt(band));
         }
     }
 
@@ -105,58 +106,76 @@ internal static class PlayerPreferences
         };
     }
 
-    public static void Save(PlayerSettings settings)
+    public static void Save(PlayerSettings settings, IPreferences? preferences = null)
     {
-        Preferences.Default.Set("queue-swipe-right",(int)settings.QueueSwipeRight);
-        Preferences.Default.Set("queue-swipe-left",(int)settings.QueueSwipeLeft);
-        Preferences.Default.Set("library-swipe-right",(int)settings.LibrarySwipeRight);
-        Preferences.Default.Set("library-swipe-left",(int)settings.LibrarySwipeLeft);
-        Preferences.Default.Set("fade-in-ms", settings.FadeInMilliseconds);
-        Preferences.Default.Set("fade-out-ms", settings.FadeOutMilliseconds);
-        Preferences.Default.Set("crossfade-ms", settings.CrossfadeMilliseconds);
-        Preferences.Default.Set("visual-delay-ms", settings.VisualDelayMilliseconds);
-        Preferences.Default.Set("automix", settings.AutoMix);
-        Preferences.Default.Set("normalize-loudness", settings.NormalizeLoudness);
-        Preferences.Default.Set("library-storage-requested", settings.StorageDirectory);
-        Preferences.Default.Set("analysis-parallelism", settings.AnalysisParallelism);
-        Preferences.Default.Set("queue-analysis-lookahead", settings.QueueAnalysisLookahead);
-        Preferences.Default.Set("queue-pcm-lookahead", settings.QueuePcmLookahead);
-        Preferences.Default.Set("queue-return-seconds", settings.QueueReturnSeconds);
-        Preferences.Default.Set("scan-return-seconds", settings.ScanReturnSeconds);
-        Preferences.Default.Set("show-player-on-lock-screen", settings.ShowOnLockScreen);
-        Preferences.Default.Set("hide-status-bar", settings.HideStatusBar);
-        Preferences.Default.Set("waveform-overview", settings.WaveformOverview);
-        Preferences.Default.Set("waveform-overview-beat-grid", settings.WaveformOverviewBeatGrid);
-        Preferences.Default.Set("detailed-waveform-mode", (int)settings.DetailedWaveform);
-        Preferences.Default.Set("waveform-detail-seconds", settings.WaveformDetailSeconds);
-        Preferences.Default.Set("interface-theme", (int)settings.Theme);
-        Preferences.Default.Set("notification-corner", (int)settings.NotificationPosition);
-        Preferences.Default.Set("notification-pinned-seconds", settings.PinnedNotificationSeconds);
-        Preferences.Default.Set("notification-transient-seconds", settings.TransientNotificationSeconds);
-        Preferences.Default.Set("dark-background", (int)settings.DarkBackground);
-        Preferences.Default.Set("palette", (int)settings.Palette);
-        Preferences.Default.Set("custom-palette-accent", settings.CustomColors.Accent.ToInt());
-        Preferences.Default.Set("custom-palette-alternate", settings.CustomColors.Alternate.ToInt());
-        Preferences.Default.Set("custom-palette-low", settings.CustomColors.WaveLow.ToInt());
-        Preferences.Default.Set("custom-palette-mid", settings.CustomColors.WaveMid.ToInt());
-        Preferences.Default.Set("spectrum-colors", (int)settings.SpectrumColors);
-        Preferences.Default.Set("spectrum-frame-rate", (int)settings.SpectrumFrameRate);
-        Preferences.Default.Set("spectrum-level-brightness", settings.SpectrumLevelBrightness);
-        Preferences.Default.Set("spectrum-minimum-brightness", settings.SpectrumMinimumBrightnessPercent);
-        Preferences.Default.Set("spectrum-full-brightness", settings.SpectrumFullBrightnessPercent);
-        Preferences.Default.Set("spectrum-top-padding", settings.SpectrumTopPaddingRows);
-        Preferences.Default.Set("spectrum-bottom-padding", settings.SpectrumBottomPaddingRows);
-        Preferences.Default.Set("spectrum-width", settings.SpectrumWidthPercent);
-        Preferences.Default.Set("show-spectrum", settings.ShowSpectrum);
-        Preferences.Default.Set("show-peaks", settings.ShowPeaks);
+        var store = preferences ?? Preferences.Default;
+        void Write<T>(string key, T value) => WriteChanged(store, key, value);
+
+        Write("queue-swipe-right",(int)settings.QueueSwipeRight);
+        Write("queue-swipe-left",(int)settings.QueueSwipeLeft);
+        Write("library-swipe-right",(int)settings.LibrarySwipeRight);
+        Write("library-swipe-left",(int)settings.LibrarySwipeLeft);
+        Write("fade-in-ms", settings.FadeInMilliseconds);
+        Write("fade-out-ms", settings.FadeOutMilliseconds);
+        Write("crossfade-ms", settings.CrossfadeMilliseconds);
+        Write("visual-delay-ms", settings.VisualDelayMilliseconds);
+        Write("automix", settings.AutoMix);
+        Write("normalize-loudness", settings.NormalizeLoudness);
+        Write("library-storage-requested", settings.StorageDirectory);
+        Write("analysis-parallelism", settings.AnalysisParallelism);
+        Write("queue-analysis-lookahead", settings.QueueAnalysisLookahead);
+        Write("queue-pcm-lookahead", settings.QueuePcmLookahead);
+        Write("queue-return-seconds", settings.QueueReturnSeconds);
+        Write("scan-return-seconds", settings.ScanReturnSeconds);
+        Write("show-player-on-lock-screen", settings.ShowOnLockScreen);
+        Write("hide-status-bar", settings.HideStatusBar);
+        Write("waveform-overview", settings.WaveformOverview);
+        Write("waveform-overview-beat-grid", settings.WaveformOverviewBeatGrid);
+        Write("detailed-waveform-mode", (int)settings.DetailedWaveform);
+        Write("waveform-detail-seconds", settings.WaveformDetailSeconds);
+        Write("interface-theme", (int)settings.Theme);
+        Write("notification-corner", (int)settings.NotificationPosition);
+        Write("notification-pinned-seconds", settings.PinnedNotificationSeconds);
+        Write("notification-transient-seconds", settings.TransientNotificationSeconds);
+        Write("dark-background", (int)settings.DarkBackground);
+        Write("palette", (int)settings.Palette);
+        Write("custom-palette-accent", settings.CustomColors.Accent.ToInt());
+        Write("custom-palette-alternate", settings.CustomColors.Alternate.ToInt());
+        Write("custom-palette-low", settings.CustomColors.WaveLow.ToInt());
+        Write("custom-palette-mid", settings.CustomColors.WaveMid.ToInt());
+        Write("spectrum-colors", (int)settings.SpectrumColors);
+        Write("spectrum-frame-rate", (int)settings.SpectrumFrameRate);
+        Write("spectrum-level-brightness", settings.SpectrumLevelBrightness);
+        Write("spectrum-minimum-brightness", settings.SpectrumMinimumBrightnessPercent);
+        Write("spectrum-full-brightness", settings.SpectrumFullBrightnessPercent);
+        Write("spectrum-top-padding", settings.SpectrumTopPaddingRows);
+        Write("spectrum-bottom-padding", settings.SpectrumBottomPaddingRows);
+        Write("spectrum-width", settings.SpectrumWidthPercent);
+        Write("show-spectrum", settings.ShowSpectrum);
+        Write("show-peaks", settings.ShowPeaks);
     }
 
-    private static T Read<T>(IPreferences store, string key, T fallback)
+    private static void WriteChanged<T>(IPreferences store, string key, T value)
     {
+        if (store.ContainsKey(key))
+        {
+            var stored = Read(store, key, value, out bool valid);
+            if (valid && EqualityComparer<T>.Default.Equals(stored, value)) return;
+        }
+        store.Set(key, value);
+    }
+
+    private static T Read<T>(IPreferences store, string key, T fallback) => Read(store, key, fallback, out _);
+
+    private static T Read<T>(IPreferences store, string key, T fallback, out bool valid)
+    {
+        valid = false;
         try
         {
             var stored = store.Get(key, fallback);
-            return stored is null ? fallback : stored;
+            if (stored is null) return fallback;
+            valid = true;
+            return stored;
         }
         catch (Exception failure) when (failure is InvalidCastException or FormatException or OverflowException
 #if ANDROID
