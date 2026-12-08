@@ -2,7 +2,7 @@ name: Owned workspace package candidate
 
 on:
   pull_request:
-    branches: [master, 'migration/**']
+    branches: [master, 'migration/**', 'stabilization/**']
     paths:
       - 'SharedUi.props'
       - 'src/LavPulse.Controls/**'
@@ -39,7 +39,7 @@ jobs:
         with:
           repository: ivmu5/Laveyana.Maui.UI
           # Keep the exact same candidate as the source integration matrix.
-          ref: 65cdf6032d690af4094fd0250ad10e3dd87e6e1e
+          ref: 9bacd809639c6510231c57fc3c3840f60bf06069
           path: .shared-ui-source
           persist-credentials: false
       - uses: actions/setup-dotnet@v5

@@ -274,16 +274,25 @@ with tempfile.TemporaryDirectory() as directory:
             raise SystemExit(f"{name}: wrong notification API symbol")
         print(f"OK: {name}")
 
-    for shared, source, requested, valid, enabled in [
-        ("true", "", "false", True, False),
-        ("true", "", "true", False, False),
-        ("true", "candidate-source", "false", True, False),
-        ("true", "candidate-source", "true", True, True),
-        ("false", "candidate-source", "true", False, False),
+    for version, shared, source, requested, valid, enabled in [
+        ("1.26.12.7", "true", "", "", True, False),
+        ("1.26.12.7", "true", "", "true", False, False),
+        ("1.26.12.8", "true", "", "", True, True),
+        ("1.26.12.11", "true", "", "", True, True),
+        ("1.26.12.11", "true", "", "false", True, False),
+        ("1.26.12.11", "true", "", "true", True, True),
+        ("1.26.12.11", "false", "", "", True, False),
+        ("1.26.12.11", "false", "", "true", False, False),
+        ("1.26.12.11", "true", "candidate-source", "", True, False),
+        ("1.26.12.11", "true", "candidate-source", "false", True, False),
+        ("1.26.12.11", "true", "candidate-source", "true", True, True),
+        ("1.26.12.11", "false", "candidate-source", "true", False, False),
     ]:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
-                f"-p:UseSharedLaveyanaUi={shared}", f"-p:LaveyanaMauiUiSource={source}",
-                f"-p:EnableSharedAdaptiveSettings={requested}"]
+                f"-p:LaveyanaMauiUiVersion={version}",
+                f"-p:UseSharedLaveyanaUi={shared}", f"-p:LaveyanaMauiUiSource={source}"]
+        if requested:
+            args.append(f"-p:EnableSharedAdaptiveSettings={requested}")
         result = subprocess.run(args + ["-t:ValidateSharedAdaptiveSettingsDependency"], cwd=ROOT, env=clean_env,
                                 text=True, capture_output=True)
         if (result.returncode == 0) != valid:

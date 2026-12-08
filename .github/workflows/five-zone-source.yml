@@ -1,7 +1,7 @@
 name: Five-zone source integration
 on:
   pull_request:
-    branches: [master, 'migration/**']
+    branches: [master, 'migration/**', 'stabilization/**']
     paths:
       - 'SharedUi.props'
       - 'MauiPlatforms.props'
@@ -52,7 +52,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: ivmu5/Laveyana.Maui.UI
-          ref: 65cdf6032d690af4094fd0250ad10e3dd87e6e1e
+          ref: 9bacd809639c6510231c57fc3c3840f60bf06069
           path: .shared-ui-source
           persist-credentials: false
       - if: matrix.target != 'ios' && matrix.target != 'maccatalyst'
