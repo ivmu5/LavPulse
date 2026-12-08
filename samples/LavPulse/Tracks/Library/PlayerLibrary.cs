@@ -29,7 +29,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     private readonly SemaphoreSlim _thumbnailSlots = new(2);
     private readonly TrackOperationGates _trackGates = new();
     private readonly TrackAnalysisSlots _analysisSlots = new(
-        PlayerSettings.ResolveAnalysisParallelism(PlayerSettings.DefaultAnalysisParallelism));
+        PlayerSettings.ResolveOrdinaryComputeBudget(PlayerSettings.DefaultComputeBudget));
     private readonly SemaphoreSlim _metadataSlots = new(3);
 
     /// <summary>Adds playable files while retaining stable identities for the queue and cached tracks.</summary>
@@ -144,8 +144,8 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             ? string.Equals(p,q,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal)
             : a==b;
 
-    public void SetAnalysisParallelism(int parallelism) =>
-        _analysisSlots.SetParallelism(PlayerSettings.ResolveAnalysisParallelism(parallelism));
+    public void SetComputeBudget(int budget) =>
+        _analysisSlots.SetParallelism(PlayerSettings.ResolveOrdinaryComputeBudget(budget));
 
     internal (int Limit, Task? Changed) AnalysisParallelismSnapshot() =>
         _analysisSlots.ParallelismSnapshot();

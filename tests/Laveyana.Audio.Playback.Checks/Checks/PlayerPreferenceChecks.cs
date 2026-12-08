@@ -27,6 +27,7 @@ internal static partial class Program
 
     private static void CheckPlayerPreferenceWrites()
     {
+        CheckComputeBudgetPreferences();
         var store = new RecordingPreferences();
         var settings = new PlayerSettings { StorageDirectory = "Music", NotificationPosition = NotificationCorner.TopRight };
         PlayerPreferences.Save(settings, store);
@@ -66,6 +67,27 @@ internal static partial class Program
         Require(store.Writes.SequenceEqual(["equalizer-gain-2"]) && loaded.Enabled && loaded.GainAt(2) == 3,
             "Changing one EQ band rewrote the rest of the equalizer.");
         Console.WriteLine("OK: preferences write changes only, repair invalid values, and retry partial writes.");
+    }
+
+    private static void CheckComputeBudgetPreferences()
+    {
+        var store = new RecordingPreferences();
+        Require(PlayerPreferences.Load(store).ComputeBudget == 0, "New installs must use automatic compute admission.");
+        store.Set("analysis-parallelism", 0);
+        Require(PlayerPreferences.Load(store).ComputeBudget == 0, "Legacy automatic mode was lost.");
+        store.Set("analysis-parallelism", 4);
+        var migrated = PlayerPreferences.Load(store);
+        Require(migrated.ComputeBudget == 5 && !store.ContainsKey("compute-budget"),
+            "Reading legacy preferences changed storage or lost the reserved lane.");
+        PlayerPreferences.Save(migrated, store);
+        Require(store.Get("compute-budget", -1) == 5 && store.Get("analysis-parallelism", -1) == 4,
+            "The migrated budget was not persisted or the previous preference was destroyed.");
+        PlayerPreferences.Save(migrated with { ComputeBudget = 32 }, store);
+        Require(PlayerPreferences.Load(store).ComputeBudget == 32, "A manual budget above eight did not round-trip.");
+        store.Set("compute-budget", "damaged");
+        Require(PlayerPreferences.Load(store).ComputeBudget == 0, "Malformed new budget resurrected the stale legacy limit.");
+        store.Set("compute-budget", -2);
+        Require(PlayerPreferences.Load(store).ComputeBudget == 0, "A negative new budget did not fall back to auto.");
     }
 
     private sealed class RecordingPreferences : IPreferences

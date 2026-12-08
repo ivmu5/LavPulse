@@ -273,7 +273,7 @@ public sealed partial class MainPage
         _playback.SetLoudnessNormalization(value.NormalizeLoudness);
         _playback.SetCrossfadeDuration(value.CrossfadeMilliseconds);
         _playback.SetVisualDelay(value.VisualDelayMilliseconds);
-        _library.SetAnalysisParallelism(value.AnalysisParallelism);
+        _library.SetComputeBudget(value.ComputeBudget);
         UpdateSpectrumAnalysis();
         RefreshAppearance();
         if (save)

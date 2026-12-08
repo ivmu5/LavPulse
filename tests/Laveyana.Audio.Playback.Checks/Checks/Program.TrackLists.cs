@@ -459,17 +459,24 @@ internal static partial class Program
         catch (ArgumentOutOfRangeException) { }
         try { using var invalid = new TrackScanBatch(-1, default); throw new Exception("Negative scan parallelism accepted."); }
         catch (ArgumentOutOfRangeException) { }
-        Require(TrackAnalysisParallelism.Resolve(8, processors: 2) == 1 &&
-            TrackAnalysisParallelism.Resolve(8, processors: 4) == 3 &&
-            TrackAnalysisParallelism.Resolve(8, processors: 64) == 8,
-            "A saved manual limit exceeded the app or CPU capacity.");
-        Require(TrackAnalysisParallelism.Resolve(0, processors: 1) == 1 &&
-            TrackAnalysisParallelism.Resolve(0, processors: 2) == 1 &&
-            TrackAnalysisParallelism.Resolve(0, processors: 4) == 2 &&
-            TrackAnalysisParallelism.Resolve(0, processors: 8) == 4 &&
-            TrackAnalysisParallelism.Resolve(0, processors: 64) == 8 &&
-            TrackAnalysisParallelism.Resolve(2, processors: 8) == 2,
-            "Automatic scans used the wrong CPU limit or overrode a valid manual selection.");
+        Require(ComputeBudgetPolicy.Resolve(8, processors: 2) == 2 &&
+            ComputeBudgetPolicy.Resolve(32, processors: 64) == 32 &&
+            ComputeBudgetPolicy.Resolve(int.MaxValue, processors: 64) == 64 &&
+            ComputeBudgetPolicy.Resolve(1, processors: 0) == 1,
+            "A manual budget exceeded processor capacity or retained the eight-slot cap.");
+        Require(ComputeBudgetPolicy.Resolve(0, processors: 1) == 1 &&
+            ComputeBudgetPolicy.Resolve(0, processors: 2) == 2 &&
+            ComputeBudgetPolicy.Resolve(0, processors: 4) == 3 &&
+            ComputeBudgetPolicy.Resolve(0, processors: 8) == 5 &&
+            ComputeBudgetPolicy.Resolve(0, processors: 64) == 9 &&
+            ComputeBudgetPolicy.OrdinaryLimit(1, processors: 8) == 1,
+            "Automatic budget changed the historical load envelope or removed the minimum ordinary lane.");
+        Require(ComputeBudgetPolicy.MigrateLegacy(0) == 0 &&
+            ComputeBudgetPolicy.MigrateLegacy(-1) == 0 &&
+            ComputeBudgetPolicy.MigrateLegacy(4) == 5 &&
+            ComputeBudgetPolicy.MigrateLegacy(int.MaxValue) == 9 &&
+            ComputeBudgetPolicy.OrdinaryLimit(ComputeBudgetPolicy.MigrateLegacy(4), processors: 8) == 4,
+            "Legacy preference migration lost auto mode or changed the ordinary scan envelope.");
 
         TrackFile[] files = [TrackFile.FromPath("first.mp3"), TrackFile.FromPath("second.mp3"),
             TrackFile.FromPath("third.mp3"), TrackFile.FromPath("fourth.mp3")];

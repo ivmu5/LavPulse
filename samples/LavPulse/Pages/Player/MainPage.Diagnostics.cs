@@ -417,7 +417,8 @@ public sealed partial class MainPage
         var resources = _library.ComputeUsageSnapshot();
         _diagnostics.Record(DiagnosticCategory.System, "compute.admission", level: DiagnosticLevel.Extended, metrics: new()
         {
-            ["budget"] = resources.Budget, ["ordinaryActive"] = resources.OrdinaryActive,
+            ["budget"] = PlayerSettings.ResolveComputeBudget(_settings.ComputeBudget),
+            ["ordinaryBudget"] = resources.Budget, ["ordinaryActive"] = resources.OrdinaryActive,
             ["scans"] = resources.Scans, ["preparations"] = resources.Preparations,
             ["auxiliary"] = resources.Auxiliary, ["helpers"] = resources.Helpers,
             ["waitingOrdinary"] = resources.WaitingOrdinary, ["waitingPreparations"] = resources.WaitingPreparations,
@@ -472,7 +473,9 @@ public sealed partial class MainPage
             ["diagnosticLevel"] = _diagnostics.Options.Level.ToString(),
             ["diagnosticStorageMiB"] = Number(_diagnostics.Options.MaxMiB),
             ["diagnosticRetentionDays"] = Number(_diagnostics.Options.RetentionDays),
-            ["analysisParallelism"] = Number(PlayerSettings.ResolveAnalysisParallelism(_settings.AnalysisParallelism)),
+            ["analysisParallelism"] = Number(PlayerSettings.ResolveOrdinaryComputeBudget(_settings.ComputeBudget)),
+            ["computeBudgetRequested"] = Number(_settings.ComputeBudget),
+            ["computeBudgetEffective"] = Number(PlayerSettings.ResolveComputeBudget(_settings.ComputeBudget)),
             ["queueAnalysisLookahead"] = Number(_settings.QueueAnalysisLookahead),
             ["queuePcmLookahead"] = Number(_settings.QueuePcmLookahead),
             ["sampleRateHz"] = Number(PlaybackFormat.SampleRate), ["channels"] = Number(PlaybackFormat.Channels),

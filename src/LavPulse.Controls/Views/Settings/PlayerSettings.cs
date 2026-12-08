@@ -54,12 +54,13 @@ public sealed record PlayerSettings
     public const int WaveformDetailStepSeconds = 1;
     public const int MaximumSpectrumPaddingRows = 28;
     public const int MaximumSpectrumWidthPercent = 45;
-    public const int MinimumAnalysisParallelism = TrackAnalysisParallelism.Minimum;
-    public const int DefaultAnalysisParallelism = TrackAnalysisParallelism.Automatic;
-    public const int MaximumAnalysisParallelism = TrackAnalysisParallelism.MaximumSupported;
+    public const int DefaultComputeBudget = ComputeBudgetPolicy.Automatic;
 
-    public static int ResolveAnalysisParallelism(int requested) =>
-        TrackAnalysisParallelism.Resolve(requested, Environment.ProcessorCount);
+    public static int ResolveComputeBudget(int requested) =>
+        ComputeBudgetPolicy.Resolve(requested, Environment.ProcessorCount);
+
+    public static int ResolveOrdinaryComputeBudget(int requested) =>
+        ComputeBudgetPolicy.OrdinaryLimit(requested, Environment.ProcessorCount);
 
     public ListSwipeAction QueueSwipeRight { get; init; } = ListSwipeAction.PlayNext;
     public ListSwipeAction QueueSwipeLeft { get; init; } = ListSwipeAction.RemoveFromQueue;
@@ -73,8 +74,9 @@ public sealed record PlayerSettings
     public int VisualDelayMilliseconds { get; init; } = 0;
     public bool AutoMix { get; init; } = true;
     public bool NormalizeLoudness { get; init; }
-    /// <summary>Zero selects a limit automatically based on the processors available to the app.</summary>
-    public int AnalysisParallelism { get; init; } = DefaultAnalysisParallelism;
+    /// <summary>Zero selects the compute budget automatically. Includes the PCM preparation reserve,
+    /// except at the minimum where one ordinary lane and one reserved lane may coexist.</summary>
+    public int ComputeBudget { get; init; } = DefaultComputeBudget;
     public const int DefaultQueueAnalysisLookahead = 10;
     public const int MaximumQueueAnalysisLookahead = 100;
     public const int DefaultQueuePcmLookahead = 1;

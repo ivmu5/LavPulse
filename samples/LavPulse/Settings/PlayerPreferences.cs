@@ -56,8 +56,7 @@ internal static class PlayerPreferences
             AutoMix = ReadSetting("automix", defaults.AutoMix),
             NormalizeLoudness = ReadSetting("normalize-loudness", defaults.NormalizeLoudness),
             StorageDirectory = ReadSetting("library-storage-requested", defaults.StorageDirectory),
-            AnalysisParallelism = Math.Clamp(ReadSetting("analysis-parallelism", defaults.AnalysisParallelism),
-                PlayerSettings.DefaultAnalysisParallelism, PlayerSettings.MaximumAnalysisParallelism),
+            ComputeBudget = LoadComputeBudget(preferences),
             QueueAnalysisLookahead = Math.Clamp(ReadSetting("queue-analysis-lookahead", defaults.QueueAnalysisLookahead),
                 0, PlayerSettings.MaximumQueueAnalysisLookahead),
             QueuePcmLookahead = Math.Clamp(ReadSetting("queue-pcm-lookahead", defaults.QueuePcmLookahead),
@@ -121,7 +120,7 @@ internal static class PlayerPreferences
         Write("automix", settings.AutoMix);
         Write("normalize-loudness", settings.NormalizeLoudness);
         Write("library-storage-requested", settings.StorageDirectory);
-        Write("analysis-parallelism", settings.AnalysisParallelism);
+        Write("compute-budget", Math.Max(0, settings.ComputeBudget));
         Write("queue-analysis-lookahead", settings.QueueAnalysisLookahead);
         Write("queue-pcm-lookahead", settings.QueuePcmLookahead);
         Write("queue-return-seconds", settings.QueueReturnSeconds);
@@ -152,6 +151,18 @@ internal static class PlayerPreferences
         Write("spectrum-width", settings.SpectrumWidthPercent);
         Write("show-spectrum", settings.ShowSpectrum);
         Write("show-peaks", settings.ShowPeaks);
+    }
+
+    private static int LoadComputeBudget(IPreferences preferences)
+    {
+        if (preferences.ContainsKey("compute-budget"))
+        {
+            int value = Read(preferences, "compute-budget", PlayerSettings.DefaultComputeBudget, out bool valid);
+            if (valid && value >= 0) return value;
+            // Do not resurrect a stale legacy setting after an explicit new setting.
+            return PlayerSettings.DefaultComputeBudget;
+        }
+        return ComputeBudgetPolicy.MigrateLegacy(Read(preferences, "analysis-parallelism", 0));
     }
 
     private static void WriteChanged<T>(IPreferences store, string key, T value)

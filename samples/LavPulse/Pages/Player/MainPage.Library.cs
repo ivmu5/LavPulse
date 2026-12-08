@@ -25,7 +25,7 @@ public sealed partial class MainPage
             () => Window is { } window ? WithPickerAsync(() => PlatformTrackFolder.PickAsync(window, _lifetime.Token))
                 : Task.FromResult<TrackFolderSource?>(null),
             OpenSavedLibraryAsync, ImportLibrarySelectionAsync, _library.ReadLibraryMetadataAsync,
-            ListLibraryScanTracksAsync, ScanLibraryTrackAsync, _library.HasAnalysis, _settings.AnalysisParallelism,
+            ListLibraryScanTracksAsync, ScanLibraryTrackAsync, _library.HasAnalysis, _settings.ComputeBudget,
             RemoveLibrarySelectionAsync, ClosePanel, _lifetime.Token,
             _trackStore.ReadTrackStorageSizeAsync, _settings.ScanReturnSeconds,
             _library.AnalysisParallelismSnapshot);
