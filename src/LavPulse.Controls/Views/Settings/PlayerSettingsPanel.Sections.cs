@@ -5,18 +5,28 @@ public sealed partial class PlayerSettingsPanel
     private View CreateAnalysisSection()
     {
         int processors = Environment.ProcessorCount;
-        int maximum = TrackAnalysisParallelism.MaximumFor(processors);
-        int automatic = TrackAnalysisParallelism.Resolve(TrackAnalysisParallelism.Automatic, processors);
-        (int Value, string Label)[] options =
-        [
-            (TrackAnalysisParallelism.Automatic, $"Авто ({automatic})"),
-            .. Enumerable.Range(TrackAnalysisParallelism.Minimum, maximum).Select(count => (count, count.ToString()))
-        ];
-        int selected = Math.Clamp(_settings.AnalysisParallelism, TrackAnalysisParallelism.Automatic, maximum);
-        var parallelism = Select("Одновременный анализ треков в медиатеке", options, selected, preview: null,
-            value => _settings = _settings with { AnalysisParallelism = value }, maxColumns: 4);
-        var workerHint = MixerStyle.Label("В обычной очереди один трек обрабатывается двумя вычислительными потоками, " +
-            "если есть свободный ресурс: декодирование и ритм, отдельно тональность. В медиатеке — один поток на трек.", 11, MixerColor.Muted);
+        int maximum = ComputeBudgetPolicy.MaximumFor(processors);
+        int automatic = ComputeBudgetPolicy.Resolve(ComputeBudgetPolicy.Automatic, processors);
+        int selected = Math.Clamp(_settings.ComputeBudget, ComputeBudgetPolicy.Automatic, maximum);
+        View parallelism;
+        if (maximum <= 8)
+        {
+            (int Value, string Label)[] options =
+            [
+                (ComputeBudgetPolicy.Automatic, $"Авто ({automatic})"),
+                .. Enumerable.Range(ComputeBudgetPolicy.Minimum, maximum).Select(count => (count, count.ToString()))
+            ];
+            parallelism = Select("Вычислительный бюджет", options, selected, preview: null,
+                value => _settings = _settings with { ComputeBudget = value }, maxColumns: 4);
+        }
+        else
+        {
+            parallelism = Number($"Вычислительный бюджет · Авто: {automatic} (0)", "",
+                new(0, maximum, 0, 1), selected, value => _settings = _settings with { ComputeBudget = value }).Row;
+        }
+        var workerHint = MixerStyle.Label("Общий лимит для анализа, декодирования, тегов и обложек. " +
+            "Один слот зарезервирован для подготовки PCM. При бюджете 1 подготовка и одна фоновая задача могут " +
+            "выполняться одновременно. Это не количество всех потоков процесса.", 11, MixerColor.Muted);
         var scrollReturn = Number("Возврат к активным трекам", "с",
             new(0, PlayerSettings.MaximumScanReturnSeconds, PlayerSettings.DefaultScanReturnSeconds, 1),
             _settings.ScanReturnSeconds, value => _settings = _settings with { ScanReturnSeconds = value });
@@ -32,7 +42,7 @@ public sealed partial class PlayerSettingsPanel
             "Предзагрузка готовит звук для переходов (минимум 1); она также анализирует ещё не изученные треки. " +
             "PCM вне заданного горизонта удаляется, когда деки его больше не используют.", 11, MixerColor.Muted);
         return new VerticalStackLayout { Spacing = 8, Children =
-            { Section("Производительность анализа", parallelism, workerHint),
+            { Section("Вычислительные ресурсы", parallelism, workerHint),
               Section("Очередь и предзагрузка", analysisAhead.Row, pcmAhead.Row, queueHint),
               Section("Прокрутка анализа", scrollReturn.Row, hint) } };
     }

@@ -124,7 +124,7 @@ public sealed partial class TrackLibraryPanel : ContentView
         Func<TrackFile, CancellationToken, Task<TrackMetadata>> readMetadata,
         Func<TrackLibrarySelection, CancellationToken, Task<IReadOnlyList<TrackFile>>> listScanTracks,
         Func<TrackFile, bool, CancellationToken, Task<bool>> scanTrack, Func<TrackFile, bool> hasAnalysis,
-        int analysisParallelism, Func<TrackLibrarySelection, Task<int>> remove,
+        int computeBudget, Func<TrackLibrarySelection, Task<int>> remove,
         Action close, CancellationToken lifetime,
         Func<TrackFile, CancellationToken, ValueTask<long?>>? readLocalStorageSize = null,
         int scanReturnSeconds = PlayerSettings.DefaultScanReturnSeconds,
@@ -139,7 +139,7 @@ public sealed partial class TrackLibraryPanel : ContentView
         _scanTrack = scanTrack;
         _hasAnalysis = hasAnalysis;
         _analysisParallelism = analysisParallelismSnapshot ??
-            (() => (PlayerSettings.ResolveAnalysisParallelism(analysisParallelism), null));
+            (() => (PlayerSettings.ResolveOrdinaryComputeBudget(computeBudget), null));
         _scanReturnSeconds = Math.Clamp(scanReturnSeconds, 0, PlayerSettings.MaximumScanReturnSeconds);
         _remove = remove;
         _session = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
