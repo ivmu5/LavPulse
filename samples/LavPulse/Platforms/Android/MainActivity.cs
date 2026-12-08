@@ -36,6 +36,18 @@ public class MainActivity : MauiAppCompatActivity
     internal event Action<bool>? PlayerVisibilityChanged;
     internal event Action? DisplayClockRefreshRequested;
     internal Func<bool>? OverlayDismissRequested { get; set; }
+    internal event Action<Android.Views.MotionEvent>? QueueTouchObserved;
+
+    public override bool DispatchTouchEvent(Android.Views.MotionEvent? e)
+    {
+        if (e is not null && e.ActionMasked is Android.Views.MotionEventActions.Down or
+            Android.Views.MotionEventActions.Up or Android.Views.MotionEventActions.Cancel)
+        {
+            try { QueueTouchObserved?.Invoke(e); }
+            catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
+        }
+        return base.DispatchTouchEvent(e);
+    }
 
 #if LAVPULSE_OWNED_WORKSPACE
     private UiAndroidInputAdapter? _navigationInput;

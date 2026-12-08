@@ -184,7 +184,11 @@ internal sealed partial class TrackQueueView
         ;
     private bool CanSwipe => CanEditRows && !_deletingTracks && _dragging is null;
 
-    private void OnWindowDeactivated(object? sender, EventArgs args) => DismissDeleteAction();
+    private void OnWindowDeactivated(object? sender, EventArgs args)
+    {
+        ResetQueueInput();
+        DismissDeleteAction();
+    }
 
     private void BeginSwipe(QueueTrackRow row)
     {
