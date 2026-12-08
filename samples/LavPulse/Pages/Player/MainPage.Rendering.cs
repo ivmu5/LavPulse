@@ -40,10 +40,12 @@ public sealed partial class MainPage
         _lastAndroidRoute = null;
         _lastAndroidUnderruns = 0;
 #endif
-        _worker = _playback.RunAsync(output, _settings.FadeInMilliseconds, stop.Token);
-        UpdateQueue();
         try
         {
+            // Control-thread admission only; never change the budget from the audio callback.
+            _library.SetComputeBudget(_settings.ComputeBudget, playing: true);
+            _worker = _playback.RunAsync(output, _settings.FadeInMilliseconds, stop.Token);
+            UpdateQueue();
             await _worker;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -63,6 +65,7 @@ public sealed partial class MainPage
             _diagnostics.Record(DiagnosticCategory.Audio, "playback.stopped");
             _worker = null;
             _stop = null;
+            if (!_closed) _library.SetComputeBudget(_settings.ComputeBudget, playing: false);
             _pausing = false;
             _positions.Stop();
             _view.StopPlaybackVisuals();

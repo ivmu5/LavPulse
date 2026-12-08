@@ -478,6 +478,14 @@ internal static partial class Program
             ComputeBudgetPolicy.OrdinaryLimit(ComputeBudgetPolicy.MigrateLegacy(4), processors: 8) == 4,
             "Legacy preference migration lost auto mode or changed the ordinary scan envelope.");
 
+        Require(ComputeBudgetPolicy.OrdinaryLimit(0, 8, playing: false) == 4 &&
+            ComputeBudgetPolicy.OrdinaryLimit(0, 8, playing: true) == 3 &&
+            ComputeBudgetPolicy.OrdinaryLimit(0, 2, playing: true) == 1 &&
+            ComputeBudgetPolicy.OrdinaryLimit(0, 1, playing: true) == 1 &&
+            ComputeBudgetPolicy.OrdinaryLimit(8, 16, playing: true) ==
+                ComputeBudgetPolicy.OrdinaryLimit(8, 16, playing: false),
+            "Playback headroom removed the minimum lane or overrode a manual budget.");
+
         TrackFile[] files = [TrackFile.FromPath("first.mp3"), TrackFile.FromPath("second.mp3"),
             TrackFile.FromPath("third.mp3"), TrackFile.FromPath("fourth.mp3")];
         using var skip = new TrackScanBatch(2, default);

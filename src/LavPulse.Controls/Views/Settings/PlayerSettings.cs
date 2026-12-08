@@ -61,8 +61,8 @@ public sealed record PlayerSettings
     public static int ResolveComputeBudget(int requested) =>
         ComputeBudgetPolicy.Resolve(requested, Environment.ProcessorCount);
 
-    public static int ResolveOrdinaryComputeBudget(int requested) =>
-        ComputeBudgetPolicy.OrdinaryLimit(requested, Environment.ProcessorCount);
+    public static int ResolveOrdinaryComputeBudget(int requested, bool playing = false) =>
+        ComputeBudgetPolicy.OrdinaryLimit(requested, Environment.ProcessorCount, playing);
 
     public ListSwipeAction QueueSwipeRight { get; init; } = ListSwipeAction.PlayNext;
     public ListSwipeAction QueueSwipeLeft { get; init; } = ListSwipeAction.RemoveFromQueue;
