@@ -14,6 +14,7 @@ internal static class LocalTrackStoreChecks
         Require(first.LocalPath == duplicate.LocalPath, "Identical imports duplicated local media.");
         await CheckStreamedCopyAsync(store);
         await CheckImportComputeAsync(directory);
+        await CheckTargetedPcmCleanupAsync(directory);
         await CheckStorageRecoveryAsync(directory);
         await CheckWaveStorageAsync(directory);
         await CheckStorageMigrationAsync(directory);
@@ -514,6 +515,78 @@ internal static class LocalTrackStoreChecks
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static async Task CheckTargetedPcmCleanupAsync(string directory)
+    {
+        string a = Path.Combine(directory, "a.pcm"), b = Path.Combine(directory, "b.pcm"),
+            c = Path.Combine(directory, "c.pcm");
+        var first = TrackFile.FromPath(Path.Combine(directory, "first.mp3"));
+        var alias = TrackFile.FromPath(Path.Combine(directory, "alias.mp3"));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deleted = new List<string>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var queue = new PcmCleanupQueue((_, path) =>
+        {
+            if (path == a)
+            {
+                entered.TrySetResult();
+                release.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult();
+            }
+            if (path == c)
+            {
+                secondEntered.TrySetResult();
+                releaseSecond.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult();
+            }
+            deleted.Add(path);
+        });
+        queue.Enqueue([(first, a), (first, c)]);
+        try
+        {
+            await entered.Task.WaitAsync(timeout.Token);
+            using var unrelated = queue.TryPin(b, out var unrelatedWait);
+            Require(unrelated is not null && unrelatedWait is null,
+                "Unrelated restore waited for global eviction.");
+            using var same = queue.TryPin(a, out var sameWait);
+            using var sameAlias = queue.TryPin(Path.Combine(directory, ".", "a.pcm"), out var aliasWait);
+            Require(same is null && sameWait is not null && sameAlias is null &&
+                ReferenceEquals(sameWait, aliasWait), "Alias did not observe the same pending PCM deletion.");
+            queue.Enqueue([(alias, a), (alias, b)]);
+            release.TrySetResult();
+            await sameWait!.WaitAsync(timeout.Token);
+            await secondEntered.Task.WaitAsync(timeout.Token);
+            Require(!queue.DrainSnapshot().IsCompleted, "Per-file completion waited for the entire queue.");
+            using var restored = queue.TryPin(a, out var restoredWait);
+            Require(restored is not null && restoredWait is null, "Completed eviction remained registered.");
+            unrelated!.Dispose();
+            queue.Enqueue([(alias, b)]);
+            releaseSecond.TrySetResult();
+            await queue.DrainSnapshot().WaitAsync(timeout.Token);
+            Require(deleted.SequenceEqual([a, c, b]), "PCM pin or duplicate eviction was not respected.");
+        }
+        finally
+        {
+            release.TrySetResult();
+            releaseSecond.TrySetResult();
+            await queue.DrainSnapshot().WaitAsync(timeout.Token);
+        }
+
+        // Failed deletion must complete its dependency and let a later retry through.
+        int attempts = 0;
+        var failing = new PcmCleanupQueue((_, _) =>
+        {
+            if (++attempts == 1) throw new IOException("Synthetic failure");
+        });
+        failing.Enqueue([(first, a)]);
+        await failing.DrainSnapshot().WaitAsync(timeout.Token);
+        using (var afterFailure = failing.TryPin(a, out var wait))
+            Require(afterFailure is not null && wait is null, "Failed eviction leaked its pending dependency.");
+        failing.Enqueue([(first, a)]);
+        await failing.DrainSnapshot().WaitAsync(timeout.Token);
+        Require(attempts == 2, "Failed eviction could not be retried.");
     }
 
     private static async Task CheckImportComputeAsync(string directory)

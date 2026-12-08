@@ -1,0 +1,7 @@
+# R03 / RES-001: targeted PCM eviction dependencies
+
+Eviction remains serialized on a background disk worker and never requests ordinary compute admission. Restoration reads the analysis manifest and reserves the actual validated PCM path before probing disk. A matching pending deletion returns its own completion task; unrelated eviction does not delay a restore or a cache miss. The per-path reservation and deletion registration are mutually exclusive. Cache trimming also excludes already-published decoded paths during the handoff before the preparation task completes. The owner still serializes retention decisions under its cache lock; eviction never calls back while holding the queue lock. Shutdown drains all scheduled evictions.
+
+Portable checks cover independent paths, normalized aliases, duplicate admission, pins, individual completion before the full drain, and retry after failure. The helper is tested independently; native PlayerLibrary lifecycle tests are still required. If a pinned restore fails after another alias has been retired, the orphan can remain until normal startup pruning. Explicit destructive ClearDerived operations retain their existing policy; externally corrupted manifests sharing PCM across distinct content IDs are not repaired by this change.
+
+No changes to PCM format, decoder, audio callbacks or retention horizon. No native timing claims. A matching eviction may still wait behind earlier jobs in the serialized disk queue.
