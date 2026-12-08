@@ -24,6 +24,14 @@ Playback started at 4 min 14 s. The early growth overlaps a library visit, metad
 
 The source audit followed native view detachment, graphics invalidation, cached ring paths, overlay and gesture subscriptions, section timers, and catalog thumbnail/metadata retention. The feedback surface releases its paths and input handlers when closed. The geometry checks exercise 40 wheel cache lifetimes. To assess native view and graphics retention, use the device procedure and compare it with the WIN-003 screen lifecycle capture. [R04 device procedure](../tools/runtime-diagnostics/README.md#r04--and-002-memory-audit)
 
+## R06 / SET-006 — detailed waveform
+
+The saved envelope starts at one point per 40 ms and gets coarser on long tracks. The 1–3 s deck windows can use 5 ms peaks built on a worker from the existing PCM cache. A deck retains up to two 10 s pages of 32 KB of point data each. A new page can transiently add 32 KB while it is being built. At 1× playback speed, the PCM read rate is about 0.48 MB/s per deck plus a short filter lead-in. Seek previews use available geometry, then request a new page after release. The saved waveform is available while a page is pending or when the PCM file cannot be read.
+
+On Linux x64 with .NET 10.0.402 and an AMD EPYC 9V74, a warm-cache run of 40 synthetic stereo PCM page reads measured 3.18 ms P50, 3.57 ms P95 and 32,224 managed bytes per 10 s page. The portable checks measured zero additional bytes for cached viewport movement at 60 and 120 FPS. Page production and mesh rebuilds are separate operations from steady-state frames.
+
+For the R12 performance audit, compare the 15 s baseline against the updated 15 s and 1 s windows on Windows and Android at 60 and 120 FPS. Capture steady playback, page boundaries, seek and replay at either edge, range changes, and crossfade with a library scan active. Repeat with old analyses and with wired and Bluetooth outputs. Include device-route changes after R07 adds automatic compensation. Record frame intervals and misses, CPU and GPU time, managed allocations and resident memory, PCM reads and audio underruns.
+
 ## Русская версия
 
 Плеер, обложки и оверлеи используют общий кадровый цикл. Переход деки и обзорной волны освобождает место для остальных элементов на границе анимации. Сохранение очереди работает с зафиксированным составом медиатеки. Построение хранимых объектов выполняется в фоне.

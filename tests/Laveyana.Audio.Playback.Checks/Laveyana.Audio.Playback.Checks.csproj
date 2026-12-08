@@ -23,6 +23,9 @@
     <Compile Include="../../samples/LavPulse/Settings/PlayerPreferences.cs" Link="PlayerPreferences.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Settings/PlayerSettings.cs" Link="PlayerSettings.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/TrackLists/ListSwipeAction.cs" Link="ListSwipeAction.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Decks/WaveformDrawable.cs" Link="WaveformDrawable.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Theme/MixerTheme.cs" Link="MixerTheme.cs" />
+    <Using Include="Microsoft.Maui.Controls.Application" Alias="Application" />
     <Using Include="Microsoft.Maui.Graphics" />
     <Using Include="Microsoft.Maui.Storage" />
   </ItemGroup>
@@ -81,6 +84,9 @@
     <Compile Include="../../src/LavPulse.Controls/Views/Player/PlayerMotion.cs" Link="PlayerMotion.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Player/PlaybackUiDiagnostics.cs" Link="PlaybackUiDiagnostics.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Decks/WaveformDynamics.cs" Link="WaveformDynamics.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Decks/WaveformDetailCache.cs" Link="WaveformDetailCache.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Decks/WaveformViewport.cs" Link="WaveformViewport.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Decks/DeckPlayhead.cs" Link="DeckPlayhead.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Decks/AnalysisFeedbackWheel.cs" Link="AnalysisFeedbackWheel.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Decks/FeedbackOverlayGeometry.cs" Link="FeedbackOverlayGeometry.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Decks/FeedbackOverlaySelection.cs" Link="FeedbackOverlaySelection.cs" />

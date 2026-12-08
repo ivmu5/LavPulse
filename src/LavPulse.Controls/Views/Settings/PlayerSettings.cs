@@ -48,9 +48,10 @@ public enum NotificationCorner { TopLeft, TopRight, BottomLeft, BottomRight }
 /// <summary>Contains the user-facing preferences for playback and the player visuals.</summary>
 public sealed record PlayerSettings
 {
-    public const int MinimumWaveformDetailSeconds = 5;
+    public const int MinimumWaveformDetailSeconds = 1;
     public const int DefaultWaveformDetailSeconds = 15;
     public const int MaximumWaveformDetailSeconds = 60;
+    public const int WaveformDetailStepSeconds = 1;
     public const int MaximumSpectrumPaddingRows = 28;
     public const int MaximumSpectrumWidthPercent = 45;
     public const int MinimumAnalysisParallelism = TrackAnalysisParallelism.Minimum;
@@ -95,7 +96,12 @@ public sealed record PlayerSettings
     public bool WaveformOverview { get; init; }
     public bool WaveformOverviewBeatGrid { get; init; }
     public DeckWaveformMode DetailedWaveform { get; init; } = DeckWaveformMode.Transients;
-    public int WaveformDetailSeconds { get; init; } = DefaultWaveformDetailSeconds;
+    private readonly int _waveformDetailSeconds = DefaultWaveformDetailSeconds;
+    public int WaveformDetailSeconds
+    {
+        get => _waveformDetailSeconds;
+        init => _waveformDetailSeconds = Math.Clamp(value, MinimumWaveformDetailSeconds, MaximumWaveformDetailSeconds);
+    }
     public PlayerPalette Palette { get; init; }
     public PlayerColors CustomColors { get; init; } = PlayerColors.For(PlayerPalette.LavPulse);
     public PlayerTheme Theme { get; init; } = PlayerTheme.Dark;

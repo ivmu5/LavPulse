@@ -233,11 +233,21 @@ public sealed partial class PlayerSettingsPanel
 
     private View CreateDeckSection()
     {
-        var defaults = new PlayerSettings();
         var detail = Number("Временной диапазон детальной волны", "с",
             new(PlayerSettings.MinimumWaveformDetailSeconds, PlayerSettings.MaximumWaveformDetailSeconds,
-                defaults.WaveformDetailSeconds, 1), _settings.WaveformDetailSeconds,
-            value => _settings = _settings with { WaveformDetailSeconds = value });
+                PlayerSettings.DefaultWaveformDetailSeconds, PlayerSettings.WaveformDetailStepSeconds),
+            _settings.WaveformDetailSeconds, value =>
+            {
+                _settings = _settings with { WaveformDetailSeconds = value };
+                _previewAppearance?.Invoke(_settings);
+            });
+        var presets = MixerStyle.ActionRow(new[] { 1, 3, 5, 15, 30 }.Select(seconds =>
+        {
+            var button = MixerStyle.Button($"{seconds} с");
+            SemanticProperties.SetDescription(button, $"Окно детальной волны, {seconds} с");
+            button.Clicked += (_, _) => detail.Input.SelectPreset(seconds);
+            return (View)button;
+        }).ToArray());
         var detailed = Select("Детальная волна",
             [(DeckWaveformMode.Color, "Цветная"), (DeckWaveformMode.BeatGrid, "Сетка долей"),
              (DeckWaveformMode.Transients, "Удары и сетка")],
@@ -249,7 +259,7 @@ public sealed partial class PlayerSettingsPanel
             value => _settings = _settings with { WaveformOverview = value != 0, WaveformOverviewBeatGrid = value == 2 });
         var hint = MixerStyle.Label("Сетка долей отображается на участках с определённым темпом. " +
             "Режим «Удары и сетка» дополнительно отображает обнаруженные атаки.", 11, MixerColor.Muted);
-        return Section("Отображение волн", detail.Row, detailed, overview, hint);
+        return Section("Отображение волн", detail.Row, presets, detailed, overview, hint);
     }
 
     private View CreateColorSection()

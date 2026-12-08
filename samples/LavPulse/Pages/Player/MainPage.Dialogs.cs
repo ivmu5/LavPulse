@@ -209,7 +209,8 @@ public sealed partial class MainPage
             Palette = draft.Palette,
             CustomColors = draft.CustomColors,
             SpectrumColors = draft.SpectrumColors,
-            SpectrumFrameRate = draft.SpectrumFrameRate
+            SpectrumFrameRate = draft.SpectrumFrameRate,
+            WaveformDetailSeconds = draft.WaveformDetailSeconds
         };
         RefreshAppearance();
     }

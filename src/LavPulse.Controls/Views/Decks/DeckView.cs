@@ -1,4 +1,5 @@
 using Laveyana.Audio.Playback;
+using Microsoft.Maui.ApplicationModel;
 
 namespace Laveyana.LavPulse.Controls;
 
@@ -64,6 +65,13 @@ public sealed partial class DeckView : Border
     public DeckView()
     {
         _detail = new PlaybackGraphicsView { Drawable = _detailDrawable, HeightRequest = 64 };
+        _detailDrawable.DetailCache = new(() => MainThread.BeginInvokeOnMainThread(RefreshDetailWave));
+        _detail.Loaded += (_, _) =>
+        {
+            RefreshDetailSource();
+            RefreshDetailWave();
+        };
+        _detail.Unloaded += (_, _) => _detailDrawable.DetailCache.SetTrack(null);
         _overview = new GraphicsView { Drawable = _overviewDrawable, HeightRequest = OverviewHeight };
         _detailCursor = new PlaybackGraphicsView { Drawable = _detailDrawable.CreateCursor(), InputTransparent = true };
         _overviewCursor = new PlaybackGraphicsView { Drawable = _overviewDrawable.CreateCursor(), InputTransparent = true };
@@ -301,6 +309,7 @@ public sealed partial class DeckView : Border
         {
             SetOverview(false, animate: false);
             _track = null;
+            RefreshDetailSource();
             ResetAdaptiveGrid();
             _manualTaps.Clear();
             _detailDrawable.ManualBeatFrames = _overviewDrawable.ManualBeatFrames = [];
@@ -326,6 +335,7 @@ public sealed partial class DeckView : Border
             _shownSecond = -1;
             _durationText = FormatTime(deck.Track.Waveform.TotalFrames);
             _detailDrawable.Waveform = _overviewDrawable.Waveform = deck.Track.Waveform;
+            RefreshDetailSource();
             InvalidateWaveGeometry();
             _name.Text = deck.Track.Title;
             SemanticProperties.SetDescription(_name, deck.Track.Title);
@@ -435,15 +445,19 @@ public sealed partial class DeckView : Border
     internal void SetAppearance(PlayerSettings settings, MixerTheme theme)
     {
         bool progressBar = !settings.WaveformOverview;
-        int detailSeconds = Math.Clamp(settings.WaveformDetailSeconds,
-            PlayerSettings.MinimumWaveformDetailSeconds, PlayerSettings.MaximumWaveformDetailSeconds);
+        int detailSeconds = settings.WaveformDetailSeconds;
         bool themeChanged = !ReferenceEquals(_detailDrawable.Theme, theme);
         bool overviewChanged = _overviewDrawable.UseProgressBar != progressBar;
         var overviewMode = settings.WaveformOverviewBeatGrid ? DeckWaveformMode.BeatGrid : DeckWaveformMode.Color;
         bool modeChanged = _detailDrawable.Mode != settings.DetailedWaveform || _overviewDrawable.Mode != overviewMode;
-        if (!themeChanged && !overviewChanged && !modeChanged && _detailDrawable.DetailWindowSeconds == detailSeconds) return;
+        bool windowChanged = _detailDrawable.DetailWindowSeconds != detailSeconds;
+        if (!themeChanged && !overviewChanged && !modeChanged && !windowChanged) return;
 
-        _detailDrawable.DetailWindowSeconds = _overviewDrawable.DetailWindowSeconds = detailSeconds;
+        if (windowChanged)
+        {
+            _detailDrawable.DetailWindowSeconds = _overviewDrawable.DetailWindowSeconds = detailSeconds;
+            RefreshDetailSource();
+        }
         _detailDrawable.Mode = settings.DetailedWaveform;
         _overviewDrawable.Mode = overviewMode;
         if (themeChanged)
@@ -459,8 +473,20 @@ public sealed partial class DeckView : Border
                 ? "Полоса прогресса. Касание или перетаскивание — выбор позиции, жест вверх — отмена."
                 : "Обзорная волна. Касание или перетаскивание — выбор позиции, жест вверх — отмена.");
         }
-        InvalidateWaveGeometry();
+        if (themeChanged || overviewChanged || modeChanged) InvalidateWaveGeometry();
+        else _detailStart = -1;
         Redraw();
+    }
+
+    private void RefreshDetailSource()
+    {
+        bool useFine = _detail.IsLoaded && _detailDrawable.DetailWindowSeconds <= WaveformDetailCache.MaximumWindowSeconds;
+        _detailDrawable.DetailCache!.SetTrack(useFine ? _track : null);
+    }
+
+    private void RefreshDetailWave()
+    {
+        if (_detail.IsLoaded && _track is not null) _detail.Invalidate();
     }
 
     private void UpdateTitleColor()
