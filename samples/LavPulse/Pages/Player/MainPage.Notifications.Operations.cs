@@ -142,16 +142,10 @@ public sealed partial class MainPage
     }
 #elif WINDOWS
     private const string WindowsOperationGroup = "lavpulse-ops";
-    private static bool _operationNotificationsRegistered;
-
     private static bool PublishWindowsOperation(OperationNotice operation, bool replacing)
     {
+        if (!WinUI.WindowsOperationNotifications.EnsureRegistered()) return false;
         var manager = Microsoft.Windows.AppNotifications.AppNotificationManager.Default;
-        if (!_operationNotificationsRegistered)
-        {
-            manager.Register();
-            _operationNotificationsRegistered = true;
-        }
         if (manager.Setting != Microsoft.Windows.AppNotifications.AppNotificationSetting.Enabled) return false;
         bool running = operation.Outcome == OperationOutcome.Running;
         string message = FirstLine(operation.Message);

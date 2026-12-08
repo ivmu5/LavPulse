@@ -42,6 +42,7 @@
     <Compile Include="../../samples/LavPulse/Tracks/Import/TrackFolderReader.cs" Link="TrackFolderReader.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Import/SystemAudioFileName.cs" Link="SystemAudioFileName.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Import/SystemTrackRequests.cs" Link="SystemTrackRequests.cs" />
+    <Compile Include="../../samples/LavPulse/Platforms/Windows/Playback/WindowsShortcutOwnership.cs" Link="WindowsShortcutOwnership.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Library/LocalTrackStore.cs" Link="LocalTrackStore.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Library/LocalTrackStore.Metadata.cs" Link="LocalTrackStore.Metadata.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Library/LocalTrackStore.Catalog.cs" Link="LocalTrackStore.Catalog.cs" />
