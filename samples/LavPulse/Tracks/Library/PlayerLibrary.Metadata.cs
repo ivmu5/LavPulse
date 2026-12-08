@@ -154,15 +154,17 @@ internal sealed partial class PlayerLibrary
         return request with { File = file };
     }
 
-    internal async Task SaveCatalogEditsAsync(IReadOnlyList<(TrackFile File, TrackCatalogDraft Draft)> edits, CancellationToken token)
-    {
-        await Task.Run(() => store.SaveCatalogBatchAsync(edits, token), token).ConfigureAwait(false);
-        lock (_cacheGate)
+    internal Task SaveCatalogEditsAsync(IReadOnlyList<(TrackFile File, TrackCatalogDraft Draft)> edits, CancellationToken token) =>
+        RunCatalogWorkAsync(async ct =>
         {
-            foreach (var entry in _decodedFiles)
-                if (store.GetCatalogDisplay(entry.Value) is { } value) entry.Key.SetDisplayMetadata(value);
-        }
-    }
+            await store.SaveCatalogBatchAsync(edits, ct).ConfigureAwait(false);
+            lock (_cacheGate)
+            {
+                foreach (var entry in _decodedFiles)
+                    if (store.GetCatalogDisplay(entry.Value) is { } value) entry.Key.SetDisplayMetadata(value);
+            }
+            return true;
+        }, token);
 
     private async Task ReadStoredDisplayMetadataAsync(TrackFile file, CancellationToken token)
     {

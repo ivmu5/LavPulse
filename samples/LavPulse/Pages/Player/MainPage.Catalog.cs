@@ -37,7 +37,7 @@ public sealed partial class MainPage
         var origin = _view.Panel;
         var token = _lifetime.Token;
         bool readOnly = _view.HasTrackEditor;
-        var profile = await Task.Run(() => _trackStore.ReadArtistProfileAsync(credit, token), token);
+        var profile = await _library.RunCatalogWorkAsync(ct => _trackStore.ReadArtistProfileAsync(credit, ct), token, prioritized: true);
         if (!IsCurrentInformationRequest(request, origin, readOnly)) return;
         if (await _view.ShowArtistProfilePageAsync(profile, readOnly ? null : EditCatalogTrackAsync,
             readOnly ? null : AddCatalogTrackAsync, readOnly ? null : PlayCatalogTrackAsync, token, CloseInformationPage,
@@ -184,7 +184,7 @@ public sealed partial class MainPage
         try
         {
             // Lazy migration of older local tracks; retain original tags and PCM. One catalog write per batch.
-            var files = await Task.Run(_trackStore.CatalogFiles, token);
+            var files = await _library.RunCatalogWorkAsync(ct => { ct.ThrowIfCancellationRequested(); return Task.FromResult(_trackStore.CatalogFiles()); }, token);
             var missing = new List<(TrackFile File, TrackCatalogDraft Draft)>();
             int errors = 0;
             foreach (var file in files)
@@ -209,7 +209,7 @@ public sealed partial class MainPage
             }
             if (missing.Count > 0) await _library.SaveCatalogEditsAsync(missing, token);
             if (errors > 0 && !_closed) _view.Status.Text = $"Не удалось прочитать метаданные: {errors}.";
-            return await Task.Run(() => _trackStore.ReadCatalogTreeAsync(token), token);
+            return await _library.RunCatalogWorkAsync(_trackStore.ReadCatalogTreeAsync, token, prioritized: true);
         }
         finally { _importGate.Release(); }
     }

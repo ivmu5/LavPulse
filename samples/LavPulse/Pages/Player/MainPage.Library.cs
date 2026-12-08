@@ -75,8 +75,11 @@ public sealed partial class MainPage
     private async Task<TrackFolderSource> OpenSavedLibraryAsync()
     {
         await (_restoreQueue ??= RestoreLocalQueueAsync());
-        var entries = _trackStore.LibrarySnapshot();
-        return await Task.Run(() => _trackStore.OpenLibrary(entries), _lifetime.Token);
+        return await _library.RunCatalogWorkAsync(token =>
+        {
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(_trackStore.OpenLibrary(_trackStore.LibrarySnapshot()));
+        }, _lifetime.Token, prioritized: true);
     }
 
     private async Task<int> ImportLibrarySelectionAsync(TrackLibrarySelection selection, bool addToQueue)

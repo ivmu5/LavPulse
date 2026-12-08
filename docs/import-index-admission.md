@@ -1,0 +1,7 @@
+# R03 / RES-001: import hashing and catalog work
+
+Import retains its existing single-operation gate and atomic content-addressed publication. SHA-256 updates acquire an ordinary compute lease per accumulated 128 KiB block; asynchronous read, write and flush never hold that lease. Custom seekable copy delegates still control the destination and are hashed from position zero. Cancellation releases pooled buffers and removes the temporary file. The callback remains optional for portable callers.
+
+Library tree construction, catalog listing, artist profile, composition tree and catalog edit batches run through tracked library work. User-facing views use prioritized admission; bulk listing and catalog writes use ordinary admission. These are coarse operations, and catalog reads/writes may still include file I/O under their lease. No wrapper calls an operation that itself acquires a compute lease. Catalog write admission precedes the catalog lock; no audio callback acquires it.
+
+PCM eviction is deliberately not placed behind ordinary compute admission: preparation awaits existing cache cleanup, so that could defeat its reserved lane. Startup indexing, lazy folder sorting, analysis manifest serialization, per-track cleanup dependency and measured adaptive pressure remain follow-up work. Portable tests exercise import hash admission, PCM reserve, cancellation and content identity. Native throughput has not been measured.
