@@ -152,6 +152,9 @@ internal sealed partial class TrackQueueView : Grid
         _editorHeader.SizeChanged += (_, _) => UpdateQueueViewport();
         _editorHint.SizeChanged += (_, _) => UpdateQueueViewport();
         _feedSelector.SizeChanged += (_, _) => UpdateQueueViewport();
+#if WINDOWS
+        ConfigureWindowsQueueInput();
+#endif
         _queueScroll.Scrolled += OnQueueScrolled;
         _queueScroll.ContentSizeChanged += ScheduleQueuePosition;
         _queueScroll.RowsRefreshed += SyncRowClock;
@@ -488,7 +491,11 @@ internal sealed partial class TrackQueueView : Grid
         DismissDeleteAction();
         if (show) CloseEditor();
         _showRecommendations = show;
-        if (show) StopQueueReturn();
+        if (show)
+        {
+            ResetQueueInput();
+            StopQueueReturn();
+        }
         _queueScroll.IsVisible = !show;
         _recommendations.IsVisible = show;
 #if LAVPULSE_NEXT_SHARED_UI

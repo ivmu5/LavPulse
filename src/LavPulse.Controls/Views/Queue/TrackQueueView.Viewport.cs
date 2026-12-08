@@ -18,10 +18,51 @@ internal sealed partial class TrackQueueView
     private bool _positionScheduled;
     private int _returnScrollAttempts;
     private double _lastQueueScrollY;
+    private bool _queuePointerInside;
+    private bool _queueInputHeld;
+    private long? _queueScrollEvidence;
+    private bool QueueReturnPaused => _queuePointerInside || _queueInputHeld;
 
-    private bool PlayerQueueIdle => QueueViewport.CanFollow(_lastPlayerInteraction, Stopwatch.GetTimestamp(), ListSettings.QueueReturnSeconds);
+    private bool PlayerQueueIdle => QueueViewport.CanFollow(_lastPlayerInteraction, Stopwatch.GetTimestamp(),
+        ListSettings.QueueReturnSeconds, QueueReturnPaused);
     private bool CanFollowTrack => _dragging is null && (IsEditing
-        ? QueueViewport.CanFollow(_lastEditorInteraction, Stopwatch.GetTimestamp(), QueueViewport.EditorReturnSeconds) : PlayerQueueIdle);
+        ? QueueViewport.CanFollow(_lastEditorInteraction, Stopwatch.GetTimestamp(), QueueViewport.EditorReturnSeconds, QueueReturnPaused)
+        : PlayerQueueIdle);
+
+    private bool CanObserveQueueInput => IsLoaded && _rowAnimationsEnabled && !_showRecommendations &&
+        !_queue.InputTransparent && _queueScroll.IsVisible && _queue.Opacity > 0 &&
+        PlayerView.FindPlayerFor(this) is { Panel: null, HasActionOverlay: false };
+
+    private void SetQueueInputPresence(bool pointerInside, bool held)
+    {
+        bool wasPaused = QueueReturnPaused;
+        _queuePointerInside = pointerInside;
+        _queueInputHeld = held;
+        if (wasPaused == QueueReturnPaused) return;
+        if (QueueReturnPaused)
+        {
+            // Merely hovering must not interrupt normal track accompaniment.
+            if (ActiveQueueInteraction is not null) _followingTrack = false;
+            StopQueueReturn();
+        }
+        else
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (IsEditing) _lastEditorInteraction = QueueViewport.ResumeAfterPresence(_lastEditorInteraction, now);
+            else _lastPlayerInteraction = QueueViewport.ResumeAfterPresence(_lastPlayerInteraction, now);
+            _returnScrollAttempts = 0;
+            if (ActiveQueueInteraction is null && _currentTrack is not null && _restorePlayerOffset is null)
+                _followingTrack = true;
+            ScheduleQueuePosition();
+            ArmQueueReturn();
+        }
+    }
+
+    private void ResetQueueInput()
+    {
+        _queueScrollEvidence = null;
+        SetQueueInputPresence(false, false);
+    }
 
 #if LAVPULSE_NEXT_SHARED_UI
     private double TrackRowsHeight => TrackListLayout.RowsHeight(_visibleTracks.Count);
@@ -37,15 +78,31 @@ internal sealed partial class TrackQueueView
             bool reachedTarget = _programmaticOffset is double y && Math.Abs(args.ScrollY - y) <= 1;
             if (reachedTarget) _programmaticOffset = null;
             if (reachedTarget && _followingTrack) ScheduleQueuePosition();
-            if (!_programmaticScroll && !reachedTarget && !_switchingViewport &&
-                _rowAnimationsEnabled && !_showRecommendations && !_queue.InputTransparent)
-                RecordQueueInteraction();
+            if (!_programmaticScroll && !reachedTarget && !_switchingViewport && _dragging is null &&
+                CanObserveQueueInput)
+            {
+#if WINDOWS || ANDROID
+                long now = Stopwatch.GetTimestamp();
+                if (QueueViewport.HasScrollEvidence(_queueInputHeld, _queueScrollEvidence, now))
+                {
+                    // Inertial scroll events keep the evidence alive; the
+                    // return delay restarts at the last actual movement.
+                    _queueScrollEvidence = now;
+                    RecordQueueInteraction(manualScroll: true);
+                }
+#else
+                RecordQueueInteraction(manualScroll: true);
+#endif
+            }
             _lastQueueScrollY = args.ScrollY;
         }
     }
 
-    private void RecordQueueInteraction()
+    private void RecordQueueInteraction(bool manualScroll = false)
     {
+        // Row taps and swipe actions should not disable normal player follow.
+        // Editor interaction still protects selections and drag operations.
+        if (!IsEditing && !manualScroll) return;
         long time = Stopwatch.GetTimestamp();
         if (IsEditing) _lastEditorInteraction = time;
         else _lastPlayerInteraction = time;
@@ -59,7 +116,7 @@ internal sealed partial class TrackQueueView
 
     private long? ActiveQueueInteraction => IsEditing ? _lastEditorInteraction : _lastPlayerInteraction;
     private int ActiveReturnSeconds => IsEditing ? QueueViewport.EditorReturnSeconds : ListSettings.QueueReturnSeconds;
-    private bool QueueReturnBlocked => _dragging is not null || _selectionActionRunning || _programmaticScroll ||
+    private bool QueueReturnBlocked => _queueInputHeld || _dragging is not null || _selectionActionRunning || _programmaticScroll ||
         _queue.InputTransparent || _queue.Opacity == 0 || PlayerView.FindPlayerFor(this)?.HasActionOverlay == true;
 
     private void StopQueueReturn() => _queueReturnTimer?.Stop();
@@ -67,7 +124,7 @@ internal sealed partial class TrackQueueView
     private void ArmQueueReturn()
     {
         StopQueueReturn();
-        if (!IsLoaded || !_rowAnimationsEnabled || _showRecommendations ||
+        if (!IsLoaded || !_rowAnimationsEnabled || _showRecommendations || QueueReturnPaused ||
             ActiveReturnSeconds <= 0 || ActiveQueueInteraction is not { } last) return;
         var remaining = QueueViewport.RemainingFollowDelay(last, Stopwatch.GetTimestamp(), ActiveReturnSeconds);
         if (remaining <= TimeSpan.Zero)
@@ -149,7 +206,8 @@ internal sealed partial class TrackQueueView
     private void PositionQueue()
     {
         if ((!_followingTrack && _restorePlayerOffset is null) || !_rowAnimationsEnabled || _showRecommendations ||
-            QueueReturnBlocked || _queueScroll.Height <= 0)
+            QueueReturnBlocked || _queueScroll.Height <= 0 ||
+            (_followingTrack && _restorePlayerOffset is null && !CanFollowTrack))
             return;
 
         double viewport = _queueScroll.ViewportHeight;
