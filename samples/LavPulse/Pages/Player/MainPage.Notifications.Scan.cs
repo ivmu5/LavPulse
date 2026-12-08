@@ -30,8 +30,8 @@ public sealed partial class MainPage
         {
             if (stopping || !notice.IsRunning) return;
             stopping = true;
-            notice.Update("Остановка анализа…", actions: []);
             batch.Stop();
+            notice.Update("Остановка анализа…", actions: []);
         }
         notice.Update("Подготовка списка треков…", 0, [new("Остановить", Stop)]);
         var recent = new Queue<string>();

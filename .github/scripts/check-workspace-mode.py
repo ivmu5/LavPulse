@@ -242,7 +242,8 @@ with tempfile.TemporaryDirectory() as directory:
         print(f"OK: {name}")
 
     for name, version, shared, source, opt_in, valid, expected in [
-        ("public baseline keeps the legacy notification path", "", "true", "", "", True, False),
+        ("published default enables notification batches", "", "true", "", "", True, True),
+        ("1.26.12.6 keeps the legacy notification path", "1.26.12.6", "true", "", "", True, False),
         ("1.26.12.6 rejects the batch API override", "1.26.12.6", "true", "", "true", False, False),
         ("1.26.12.7 packages enable the batch API", "1.26.12.7", "true", "", "", True, True),
         ("later packages enable the batch API", "1.27.1.1", "true", "", "", True, True),
