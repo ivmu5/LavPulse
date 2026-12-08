@@ -24,14 +24,16 @@ public sealed partial class PlayerSettingsPanel
 #else
         var hint = MixerStyle.Label("Стрелка сворачивает детали, боковая стрелка — всю карточку в значок. Фоновая операция продолжает работать; кольцо и процент показывают прогресс. Нажмите значок, чтобы развернуть карточку.", 12, MixerColor.Muted);
 #endif
-        (int Value,string Label)[] intervals = [(3,"3 с"),(5,"5 с"),(8,"8 с"),(12,"12 с"),(20,"20 с"),(30,"30 с"),(60,"60 с")];
-        var pinned = Select("Сворачивать фоновые уведомления через", intervals,
-            _settings.PinnedNotificationSeconds, null,
-            value => _settings = _settings with { PinnedNotificationSeconds = value }, maxColumns: 4);
-        var transient = Select("Закрывать обычные уведомления через", intervals,
-            _settings.TransientNotificationSeconds, null,
-            value => _settings = _settings with { TransientNotificationSeconds = value }, maxColumns: 4);
-        return Section("Уведомления", position, pinned, transient, hint);
+        var defaults = new PlayerSettings();
+        var pinned = Number("Сворачивать фоновые операции через", "с",
+            new(3, 60, defaults.PinnedNotificationSeconds, 1),
+            _settings.PinnedNotificationSeconds,
+            value => _settings = _settings with { PinnedNotificationSeconds = value });
+        var transient = Number("Закрывать обычные уведомления через", "с",
+            new(3, 60, defaults.TransientNotificationSeconds, 1),
+            _settings.TransientNotificationSeconds,
+            value => _settings = _settings with { TransientNotificationSeconds = value });
+        return Section("Уведомления", position, pinned.Row, transient.Row, hint);
     }
 
     private static View NotificationPreview(NotificationCorner position)

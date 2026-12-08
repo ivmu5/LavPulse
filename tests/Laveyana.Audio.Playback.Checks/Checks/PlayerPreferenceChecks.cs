@@ -28,6 +28,7 @@ internal static partial class Program
     private static void CheckPlayerPreferenceWrites()
     {
         CheckComputeBudgetPreferences();
+        CheckNotificationTimeoutPreferences();
         var store = new RecordingPreferences();
         var settings = new PlayerSettings { StorageDirectory = "Music", NotificationPosition = NotificationCorner.TopRight };
         PlayerPreferences.Save(settings, store);
@@ -67,6 +68,41 @@ internal static partial class Program
         Require(store.Writes.SequenceEqual(["equalizer-gain-2"]) && loaded.Enabled && loaded.GainAt(2) == 3,
             "Changing one EQ band rewrote the rest of the equalizer.");
         Console.WriteLine("OK: preferences write changes only, repair invalid values, and retry partial writes.");
+    }
+
+    private static void CheckNotificationTimeoutPreferences()
+    {
+        const string pinnedKey = "notification-pinned-seconds", transientKey = "notification-transient-seconds";
+        var store = new RecordingPreferences();
+        var defaults = PlayerPreferences.Load(store);
+        Require(defaults.PinnedNotificationSeconds == 5 && defaults.TransientNotificationSeconds == 8,
+            "Notification default timeouts changed.");
+        foreach (int seconds in Enumerable.Range(3, 58))
+        {
+            var settings = defaults with { PinnedNotificationSeconds = seconds, TransientNotificationSeconds = 63 - seconds };
+            PlayerPreferences.Save(settings, store);
+            var loaded = PlayerPreferences.Load(store);
+            Require(loaded.PinnedNotificationSeconds == seconds && loaded.TransientNotificationSeconds == 63 - seconds,
+                "Notification timeout did not round-trip independently.");
+        }
+        store.Set(pinnedKey, 17);
+        store.Set(transientKey, 49);
+        var custom = PlayerPreferences.Load(store);
+        Require(custom.PinnedNotificationSeconds == 17 && custom.TransientNotificationSeconds == 49,
+            "Existing non-preset timeouts were discarded.");
+        store.Writes.Clear();
+        PlayerPreferences.Save(custom with { PinnedNotificationSeconds = 18 }, store);
+        Require(store.Writes.SequenceEqual([pinnedKey]), "Changing one timeout rewrote the other preference.");
+        store.Set(pinnedKey, 2);
+        store.Set(transientKey, 61);
+        var clamped = PlayerPreferences.Load(store);
+        Require(clamped.PinnedNotificationSeconds == 3 && clamped.TransientNotificationSeconds == 60,
+            "Notification timeout bounds were not enforced.");
+        store.Set(pinnedKey, "damaged");
+        store.Set(transientKey, "damaged");
+        var repaired = PlayerPreferences.Load(store);
+        Require(repaired.PinnedNotificationSeconds == 5 && repaired.TransientNotificationSeconds == 8,
+            "Malformed notification timeouts did not fall back to defaults.");
     }
 
     private static void CheckComputeBudgetPreferences()
