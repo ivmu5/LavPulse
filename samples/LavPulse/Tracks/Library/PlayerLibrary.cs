@@ -282,24 +282,31 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
         token = linked.Token;
         long waiting = System.Diagnostics.Stopwatch.GetTimestamp();
-        using var gate = await _trackGates.AcquireAsync(file, token).ConfigureAwait(false);
-        bool slot = false, helper = false, scanning = false;
+        IDisposable? admission = null;
+        bool helper = false, scanning = false;
         try
         {
+            // A waiting scan must not pin the track needed by the reserved
+            // preparation lane, nor occupy compute while waiting for that track.
+            admission = await _trackGates.AcquireScanAsync(_analysisSlots, file, token, preferParallel).ConfigureAwait(false);
             if (!replaceAnalysis && store.HasAnalysis(file))
             {
                 AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, true);
                 return false;
             }
-            await _analysisSlots.AcquireAsync(scan: true, token, prioritized: preferParallel).ConfigureAwait(false);
-            slot = true;
             AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, false);
             helper = preferParallel && _analysisSlots.TryAcquireHelper(Environment.ProcessorCount);
             lock (_cacheGate) _analyzing[file] = _analyzing.GetValueOrDefault(file) + 1;
             scanning = true;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             var analysis = await preparation.AnalyzeAsync(file.LocalPath!, token, parallelKey: helper).ConfigureAwait(false);
-            var run = TrackAnalysisRun.Capture(analysis.Waveform, replaceAnalysis ? "Rescan" : "Scan", helper,
+            bool usedHelper = helper;
+            if (helper)
+            {
+                _analysisSlots.ReleaseHelper();
+                helper = false;
+            }
+            var run = TrackAnalysisRun.Capture(analysis.Waveform, replaceAnalysis ? "Rescan" : "Scan", usedHelper,
                 System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
             await store.SaveAnalysisAsync(file, analysis.Waveform, analysis.Info, null, token, replaceAnalysis, run)
                 .ConfigureAwait(false);
@@ -322,7 +329,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 }
             }
             if (helper) _analysisSlots.ReleaseHelper();
-            if (slot) _analysisSlots.Release(scan: true);
+            admission?.Dispose();
         }
     }
 
@@ -391,10 +398,16 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             var savedWaveform = analysis?.Waveform;
             var track = await preparation.ImportAsync(file, tags,
                 savedWaveform is null ? null : (savedWaveform, analysis!.AudioInfo), token, parallelKey: helper).ConfigureAwait(false);
+            bool usedHelper = helper;
+            if (helper)
+            {
+                _analysisSlots.ReleaseHelper();
+                helper = false;
+            }
             try
             {
                 bool reused = savedWaveform is not null && ReferenceEquals(track.Waveform, savedWaveform);
-                var run = reused ? null : TrackAnalysisRun.Capture(track.Waveform, "Playback preparation", helper,
+                var run = reused ? null : TrackAnalysisRun.Capture(track.Waveform, "Playback preparation", usedHelper,
                     System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
                 await store.SaveAnalysisAsync(file, track.Waveform, track.AudioInfo, track.Path, token,
                     run: run, reuseAnalysis: reused).ConfigureAwait(false);

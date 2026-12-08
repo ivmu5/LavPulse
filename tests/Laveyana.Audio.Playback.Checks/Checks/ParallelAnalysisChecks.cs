@@ -90,6 +90,7 @@ internal static class ParallelAnalysisChecks
             catch (IOException ex) when (ex.Message == "decoder fault") { }
         }).WaitAsync(timeout.Token);
         await CheckTrackGatesAsync(timeout.Token);
+        await CheckScanResourceOrderAsync(timeout.Token);
         await CheckPriorityAdmissionAsync(timeout.Token);
         await CheckSlotLifecycleAsync(timeout.Token);
         await CheckSharedComputeBudgetAsync(timeout.Token);
@@ -131,6 +132,64 @@ internal static class ParallelAnalysisChecks
         }
         using (var next = await gates.AcquireAsync(second, token)) { }
         Require(gates.ActiveKeys == 0, "Track-gate entries leaked after cancellation or release.");
+    }
+
+    private static async Task CheckScanResourceOrderAsync(CancellationToken token)
+    {
+        var slots = new TrackAnalysisSlots(1);
+        var gates = new TrackOperationGates();
+        var file = TrackFile.FromPath("resource-order.mp3");
+        var alias = TrackFile.FromPath(Path.GetFullPath("resource-order.mp3"));
+        var other = TrackFile.FromPath("resource-independent.mp3");
+
+        using var occupied = await slots.AcquireAuxiliaryAsync(token);
+        var scan = gates.AcquireScanAsync(slots, file, token).AsTask();
+        Require(!scan.IsCompleted && gates.ActiveKeys == 0,
+            "A scan waiting for compute pinned the track needed for playback.");
+        using var preparation = await gates.AcquireAsync(alias, token);
+        await slots.AcquireAsync(false, token);
+        try
+        {
+            // The first scan cannot get its track. A different scan must
+            // nevertheless get the ordinary slot while preparation is active.
+            var independent = gates.AcquireScanAsync(slots, other, token).AsTask();
+            occupied.Dispose();
+            using (var admitted = await independent.WaitAsync(token))
+            {
+                Require(!scan.IsCompleted && slots.UsageSnapshot().OrdinaryActive == 1,
+                    "A busy track held ordinary admission or bypassed its gate.");
+            }
+            preparation.Dispose();
+            using (var admitted = await scan.WaitAsync(token))
+                Require(slots.UsageSnapshot().Scans == 1, "The original scan lost admission after retry.");
+        }
+        finally { slots.Release(false); }
+
+        // Cancellation in the compute queue must leave no track-gate entries.
+        using (var busy = await slots.AcquireAuxiliaryAsync(token))
+        using (var cancelled = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            var pending = gates.AcquireScanAsync(slots, file, cancelled.Token).AsTask();
+            cancelled.Cancel();
+            try { using var unexpected = await pending; throw new InvalidOperationException("Cancelled scan admitted."); }
+            catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+            Require(gates.ActiveKeys == 0 && slots.UsageSnapshot().WaitingOrdinary == 0,
+                "Cancellation while waiting for compute leaked a track or waiter.");
+        }
+
+        // Cancellation while waiting for the track must not consume compute.
+        using (var pinned = await gates.AcquireAsync(alias, token))
+        using (var cancelled = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            var pending = gates.AcquireScanAsync(slots, file, cancelled.Token).AsTask();
+            using (var independent = await gates.AcquireScanAsync(slots, other, token))
+                Require(!pending.IsCompleted, "Scan entered a pinned track.");
+            cancelled.Cancel();
+            try { using var unexpected = await pending; throw new InvalidOperationException("Cancelled track wait admitted."); }
+            catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+        }
+        Require(gates.ActiveKeys == 0 && slots.UsageSnapshot().OrdinaryActive == 0 &&
+            slots.UsageSnapshot().WaitingOrdinary == 0, "Combined admission leaked resources.");
     }
 
     private static async Task CheckPriorityAdmissionAsync(CancellationToken token)
