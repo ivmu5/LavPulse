@@ -29,17 +29,23 @@ public sealed partial class MainPage
     }
 
     private async Task<TrackIssueReport[]> ReadDiagnosticReportTracksAsync(
-        IReadOnlyDictionary<string, string> selected, bool includeComments)
+        IReadOnlyDictionary<string, string> selected, bool includeComments, bool annotationsOnly = false)
     {
         await _pendingBeatWrites.WaitAsync(_lifetime.Token);
         var saved = await _reports.ReadAllAsync(_lifetime.Token);
-        var byId = saved.Where(report => DiagnosticText.IsTrackId(report.Id.AsSpan()))
-            .ToDictionary(report => report.Id, StringComparer.OrdinalIgnoreCase);
+        // TrackReportArchive requires an uppercase SHA-256 content ID.
+        // Old journal-only identifiers must not enter the track archive.
+        static bool ValidId(string id) => id.Length == 64 && id.All(char.IsAsciiHexDigit);
+        var byId = saved.Where(report => ValidId(report.Id))
+            .GroupBy(report => report.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         var reports = selected.Count == 0 ? byId.Values.ToArray() :
-            selected.Select(pair => byId.TryGetValue(pair.Key, out var report) ? report :
-                new TrackIssueReport(pair.Key, pair.Value, pair.Value, null, "", [])).ToArray();
+            selected.Where(pair => ValidId(pair.Key) && (!annotationsOnly || byId.ContainsKey(pair.Key)))
+                .Select(pair => byId.TryGetValue(pair.Key, out var report) ? report :
+                    new TrackIssueReport(pair.Key, pair.Value, pair.Value, null, "", [])).ToArray();
         return reports.Select(report => report with
         {
+            Id = report.Id.ToUpperInvariant(),
             FileName = DiagnosticText.Note(report.FileName),
             Title = DiagnosticText.Note(report.Title),
             Artist = report.Artist is { } artist ? DiagnosticText.Note(artist) : null,
@@ -56,16 +62,16 @@ public sealed partial class MainPage
     }
 
     private async Task<string?> SaveDiagnosticArchiveAsync(DiagnosticSelection selection,
-        TrackIssueReport[] reports, bool includeAudio)
+        TrackIssueReport[] reports, bool includeAudio, bool compact = true, bool annotationsOnly = false)
     {
         if (_closed || _pickerOpen || _diagnosticExportInProgress) return null;
         _diagnosticExportInProgress = true;
-        try { return await SaveDiagnosticArchiveCoreAsync(selection, reports, includeAudio); }
+        try { return await SaveDiagnosticArchiveCoreAsync(selection, reports, includeAudio, compact, annotationsOnly); }
         finally { _diagnosticExportInProgress = false; }
     }
 
     private async Task<string?> SaveDiagnosticArchiveCoreAsync(DiagnosticSelection selection,
-        TrackIssueReport[] reports, bool includeAudio)
+        TrackIssueReport[] reports, bool includeAudio, bool compact, bool annotationsOnly)
     {
         RequestOperationNotificationAccess();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -100,8 +106,9 @@ public sealed partial class MainPage
                 });
                 string platform = DeviceInfo.Current.Platform.ToString();
                 researchErrors = await Task.Run(() => TrackReportArchive.CreateAsync(reports, evidence, _trackStore.ReportAudioPath,
-                    token, _library.AnalyzeDiagnosticAsync, DiagnosticAppVersion, platform, trackProgress,
-                    includeAudio: includeAudio, compact: true, acquireCompute: _library.AcquireExportComputeAsync), token);
+                    token, annotationsOnly ? null : _library.AnalyzeDiagnosticAsync, DiagnosticAppVersion, platform, trackProgress,
+                    includeAudio: includeAudio && !annotationsOnly, compact: compact && !annotationsOnly,
+                    annotationsOnly: annotationsOnly, acquireCompute: _library.AcquireExportComputeAsync), token);
             }
             var context = ReadDiagnosticContext();
             await Task.Run(async () =>
@@ -109,7 +116,8 @@ public sealed partial class MainPage
                 // Journal packing never invokes the analyzer. Acquire before
                 // its storage lock and release before any picker or publication.
                 using var packing = await _library.AcquireExportComputeAsync(token).ConfigureAwait(false);
-                await _diagnostics.ExportAsync(temporary, selection, token, context, progress, evidence, includeAudio)
+                await _diagnostics.ExportAsync(temporary, selection, token, context, progress, evidence,
+                    includeAudio && !annotationsOnly)
                     .ConfigureAwait(false);
             }, token);
             token.ThrowIfCancellationRequested();

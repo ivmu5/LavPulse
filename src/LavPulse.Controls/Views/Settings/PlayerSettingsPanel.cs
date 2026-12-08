@@ -109,7 +109,9 @@ public sealed partial class PlayerSettingsPanel : ContentView
         foreach (var (id, name, group) in Sections)
         {
             int section = (int)id;
-            if (id == SettingsSection.Diagnostics && _diagnostics is null) continue;
+            // Diagnostics is now hosted by Reports. Keep its enum slot for
+            // existing section indexing; do not create a duplicate screen.
+            if (id == SettingsSection.Diagnostics) continue;
             if (group is not null) sections.Children.Add(GroupHeading(group, id));
             var button = MixerStyle.Button(name);
             button.HorizontalOptions = LayoutOptions.Fill;
