@@ -33,6 +33,12 @@ The app trace now identifies `LavPulse.Ui.DeckBind`, `LavPulse.Ui.ActionMenu`, `
 
 Remote or local builds validate packaging and compiler behavior. Use a phone to compare touch arbitration, accessibility focus, thermal drift, and the end-of-transition position in a short landscape window. Retain the package and commit identifiers and compare both the number of frames in the sample and quantile values.
 
+## R04 / AND-002 memory audit
+
+The Android sampler includes Java Heap, Native Heap, Graphics and Private Other from the `dumpsys meminfo` App Summary PSS column. Capture LavPulse's diagnostic journal during the same run for managed live bytes, committed GC bytes, allocation volume and collection counts. These metrics overlap at the process level, so use them as separate time series. Graphics coverage depends on the device's memory accounting. Empty fields mean the device did not report that group.
+
+Use the same library, queue, display mode, cover artwork, output and build on every run. Take an idle baseline and run 20 open/close cycles each for the library and settings and 40 feedback wheel cycles. Alternate selection, cancellation, track change and rotation in the wheel cases. Run the sequences once with playback paused and once with playback and scanning active. Finish with five minutes of foreground idle after the last operation completes. Compare the troughs after each batch, and repeat the same captures with the R04/WIN-003 lifecycle changes. On Windows pair the diagnostic GC metrics with process private bytes, working set and native or GPU memory counters.
+
 ## Unexpected Android process exit during a deck transition
 
 With the device connected by ADB, reproduce the exit and collect both the crash buffer and the full log immediately (do not clear the buffers before saving them):

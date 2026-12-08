@@ -258,6 +258,7 @@ public sealed partial class DeckView : Border
     internal void FreezeForExit()
     {
         if (_track is null) return;
+        _activeFeedbackMenu?.Cancel();
         SetBassTapEnabled(false);
         // Preserve the measured outgoing waveform until the containing slot
         // collapses. Do not abruptly hide the overview on a manual skip.
@@ -284,6 +285,7 @@ public sealed partial class DeckView : Border
         _canSeek = canSeek;
         _detail.InputTransparent = _overview.InputTransparent = !canSeek;
         bool revealOverview = _overviewProgress < 1 && showOverview;
+        if (!ReferenceEquals(_track, playing?.Track)) _activeFeedbackMenu?.Cancel();
         if (!_canSeek || !ReferenceEquals(_track, playing?.Track))
         {
             CancelScrub();

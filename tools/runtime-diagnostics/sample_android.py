@@ -9,6 +9,12 @@ import time
 from pathlib import Path
 
 PACKAGE = "com.laveyana.lavpulse.mixer"
+MEMORY_GROUPS = (
+    ("Java Heap", "java_heap_pss_kib"),
+    ("Native Heap", "native_heap_pss_kib"),
+    ("Graphics", "graphics_pss_kib"),
+    ("Private Other", "private_other_pss_kib"),
+)
 
 
 def run_adb(*args):
@@ -51,6 +57,16 @@ def memory(text):
     return match.groups() if match else ("", "")
 
 
+def memory_groups(text):
+    """Read the PSS column of Android's App Summary. Leave unavailable fields blank."""
+    _, _, summary = text.partition("App Summary")
+    values = []
+    for label, _ in MEMORY_GROUPS:
+        match = re.search(rf"^[ \t]*{re.escape(label)}:[ \t]+([0-9]+)", summary, re.MULTILINE)
+        values.append(match.group(1) if match else "")
+    return values
+
+
 def capture(destination, duration, interval):
     run_adb("get-state")
     # Seed the high-water mark from the existing ring. Leave system counters intact.
@@ -59,14 +75,15 @@ def capture(destination, duration, interval):
     with Path(destination).open("x", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(("elapsed_s", "recent_frames", "app_p50_ms", "app_p95_ms", "app_p99_ms",
-                         "highest_ms", "pss_kib", "rss_kib"))
+                         "highest_ms", "pss_kib", "rss_kib", *(column for _, column in MEMORY_GROUPS)))
         for target in range(interval, duration + 1, interval):
             time.sleep(max(0, start + target - time.monotonic()))
             frames, since = frame_durations(run_adb("shell", "dumpsys", "gfxinfo", PACKAGE, "framestats"), since)
             frames.sort()
-            pss, rss = memory(run_adb("shell", "dumpsys", "meminfo", PACKAGE))
+            snapshot = run_adb("shell", "dumpsys", "meminfo", PACKAGE)
+            pss, rss = memory(snapshot)
             writer.writerow((round(time.monotonic() - start, 2), len(frames),
-                             *(quantile(frames, p) for p in (.50, .95, .99, 1)), pss, rss))
+                             *(quantile(frames, p) for p in (.50, .95, .99, 1)), pss, rss, *memory_groups(snapshot)))
             file.flush()
 
 
