@@ -74,17 +74,28 @@ public sealed class TrackScanBatch : IDisposable
                 finishedRow?.Invoke(result);
             }
         }
+        catch (Exception failure)
+        {
+            try { await DrainAbortedScansAsync(); }
+            catch (Exception cleanup) { throw new AggregateException(failure, cleanup).Flatten(); }
+            throw;
+        }
+        return (scanned, skipped, failed);
+    }
+
+    private async Task DrainAbortedScansAsync()
+    {
+        if (_running.Count == 0) return;
+        try { Stop(); }
         finally
         {
-            if (_running.Count > 0)
+            try { await Task.WhenAll(_running.Select(item => item.Work)); }
+            finally
             {
-                Stop();
-                await Task.WhenAll(_running.Select(item => item.Work));
                 foreach (var item in _running) item.Cancellation.Dispose();
                 _running.Clear();
             }
         }
-        return (scanned, skipped, failed);
     }
 
     private async Task<TrackScanResult> ScanAsync(TrackFile file,

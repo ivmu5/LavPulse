@@ -459,6 +459,33 @@ internal static partial class Program
         Require(stoppedResults.Count == 3 && stoppedResults.All(result =>
             result.Outcome == TrackScanOutcome.Stopped && result.Elapsed >= TimeSpan.Zero),
             "Cancelled scan rows were not finalized.");
+
+        using var interruptedScan = new TrackScanBatch(1, default);
+        var workerCanExit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var presentationFailure = new InvalidOperationException("Simulated progress presentation failure.");
+        var cancellationFailure = new IOException("Simulated cancellation callback failure.");
+        var interrupted = interruptedScan.RunAsync([files[0]], async (_, token) =>
+        {
+            using var registration = token.Register(() => throw cancellationFailure);
+            await workerCanExit.Task;
+            token.ThrowIfCancellationRequested();
+            return true;
+        }, (_, _, _) => throw presentationFailure, _ => { });
+        bool returnedBeforeWorker = interrupted.IsCompleted;
+        workerCanExit.SetResult();
+        try
+        {
+            await interrupted.WaitAsync(timeout);
+            throw new InvalidOperationException("An aborted scan did not report its errors.");
+        }
+        catch (AggregateException ex)
+        {
+            var causes = ex.Flatten().InnerExceptions;
+            Require(!returnedBeforeWorker && causes.Contains(presentationFailure) && causes.Contains(cancellationFailure),
+                "Aborting a scan left work running or lost either the presentation or cancellation error.");
+        }
+        Console.WriteLine("OK: a failed scan presentation drains workers even when cancellation callbacks fail.");
+
         using var unavailableSize = new TrackScanBatch(1, default);
         var measured = new List<TrackScanResult>();
         var sizeFailure = await unavailableSize.RunAsync([files[0]], (_, _) => Task.FromResult(true),
