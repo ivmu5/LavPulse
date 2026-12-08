@@ -19,8 +19,7 @@ public sealed partial class PlayerView
 #else
         if (HasActionOverlay) return null;
 #endif
-        if (trigger is not null && (!trigger.IsLoaded || trigger.Window != Window || !trigger.IsVisible))
-            return null;
+        if (!IsMenuTriggerAvailable(trigger)) return null;
 
         var decision = new SharedMessageDecision();
         string? selected = null;
@@ -38,6 +37,11 @@ public sealed partial class PlayerView
                 exact.Completion.IsCompleted) return;
             try
             {
+                if (!IsMenuTriggerAvailable(trigger))
+                {
+                    exact.Close();
+                    return;
+                }
                 if (decision.TryAccept(exact.Close)) selected = item.Value;
             }
             catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
@@ -108,11 +112,9 @@ public sealed partial class PlayerView
             if (double.IsFinite(Height) && Height > 32)
             {
                 double maximum = Height - 32;
-                double headingHeight = double.IsFinite(heading.Height) ? Math.Max(22, heading.Height) : 22;
-                double footer = dismiss is null ? 0 :
-                    (double.IsFinite(dismiss.Height) ? Math.Max(44, dismiss.Height) : 44);
-                double bodyHeight = Math.Max(24, maximum - card.Padding.VerticalThickness -
-                    headingHeight - footer - (dismiss is null ? 5 : 10) - 4);
+                double bodyHeight = TrackListLayout.MenuBodyHeight(maximum, heading.Height, dismiss?.Height ?? 0,
+                    22, dismiss is null ? 0 : 44,
+                    card.Padding.VerticalThickness + (dismiss is null ? 5 : 10) + 4);
                 if (card.MaximumHeightRequest != maximum) card.MaximumHeightRequest = maximum;
                 if (body.MaximumHeightRequest != bodyHeight) body.MaximumHeightRequest = bodyHeight;
                 // A finite viewport lets the native list measure only realized rows.
@@ -127,12 +129,18 @@ public sealed partial class PlayerView
             catch (Exception failure) { System.Diagnostics.Debug.WriteLine(failure); }
         }
 
+        void TriggerUnloaded(object? sender, EventArgs args) => Dismiss(sender, args);
+
         _sharedActionOpening = true;
         try
         {
             SizeChanged += Resize;
             heading.SizeChanged += Resize;
-            if (trigger is not null) trigger.SizeChanged += Resize;
+            if (trigger is not null)
+            {
+                trigger.SizeChanged += Resize;
+                trigger.Unloaded += TriggerUnloaded;
+            }
             if (dismiss is not null)
             {
                 dismiss.SizeChanged += Resize;
@@ -177,7 +185,11 @@ public sealed partial class PlayerView
             _sharedActionOpening = false;
             SizeChanged -= Resize;
             heading.SizeChanged -= Resize;
-            if (trigger is not null) trigger.SizeChanged -= Resize;
+            if (trigger is not null)
+            {
+                trigger.SizeChanged -= Resize;
+                trigger.Unloaded -= TriggerUnloaded;
+            }
             if (dismiss is not null)
             {
                 dismiss.SizeChanged -= Resize;

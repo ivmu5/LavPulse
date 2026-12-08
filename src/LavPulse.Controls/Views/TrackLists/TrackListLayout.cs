@@ -101,6 +101,17 @@ internal static class TrackListLayout
 #endif
     }
 
+    // Measure may be unavailable on the first layout pass. Never pass NaN
+    // or an infinite constraint to a native scroll host.
+    internal static double MenuBodyHeight(double maximum, double heading, double footer,
+        double minimumHeading, double minimumFooter, double chrome)
+    {
+        static double Measured(double value, double minimum) =>
+            double.IsFinite(value) ? Math.Max(minimum, value) : minimum;
+        return Math.Max(24, Measured(maximum, 0) - Measured(heading, minimumHeading) -
+            Measured(footer, minimumFooter) - Measured(chrome, 0));
+    }
+
     public static double CollapseAnchor(int index, double viewport) =>
         (double)Math.Max(0, index - PinnedCapacity(viewport)) * Stride;
 

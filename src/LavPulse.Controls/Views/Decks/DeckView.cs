@@ -127,11 +127,18 @@ public sealed partial class DeckView : Border
             bool next = header.Width > 0 && header.Width < 380;
             if (next == compactHeader) return;
             compactHeader = next;
+            // In compact mode both counters have bounded widths. An Auto
+            // column for a long time/key string must not starve the title.
+            header.ColumnDefinitions[1].Width = next ? new GridLength(0) : GridLength.Auto;
+            header.ColumnDefinitions[2].Width = next ? GridLength.Star : GridLength.Auto;
             Grid.SetColumnSpan(_name, next ? 3 : 1);
             Grid.SetRow(_bpm, next ? 1 : 0);
             Grid.SetColumn(_bpm, next ? 0 : 1);
+            Grid.SetColumnSpan(_bpm, next ? 2 : 1);
             Grid.SetRow(_time, next ? 1 : 0);
-            Grid.SetColumn(_time, next ? 1 : 2);
+            _time.LineBreakMode = next ? LineBreakMode.WordWrap : LineBreakMode.NoWrap;
+            _time.MaxLines = next ? 2 : 1;
+            _time.HorizontalTextAlignment = TextAlignment.End;
         };
         var detailLayer = new Grid { Children = { _detail, _detailCursor, _previewLabel } };
         var waveformRow = new Grid
@@ -281,7 +288,14 @@ public sealed partial class DeckView : Border
     /// <summary>Updates the playhead and gesture availability with the overview visible.</summary>
     internal void RefreshImportedMetadata()
     {
-        if (_track is not null) _name.Text = _track.Title;
+        if (_track is not null) SetTrackTitle(_track.Title);
+    }
+
+    private void SetTrackTitle(string title)
+    {
+        if (_name.Text != title) _name.Text = title;
+        SemanticProperties.SetDescription(_name, title);
+        ToolTipProperties.SetText(_name, title);
     }
 
     public void Show(PlayingTrack? playing, bool canSeek) => Show(playing, canSeek, showOverview: true);
@@ -314,6 +328,9 @@ public sealed partial class DeckView : Border
             _manualTaps.Clear();
             _detailDrawable.ManualBeatFrames = _overviewDrawable.ManualBeatFrames = [];
             _detailDrawable.Waveform = _overviewDrawable.Waveform = null;
+            SetTrackTitle("");
+            _bpm.Text = _time.Text = "";
+            _bpm.IsVisible = false;
             return;
         }
 
@@ -337,8 +354,7 @@ public sealed partial class DeckView : Border
             _detailDrawable.Waveform = _overviewDrawable.Waveform = deck.Track.Waveform;
             RefreshDetailSource();
             InvalidateWaveGeometry();
-            _name.Text = deck.Track.Title;
-            SemanticProperties.SetDescription(_name, deck.Track.Title);
+            SetTrackTitle(deck.Track.Title);
             _deck = deck.Deck;
             UpdateTitleColor();
         }

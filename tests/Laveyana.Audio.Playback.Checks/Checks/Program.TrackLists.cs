@@ -77,6 +77,11 @@ internal static partial class Program
     private static void CheckTrackListLayout()
     {
         CheckAdaptivePanelLayout();
+        Require(TrackListLayout.MenuBodyHeight(300, double.NaN, double.PositiveInfinity, 22, 44, 30) == 204 &&
+            TrackListLayout.MenuBodyHeight(300, 60, 70, 22, 44, 30) == 140 &&
+            TrackListLayout.MenuBodyHeight(80, 90, 50, 22, 44, 30) == 24 &&
+            TrackListLayout.MenuBodyHeight(double.NaN, 22, 0, 22, 0, 20) == 24,
+            "Menu body sizing did not handle unmeasured, wrapped or very small viewports.");
         for (int width = 80; width <= 1200; width += 7)
         for (int step = 0; step <= 100; step++)
         foreach (bool right in new[] { false, true })
