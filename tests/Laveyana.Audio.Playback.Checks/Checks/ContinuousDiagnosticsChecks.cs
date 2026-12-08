@@ -93,10 +93,44 @@ internal static partial class Program
 
         await session.ClearAsync(DiagnosticCategory.Error, default);
         Require(!File.Exists(log) && (await session.InspectAsync(selection, default)).Events == 0, "Cleared events remained accessible.");
+        await CheckDiagnosticFailureSourcesAsync(directory);
         await CheckDiagnosticRecoveryAsync(directory);
         await CheckDiagnosticCaptureLimitAsync(directory);
         CheckDiagnosticAnomalyWindows();
         Console.WriteLine("OK: diagnostic modes, priority, metadata, atomic export and cancellation, hashes, privacy, capture bounds, recovery and cleanup.");
+    }
+
+    private static async Task CheckDiagnosticFailureSourcesAsync(string directory)
+    {
+        string logs = Path.Combine(directory, "diagnostic-sources");
+        var journal = new DiagnosticSession(logs, "test", new(DiagnosticLevel.Basic,
+            FailureSources: DiagnosticFailureSource.Analyzer | DiagnosticFailureSource.Crash));
+        journal.RecordFailure("application.disabled", new IOException());
+        journal.RecordFailure("analysis.failed", new IOException(), source: DiagnosticFailureSource.Analyzer);
+        journal.RecordFailure("process.unhandled", new IOException(), fatal: true);
+        journal.Record(DiagnosticCategory.Analysis, "analysis.complete");
+        journal.Record(DiagnosticCategory.Error, "anomaly.disabled", severity: DiagnosticSeverity.Anomaly);
+        await journal.DisposeAsync();
+        var errors = new DiagnosticSelection(DiagnosticCategory.Error);
+        var summary = await journal.InspectAsync(errors, default);
+        Require(summary.Events == 2 && summary.Recent.All(e => e.FailureSource.HasValue),
+            "Failure collection sources were not independent.");
+        Require((await journal.InspectAsync(errors with { FailureSources = DiagnosticFailureSource.Analyzer }, default)).Events == 1 &&
+            (await journal.InspectAsync(errors with { FailureSources = DiagnosticFailureSource.Crash }, default)).Events == 1 &&
+            (await journal.InspectAsync(errors with { FailureSources = DiagnosticFailureSource.None }, default)).Events == 0 &&
+            (await journal.InspectAsync(new(DiagnosticCategory.Analysis, FailureSources: DiagnosticFailureSource.None), default)).Events == 1,
+            "Failure filters affected the wrong source or analysis results.");
+        var legacy = summary.Recent.Single(e => e.Event == "analysis.failed") with { FailureSource = null };
+        Require(legacy.EffectiveFailureSource == DiagnosticFailureSource.Analyzer &&
+            (legacy with { Event = "ui.unhandled", Severity = DiagnosticSeverity.Critical }).EffectiveFailureSource == DiagnosticFailureSource.Crash,
+            "Legacy error classification changed.");
+        string archive = Path.Combine(directory, "diagnostic-source-filter.zip");
+        await journal.ExportAsync(archive, errors with { FailureSources = DiagnosticFailureSource.Analyzer }, default);
+        using var zip = ZipFile.OpenRead(archive);
+        using var manifest = JsonDocument.Parse(zip.GetEntry("manifest.json")!.Open());
+        Require(manifest.RootElement.GetProperty("records").GetInt32() == 1 &&
+            manifest.RootElement.GetProperty("failureSources")[0].GetString() == "Analyzer",
+            "Source selection was not represented in the archive.");
     }
 
     private static void VerifyDiagnosticArchive(string path, string? expectedTrack)

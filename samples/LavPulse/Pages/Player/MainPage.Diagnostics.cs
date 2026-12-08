@@ -33,7 +33,8 @@ public sealed partial class MainPage
             (int)DiagnosticOptions.MigrateLevel(settings.Get("diagnostic-level", 1)));
         var options = new DiagnosticOptions(level,
             (DiagnosticCategory)settings.Get("diagnostic-categories", (int)DiagnosticCategory.All),
-            settings.Get("diagnostic-limit", 16), settings.Get("diagnostic-retention", 7));
+            settings.Get("diagnostic-limit", 16), settings.Get("diagnostic-retention", 7),
+            (DiagnosticFailureSource)settings.Get("diagnostic-failure-sources", (int)DiagnosticFailureSource.All));
         _diagnostics = new(Path.Combine(FileSystem.AppDataDirectory, "diagnostic-events-v1"),
             DiagnosticAppVersion ?? typeof(MainPage).Assembly.GetName().Version?.ToString() ?? "unknown", options);
         PlaybackUiDiagnostics.Captured += OnUiDiagnostic;
@@ -51,10 +52,12 @@ public sealed partial class MainPage
 
     private void ChangeDiagnosticOptions(DiagnosticOptions options)
     {
+        options = options.Validated;
         _diagnostics.Configure(options);
         var settings = Preferences.Default;
         settings.Set("diagnostic-level-v2", (int)options.Level);
         settings.Set("diagnostic-categories", (int)options.Categories);
+        settings.Set("diagnostic-failure-sources", (int)options.FailureSources);
         settings.Set("diagnostic-limit", options.MaxMiB);
         settings.Set("diagnostic-retention", options.RetentionDays);
         UpdateDiagnosticInstrumentation();
@@ -92,12 +95,14 @@ public sealed partial class MainPage
             value: entry.Measurement, detail: entry.Message, level: level);
     }
 
-    private void RecordDiagnosticFailure(string where, Exception failure, Guid? operation = null, string? track = null)
+    private void RecordDiagnosticFailure(string where, Exception failure, Guid? operation = null, string? track = null,
+        DiagnosticFailureSource source = DiagnosticFailureSource.Application)
     {
-        if (!_diagnostics.IsEnabled(DiagnosticCategory.Error)) return;
-        _diagnostics.RecordFailure(where, failure, operation, track);
+        if (!_diagnostics.IsFailureEnabled(source)) return;
+        _diagnostics.RecordFailure(where, failure, operation, track, source: source);
         if (_diagnosticAnomalies.RepeatedFailure(where, Stopwatch.GetTimestamp()))
-            RecordDiagnosticAnomaly(DiagnosticCategory.Error, "errors.repeated", operation, track, detail: where);
+            _diagnostics.Record(DiagnosticCategory.Error, "errors.repeated", operation, track, detail: where,
+                level: DiagnosticLevel.Extended, severity: DiagnosticSeverity.Anomaly, failureSource: source);
     }
 
     private void OnDiagnosticAnalysisFailed(TrackFile file, Exception failure)
@@ -106,7 +111,7 @@ public sealed partial class MainPage
         if (failure is OperationCanceledException)
             _diagnostics.Record(DiagnosticCategory.Analysis, "analysis.cancelled", track: track);
         else
-            RecordDiagnosticFailure("analysis.failed", failure, track: track);
+            RecordDiagnosticFailure("analysis.failed", failure, track: track, source: DiagnosticFailureSource.Analyzer);
     }
 
     private void OnDiagnosticAnalysisWait(TrackFile file, double milliseconds, bool cacheHit)

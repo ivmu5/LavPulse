@@ -89,14 +89,18 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
     // Only application-owned event names, safe identifiers and allowlisted details belong here.
     public void Record(DiagnosticCategory category, string eventName, Guid? operation = null, string? track = null,
         double? value = null, double? secondary = null, string? detail = null, DiagnosticLevel level = DiagnosticLevel.Basic,
-        DiagnosticSeverity severity = DiagnosticSeverity.Information, string? deck = null, Dictionary<string, double>? metrics = null)
+        DiagnosticSeverity severity = DiagnosticSeverity.Information, string? deck = null, Dictionary<string, double>? metrics = null,
+        DiagnosticFailureSource? failureSource = null)
     {
         if (!IsEnabled(category, level) || Volatile.Read(ref _disposed) != 0) return;
+        if (category == DiagnosticCategory.Error && !IsFailureEnabled(failureSource ?? DiagnosticFailureSource.Application,
+            severity == DiagnosticSeverity.Critical)) return;
         var capture = Volatile.Read(ref _capture);
         var item = CreateEvent(category, eventName, operation, track, value, secondary,
             detail is null ? null : DiagnosticText.Limit(detail, 512), severity) with
         {
-            Capture = capture?.Id, Deck = deck, Metrics = metrics
+            Capture = capture?.Id, Deck = deck, Metrics = metrics,
+            FailureSource = category == DiagnosticCategory.Error ? failureSource ?? DiagnosticFailureSource.Application : null
         };
         Enqueue(item, capture);
     }
@@ -117,16 +121,25 @@ internal sealed partial class DiagnosticSession : IAsyncDisposable
             _signal.Release();
     }
 
-    public void RecordFailure(string name, Exception? failure, Guid? operation = null, string? track = null, bool fatal = false)
+    public bool IsFailureEnabled(DiagnosticFailureSource source, bool fatal = false)
     {
-        if (!IsEnabled(DiagnosticCategory.Error, fatal ? DiagnosticLevel.Minimal : DiagnosticLevel.Basic) ||
-            Volatile.Read(ref _disposed) != 0) return;
+        var options = Volatile.Read(ref _options);
+        return options.Level >= (fatal ? DiagnosticLevel.Minimal : DiagnosticLevel.Basic) &&
+            (options.Categories & DiagnosticCategory.Error) != 0 &&
+            (options.FailureSources & source) != 0;
+    }
+
+    public void RecordFailure(string name, Exception? failure, Guid? operation = null, string? track = null,
+        bool fatal = false, DiagnosticFailureSource source = DiagnosticFailureSource.Application)
+    {
+        if (fatal) source = DiagnosticFailureSource.Crash;
+        if (!IsFailureEnabled(source, fatal) || Volatile.Read(ref _disposed) != 0) return;
         try
         {
             var capture = Volatile.Read(ref _capture);
             var item = CreateEvent(DiagnosticCategory.Error, name, operation, track, failure?.HResult,
                 detail: failure?.GetType().FullName, severity: fatal ? DiagnosticSeverity.Critical : DiagnosticSeverity.Error)
-                with { Capture = capture?.Id, Failure = failure is null ? null : DiagnosticException.Read(failure) };
+                with { Capture = capture?.Id, Failure = failure is null ? null : DiagnosticException.Read(failure), FailureSource = source };
             if (!fatal)
             {
                 Enqueue(item, capture);

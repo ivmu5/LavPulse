@@ -13,18 +13,27 @@ internal enum DiagnosticCategory
     All = Interface | Analysis | Audio | System | Error | Catalog
 }
 
+[Flags]
+internal enum DiagnosticFailureSource
+{
+    None = 0, Application = 1, Analyzer = 2, Crash = 4,
+    All = Application | Analyzer | Crash
+}
+
 internal enum DiagnosticLevel { Off, Minimal, Basic, Extended, Research }
 internal enum DiagnosticSeverity { Information, Warning, Error, Critical, Anomaly }
 
 internal sealed record DiagnosticOptions(DiagnosticLevel Level = DiagnosticLevel.Basic,
-    DiagnosticCategory Categories = DiagnosticCategory.All, int MaxMiB = 16, int RetentionDays = 7)
+    DiagnosticCategory Categories = DiagnosticCategory.All, int MaxMiB = 16, int RetentionDays = 7,
+    DiagnosticFailureSource FailureSources = DiagnosticFailureSource.All)
 {
     internal DiagnosticOptions Validated => this with
     {
         Level = (DiagnosticLevel)Math.Clamp((int)Level, (int)DiagnosticLevel.Off, (int)DiagnosticLevel.Research),
         MaxMiB = Math.Clamp(MaxMiB, 1, 128),
         RetentionDays = Math.Clamp(RetentionDays, 1, 90),
-        Categories = Categories & DiagnosticCategory.All
+        Categories = Categories & DiagnosticCategory.All,
+        FailureSources = FailureSources & DiagnosticFailureSource.All
     };
 
     internal static DiagnosticLevel MigrateLevel(int value) => (DiagnosticLevel)Math.Clamp(value, 0, 3) switch
@@ -38,8 +47,15 @@ internal readonly record struct DiagnosticEvent(Guid Session, long ElapsedTicks,
     DiagnosticCategory Category, string Event, string AppVersion, Guid? Operation, string? Track,
     double? Value, double? Secondary, string? Detail, DiagnosticSeverity Severity = DiagnosticSeverity.Information,
     Guid? Capture = null, string? Deck = null, DiagnosticException[]? Failure = null,
-    Dictionary<string, double>? Metrics = null)
+    Dictionary<string, double>? Metrics = null, DiagnosticFailureSource? FailureSource = null)
 {
+    // Old journals did not record source; only infer from established event names
+    // and severity, never from free-form exception text.
+    internal DiagnosticFailureSource EffectiveFailureSource => FailureSource ??
+        (EffectiveSeverity == DiagnosticSeverity.Critical ? DiagnosticFailureSource.Crash :
+            Event?.StartsWith("analysis.", StringComparison.Ordinal) == true ? DiagnosticFailureSource.Analyzer :
+            DiagnosticFailureSource.Application);
+
     internal DiagnosticSeverity EffectiveSeverity => Severity == DiagnosticSeverity.Information && Category == DiagnosticCategory.Error
         ? DiagnosticSeverity.Error : Severity;
 }
@@ -137,7 +153,8 @@ internal sealed record DiagnosticArchiveManifest(string Format, int SchemaVersio
     DateTimeOffset? Since, DateTimeOffset? Until, Guid? Session, Guid? Operation, Guid? Capture,
     bool IncludesJournalTrackIds, bool IncludesComments, bool IncludesTrackEvidence, bool IncludesOriginalAudio,
     int Records, int Warnings, int Errors, int Anomalies,
-    Dictionary<string, string> Units, DiagnosticArchiveEntry[] Entries);
+    Dictionary<string, string> Units, DiagnosticArchiveEntry[] Entries,
+    string[]? FailureSources = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

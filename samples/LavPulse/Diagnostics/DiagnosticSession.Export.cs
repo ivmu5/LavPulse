@@ -9,7 +9,8 @@ namespace Laveyana.LavPulse.Diagnostics;
 internal sealed record DiagnosticSelection(DiagnosticCategory Categories, DateTimeOffset? Since = null,
     DateTimeOffset? Until = null, Guid? Session = null, Guid? Operation = null, string? Track = null,
     bool IncludeTrackIds = false, Guid? Capture = null, bool IncludeComments = false,
-    IReadOnlySet<string>? Tracks = null, bool ErrorsOnly = false);
+    IReadOnlySet<string>? Tracks = null, bool ErrorsOnly = false,
+    DiagnosticFailureSource FailureSources = DiagnosticFailureSource.All);
 
 internal sealed record DiagnosticSummary(long StoredBytes, int Events, long SelectedBytes, DiagnosticEvent[] Recent);
 
@@ -167,7 +168,9 @@ internal sealed partial class DiagnosticSession
                 ["utc"] = "UTC wall clock", ["*Ms"] = "milliseconds", ["*Bytes"] = "bytes",
                 ["*Frames"] = "PCM sample frames at the event's sampleRateHz", ["*Fps"] = "updates per second",
                 ["*Bpm"] = "beats per minute", ["*Seconds"] = "seconds"
-            }, entries.ToArray());
+            }, entries.ToArray(), Enum.GetValues<DiagnosticFailureSource>()
+                .Where(source => source is not (DiagnosticFailureSource.None or DiagnosticFailureSource.All) &&
+                    (selection.FailureSources & source) != 0).Select(source => source.ToString()).ToArray());
         await using var output = archive.CreateEntry("manifest.json", CompressionLevel.Fastest).Open();
         await JsonSerializer.SerializeAsync(output, manifest, DiagnosticJson.Default.DiagnosticArchiveManifest, token).ConfigureAwait(false);
     }
@@ -289,7 +292,8 @@ internal sealed partial class DiagnosticSession
                 selection.Capture is { } capture && entry.Capture != capture ||
                 selection.Track is { } track && !string.Equals(entry.Track, track, StringComparison.OrdinalIgnoreCase) ||
                 selection.Tracks is { } tracks && (entry.Track is null || !tracks.Contains(entry.Track)) ||
-                selection.ErrorsOnly && entry.Category != DiagnosticCategory.Error)
+                selection.ErrorsOnly && entry.Category != DiagnosticCategory.Error ||
+                entry.Category == DiagnosticCategory.Error && (entry.EffectiveFailureSource & selection.FailureSources) == 0)
                 continue;
             yield return (line, entry);
         }
