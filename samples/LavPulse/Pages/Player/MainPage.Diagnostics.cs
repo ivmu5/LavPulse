@@ -414,6 +414,14 @@ public sealed partial class MainPage
             ["libraryRows"] = tracks, ["knownAnalyses"] = analyzed, ["restoredPcmEntries"] = restoredPcm,
             ["preparedEntries"] = prepared, ["analyzingTracks"] = analyzing, ["backgroundTasks"] = work
         });
+        var resources = _library.ComputeUsageSnapshot();
+        _diagnostics.Record(DiagnosticCategory.System, "compute.admission", level: DiagnosticLevel.Extended, metrics: new()
+        {
+            ["budget"] = resources.Budget, ["ordinaryActive"] = resources.OrdinaryActive,
+            ["scans"] = resources.Scans, ["preparations"] = resources.Preparations,
+            ["auxiliary"] = resources.Auxiliary, ["helpers"] = resources.Helpers,
+            ["waitingOrdinary"] = resources.WaitingOrdinary, ["waitingPreparations"] = resources.WaitingPreparations
+        });
         long now = Stopwatch.GetTimestamp();
         if (_lastCatalogSample != 0 && Stopwatch.GetElapsedTime(_lastCatalogSample, now).TotalMinutes < 5) return;
         _lastCatalogSample = now;

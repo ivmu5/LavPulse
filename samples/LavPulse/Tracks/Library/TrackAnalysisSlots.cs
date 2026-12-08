@@ -1,31 +1,34 @@
 namespace Laveyana.LavPulse.Tracks;
 
-/// <summary>Bounds track scans and leaves a decoder slot available for PCM preparation.</summary>
+/// <summary>Coordinates library compute work while reserving one lane for PCM preparation.</summary>
 internal sealed class TrackAnalysisSlots(int parallelism)
 {
     private const int PreparationBurst = 3;
     private readonly object _gate = new();
     private readonly LinkedList<Waiter> _preparations = [];
-    private readonly LinkedList<Waiter> _pendingScans = [];
+    private readonly LinkedList<Waiter> _ordinary = [];
     private int _parallelism = ValidateParallelism(parallelism);
     private TaskCompletionSource _parallelismChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _scans;
     private int _decoders;
+    private int _auxiliary;
     private int _preparationsAhead;
     private bool _helper;
 
+    private enum WorkKind { Scan, Preparation, Auxiliary }
+
     private sealed class Waiter
     {
-        public Waiter(TrackAnalysisSlots owner, bool scan, CancellationToken token)
+        public Waiter(TrackAnalysisSlots owner, WorkKind kind, CancellationToken token)
         {
             Owner = owner;
-            Scan = scan;
+            Kind = kind;
             Token = token;
             Entry = new(this);
         }
 
         public TrackAnalysisSlots Owner { get; }
-        public bool Scan { get; }
+        public WorkKind Kind { get; }
         public CancellationToken Token { get; }
         public LinkedListNode<Waiter> Entry { get; }
         public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -59,21 +62,56 @@ internal sealed class TrackAnalysisSlots(int parallelism)
         }
     }
 
-    public ValueTask AcquireAsync(bool scan, CancellationToken token)
+    public ValueTask AcquireAsync(bool scan, CancellationToken token) =>
+        AcquireAsync(scan ? WorkKind.Scan : WorkKind.Preparation, token);
+
+    // The thumbnail memory limiter is acquired before this lease, never while
+    // holding a decoder or helper lease. Disposal is safe to repeat.
+    public async ValueTask<IDisposable> AcquireAuxiliaryAsync(CancellationToken token)
+    {
+        var lease = new AuxiliaryLease(this);
+        await AcquireAsync(WorkKind.Auxiliary, token).ConfigureAwait(false);
+        return lease;
+    }
+
+    private sealed class AuxiliaryLease(TrackAnalysisSlots owner) : IDisposable
+    {
+        private TrackAnalysisSlots? _owner = owner;
+        public void Dispose() => Interlocked.Exchange(ref _owner, null)?.Release(WorkKind.Auxiliary);
+    }
+
+    // One preparation is outside the ordinary budget so PCM can be prepared
+    // even during a live budget reduction. Additional preparations, scans,
+    // helpers and auxiliary work compete for the same ordinary capacity.
+    private int ActivePreparations => _decoders - _scans;
+    private int OrdinaryUsage => _scans + _auxiliary + (_helper ? 1 : 0) +
+        Math.Max(0, ActivePreparations - 1);
+
+    private bool CanAdmit(WorkKind kind) =>
+        OrdinaryUsage < _parallelism || (kind == WorkKind.Preparation && ActivePreparations == 0);
+
+    public (int Budget, int OrdinaryActive, int Scans, int Preparations, int Auxiliary,
+        int Helpers, int WaitingOrdinary, int WaitingPreparations) UsageSnapshot()
+    {
+        lock (_gate)
+            return (_parallelism, OrdinaryUsage, _scans, ActivePreparations, _auxiliary,
+                _helper ? 1 : 0, _ordinary.Count, _preparations.Count);
+    }
+
+    private ValueTask AcquireAsync(WorkKind kind, CancellationToken token)
     {
         Waiter waiter;
         lock (_gate)
         {
             if (token.IsCancellationRequested) return ValueTask.FromCanceled(token);
-            if (_preparations.Count == 0 && _pendingScans.Count == 0 &&
-                _decoders <= _parallelism && (!scan || _scans < _parallelism))
+            if (_preparations.Count == 0 && _ordinary.Count == 0 && CanAdmit(kind))
             {
-                Admit(scan);
+                Admit(kind);
                 return ValueTask.CompletedTask;
             }
 
-            waiter = new(this, scan, token);
-            (scan ? _pendingScans : _preparations).AddLast(waiter.Entry);
+            waiter = new(this, kind, token);
+            (kind == WorkKind.Preparation ? _preparations : _ordinary).AddLast(waiter.Entry);
             AdmitWaiters();
         }
 
@@ -97,19 +135,19 @@ internal sealed class TrackAnalysisSlots(int parallelism)
             if (waiter.Entry.List is not { } list) return; // admission has won
             list.Remove(waiter.Entry);
             waiter.Ready.TrySetCanceled(waiter.Token);
-            if (_pendingScans.Count == 0) _preparationsAhead = 0;
+            if (_ordinary.Count == 0) _preparationsAhead = 0;
             AdmitWaiters();
         }
     }
 
     private void AdmitWaiters()
     {
-        while (_decoders <= _parallelism)
+        while (true)
         {
-            var scan = _scans < _parallelism ? _pendingScans.First : null;
-            var preparation = _preparations.First;
-            var next = preparation is not null && (scan is null || _preparationsAhead < PreparationBurst)
-                ? preparation : scan;
+            var ordinary = CanAdmit(WorkKind.Scan) ? _ordinary.First : null;
+            var preparation = CanAdmit(WorkKind.Preparation) ? _preparations.First : null;
+            var next = preparation is not null && (ordinary is null || _preparationsAhead < PreparationBurst)
+                ? preparation : ordinary;
             if (next is null) return;
 
             var waiter = next.Value;
@@ -117,31 +155,37 @@ internal sealed class TrackAnalysisSlots(int parallelism)
             if (waiter.Token.IsCancellationRequested)
             {
                 waiter.Ready.TrySetCanceled(waiter.Token);
-                if (_pendingScans.Count == 0) _preparationsAhead = 0;
+                if (_ordinary.Count == 0) _preparationsAhead = 0;
                 continue;
             }
 
-            _preparationsAhead = !waiter.Scan && scan is not null ? _preparationsAhead + 1 : 0;
-            Admit(waiter.Scan);
+            _preparationsAhead = waiter.Kind == WorkKind.Preparation && ordinary is not null
+                ? _preparationsAhead + 1 : 0;
+            Admit(waiter.Kind);
             waiter.Ready.TrySetResult();
         }
     }
 
-    private void Admit(bool scan)
+    private void Admit(WorkKind kind)
     {
+        if (kind == WorkKind.Auxiliary)
+        {
+            _auxiliary++;
+            return;
+        }
         _decoders++;
-        if (scan) _scans++;
+        if (kind == WorkKind.Scan) _scans++;
     }
 
-    // Optional second analysis lane; never wait for it or hold up a deck.
-    // Keep it out of the reserved decoder slot accounting. At most one
-    // helper can run per library, and crowded devices fall back to serial.
+    // Optional second analysis lane: never wait for it or hold up a deck.
+    // It now counts against the ordinary budget and cannot overtake queued work.
     public bool TryAcquireHelper(int processors)
     {
         lock (_gate)
         {
-            if (_helper || _preparations.Count != 0 || processors < 2 ||
-                _decoders >= Math.Max(2, processors - 1))
+            if (_helper || _preparations.Count != 0 || _ordinary.Count != 0 ||
+                !CanAdmit(WorkKind.Auxiliary) || processors < 2 ||
+                _decoders + _auxiliary >= Math.Max(2, processors - 1))
                 return false;
             _helper = true;
             return true;
@@ -154,17 +198,32 @@ internal sealed class TrackAnalysisSlots(int parallelism)
         {
             if (!_helper) throw new InvalidOperationException("No analysis helper was acquired.");
             _helper = false;
+            AdmitWaiters();
         }
     }
 
-    public void Release(bool scan)
+    public void Release(bool scan) => Release(scan ? WorkKind.Scan : WorkKind.Preparation);
+
+    private void Release(WorkKind kind)
     {
         lock (_gate)
         {
-            if (scan ? _scans == 0 : _decoders == _scans)
-                throw new InvalidOperationException("No matching decoder slot was acquired.");
-            if (scan) _scans--;
-            _decoders--;
+            switch (kind)
+            {
+                case WorkKind.Auxiliary:
+                    if (_auxiliary == 0) throw new InvalidOperationException("No auxiliary slot was acquired.");
+                    _auxiliary--;
+                    break;
+                case WorkKind.Scan:
+                    if (_scans == 0) throw new InvalidOperationException("No scan slot was acquired.");
+                    _scans--;
+                    _decoders--;
+                    break;
+                case WorkKind.Preparation:
+                    if (ActivePreparations == 0) throw new InvalidOperationException("No preparation slot was acquired.");
+                    _decoders--;
+                    break;
+            }
             AdmitWaiters();
         }
     }

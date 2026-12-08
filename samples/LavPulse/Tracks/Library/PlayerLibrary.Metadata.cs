@@ -34,6 +34,7 @@ internal sealed partial class PlayerLibrary
         await _thumbnailSlots.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            using var compute = await _analysisSlots.AcquireAuxiliaryAsync(token).ConfigureAwait(false);
             var thumbnail = await ArtworkThumbnail.CreateAsync(info.Artwork, token).ConfigureAwait(false);
             return info with { Artwork = thumbnail };
         }
