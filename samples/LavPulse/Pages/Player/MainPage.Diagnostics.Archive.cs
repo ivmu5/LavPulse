@@ -7,7 +7,23 @@ namespace Laveyana.LavPulse;
 
 public sealed partial class MainPage
 {
-    private bool _diagnosticExportInProgress;
+    // Both archive entry points use the same UI-owned admission. Track
+    // packing separately so shutdown can drain storage work without waiting
+    // indefinitely for an external system picker.
+    private bool _archiveExportInProgress;
+    private Task _archivePackingWorker = Task.CompletedTask;
+
+    private Task<T> TrackArchivePacking<T>(Task<T> work)
+    {
+        _archivePackingWorker = work;
+        return work;
+    }
+
+    private Task TrackArchivePacking(Task work)
+    {
+        _archivePackingWorker = work;
+        return work;
+    }
 
     private async Task<string?> ReadSavedDiagnosticArchiveAsync()
     {
@@ -64,10 +80,12 @@ public sealed partial class MainPage
     private async Task<string?> SaveDiagnosticArchiveAsync(DiagnosticSelection selection,
         TrackIssueReport[] reports, bool includeAudio, bool compact = true, bool annotationsOnly = false)
     {
-        if (_closed || _pickerOpen || _diagnosticExportInProgress) return null;
-        _diagnosticExportInProgress = true;
+        if (_closed) return null;
+        if (_pickerOpen || _archiveExportInProgress)
+            return "Другая операция выбора файла или экспорта уже выполняется.";
+        _archiveExportInProgress = true;
         try { return await SaveDiagnosticArchiveCoreAsync(selection, reports, includeAudio, compact, annotationsOnly); }
-        finally { _diagnosticExportInProgress = false; }
+        finally { _archiveExportInProgress = false; }
     }
 
     private async Task<string?> SaveDiagnosticArchiveCoreAsync(DiagnosticSelection selection,
@@ -105,13 +123,14 @@ public sealed partial class MainPage
                         notice.Update($"Исследовательские данные {state.Completed} / {state.Total}", .44 * state.Completed / state.Total, stop);
                 });
                 string platform = DeviceInfo.Current.Platform.ToString();
-                researchErrors = await Task.Run(() => TrackReportArchive.CreateAsync(reports, evidence, _trackStore.ReportAudioPath,
+                researchErrors = await TrackArchivePacking(Task.Run(() => TrackReportArchive.CreateAsync(reports, evidence, _trackStore.ReportAudioPath,
                     token, annotationsOnly ? null : _library.AnalyzeDiagnosticAsync, DiagnosticAppVersion, platform, trackProgress,
                     includeAudio: includeAudio && !annotationsOnly, compact: compact && !annotationsOnly,
-                    annotationsOnly: annotationsOnly, acquireCompute: _library.AcquireExportComputeAsync), token);
+                    annotationsOnly: annotationsOnly, acquireCompute: _library.AcquireExportComputeAsync), token));
             }
+            token.ThrowIfCancellationRequested();
             var context = ReadDiagnosticContext();
-            await Task.Run(async () =>
+            await TrackArchivePacking(Task.Run(async () =>
             {
                 // Journal packing never invokes the analyzer. Acquire before
                 // its storage lock and release before any picker or publication.
@@ -119,7 +138,7 @@ public sealed partial class MainPage
                 await _diagnostics.ExportAsync(temporary, selection, token, context, progress, evidence,
                     includeAudio && !annotationsOnly)
                     .ConfigureAwait(false);
-            }, token);
+            }, token));
             token.ThrowIfCancellationRequested();
             notice.Update("Выберите, куда сохранить архив…", .99, stop, waiting: true);
 
