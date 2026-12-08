@@ -51,8 +51,8 @@ internal sealed partial class TrackQueueView
             if (IsEditing) _lastEditorInteraction = QueueViewport.ResumeAfterPresence(_lastEditorInteraction, now);
             else _lastPlayerInteraction = QueueViewport.ResumeAfterPresence(_lastPlayerInteraction, now);
             _returnScrollAttempts = 0;
-            if (ActiveQueueInteraction is null && _currentTrack is not null && _restorePlayerOffset is null)
-                _followingTrack = true;
+            // A clean pointer exit is not a request to reposition the list.
+            // Resume only the positioning request already deferred by contact.
             ScheduleQueuePosition();
             ArmQueueReturn();
         }

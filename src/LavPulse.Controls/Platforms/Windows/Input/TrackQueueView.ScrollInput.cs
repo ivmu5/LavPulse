@@ -64,13 +64,22 @@ internal sealed partial class TrackQueueView
     private void OnQueuePointerExited(object sender, PointerRoutedEventArgs args)
     {
         if (args.Pointer.PointerDeviceType == PointerDeviceType.Mouse && !IsInsideQueue(args))
-            SetQueueInputPresence(false, _queueInputHeld);
+        {
+            bool held = _queueInputHeld && _nativeQueueInput is { } native &&
+                args.GetCurrentPoint(native).Properties.IsLeftButtonPressed;
+            SetQueueInputPresence(false, held);
+        }
     }
 
     private void OnQueuePointerMoved(object sender, PointerRoutedEventArgs args)
     {
         if (args.Pointer.PointerDeviceType == PointerDeviceType.Mouse)
-            SetQueueInputPresence(IsInsideQueue(args), _queueInputHeld);
+        {
+            bool held = _queueInputHeld && _nativeQueueInput is { } native &&
+                args.GetCurrentPoint(native).Properties.IsLeftButtonPressed;
+            if (_queueInputHeld && !held) _queueScrollEvidence = Stopwatch.GetTimestamp();
+            SetQueueInputPresence(IsInsideQueue(args), held);
+        }
     }
 
     private void OnQueuePointerPressed(object sender, PointerRoutedEventArgs args)
