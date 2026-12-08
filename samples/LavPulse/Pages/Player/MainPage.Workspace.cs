@@ -31,6 +31,21 @@ public sealed partial class MainPage
         {
             var attached = _view.AttachOwnedWorkspace(window, scope, owner);
             workspace = attached;
+#if LAVPULSE_ADAPTIVE_SETTINGS
+            var motion = new Laveyana.Maui.UI.Animation.UiMotionSettings
+            {
+                FrameRate = (Laveyana.Maui.UI.Animation.UiFrameRate)(int)_settings.SpectrumFrameRate
+            };
+#if WINDOWS
+            _settingsMotion = attached.UseAnimations(Laveyana.Maui.UI.Windows.Display.UiWindowsFrameLoop.Start, motion);
+#elif ANDROID
+            _settingsMotion = attached.UseAnimations(
+                draw => Laveyana.Maui.UI.Android.Display.UiAndroidFrameLoop.Start(draw)
+                    ?? throw new InvalidOperationException("The Android display frame source is unavailable."), motion);
+#else
+            _settingsMotion = attached.UseAnimations(settings: motion with { Enabled = false });
+#endif
+#endif
             var primary = CreatePrimaryScope(owner);
             _primaryNavigation = input.AttachCoordinator(root => attached.UseNavigation(root, input.Router,
                 new UiNavigationServiceOptions { Capacity = 64 }), primary);
@@ -80,6 +95,9 @@ public sealed partial class MainPage
             }
             if (_view.Panel is PlayerSettingsPanel settings) settings.PaletteNavigationRequested = null;
             _navigationInput = null;
+#if LAVPULSE_ADAPTIVE_SETTINGS
+            _settingsMotion = null;
+#endif
             _pendingReportMarker = null;
             _primaryNavigation = null;
             _view.StopOwnedWorkspaceUpdates();

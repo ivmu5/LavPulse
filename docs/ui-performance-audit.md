@@ -24,6 +24,8 @@ Playback started at 4 min 14 s. The early growth overlaps a library visit, metad
 
 The source audit followed native view detachment, graphics invalidation, cached ring paths, overlay and gesture subscriptions, section timers, and catalog thumbnail/metadata retention. The feedback surface releases its paths and input handlers when closed. The geometry checks exercise 40 wheel cache lifetimes. To assess native view and graphics retention, use the device procedure and compare it with the WIN-003 screen lifecycle capture. [R04 device procedure](../tools/runtime-diagnostics/README.md#r04--and-002-memory-audit)
 
+A Linux headless check created and retired 40 instances each of the settings panel, library panel and feedback wheel. No weak reference to those views survived the test's collection. The library screen's encoded thumbnail cache is bounded at 96 entries and 4 MiB and clears on close. The headless cycle excludes Android view handlers and decoded graphics resources.
+
 ## R06 / SET-006 — detailed waveform
 
 The saved envelope starts at one point per 40 ms and gets coarser on long tracks. The 1–3 s deck windows can use 5 ms peaks built on a worker from the existing PCM cache. A deck retains up to two 10 s pages of 32 KB of point data each. A new page can transiently add 32 KB while it is being built. At 1× playback speed, the PCM read rate is about 0.48 MB/s per deck plus a short filter lead-in. Seek previews use available geometry, then request a new page after release. The saved waveform is available while a page is pending or when the PCM file cannot be read.

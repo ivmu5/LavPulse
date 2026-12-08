@@ -218,6 +218,11 @@ public sealed partial class MainPage
         captureTimer.Interval = TimeSpan.FromSeconds(1);
         captureTimer.Tick += (_, _) =>
         {
+            if (!panel.IsLoaded)
+            {
+                captureTimer.Stop();
+                return;
+            }
             if (!_windowVisible || _view.Panel is not PlayerSettingsPanel) return;
             if (stopCapture.IsEnabled && diagnostic.ActiveCaptureId is null && !busy)
                 status.Text = "Запись завершена. Её можно просмотреть или экспортировать.";
@@ -229,6 +234,10 @@ public sealed partial class MainPage
             await RefreshAsync(trim: false);
         };
         panel.Unloaded += (_, _) => captureTimer.Stop();
+        panel.ParentChanged += (_, _) =>
+        {
+            if (panel.Parent is null) captureTimer.Stop();
+        };
         RefreshCaptureControls();
         return panel;
 

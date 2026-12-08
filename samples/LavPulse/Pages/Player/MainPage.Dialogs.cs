@@ -3,6 +3,9 @@ using Laveyana.LavPulse.Settings;
 using Laveyana.Audio.Playback;
 using Microsoft.Maui.ApplicationModel;
 using System.Reflection;
+#if LAVPULSE_ADAPTIVE_SETTINGS && LAVPULSE_OWNED_WORKSPACE
+using Laveyana.Maui.UI.Animation;
+#endif
 #if IOS
 using IosPage = Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.Page;
 using IosStatusBarHiddenMode = Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.StatusBarHiddenMode;
@@ -15,6 +18,9 @@ public sealed partial class MainPage
 {
     private PlayerSettings? _appearanceDraft;
     private bool _applyingAppearance;
+#if LAVPULSE_ADAPTIVE_SETTINGS && LAVPULSE_OWNED_WORKSPACE
+    private UiAnimationCoordinator? _settingsMotion;
+#endif
 
     private void ApplyEqualizer(EqualizerSettings settings)
     {
@@ -64,6 +70,14 @@ public sealed partial class MainPage
                 , performanceReport: CreatePerformanceView, diagnostics: CreateDiagnosticSettings);
         settings.ExportCompactReport = audio => ExportReportZipAsync(audio, compact: true);
         settings.ExportAnnotationsReport = () => ExportReportZipAsync(includeAudio: false, compact: false, annotationsOnly: true);
+#if LAVPULSE_ADAPTIVE_SETTINGS && LAVPULSE_OWNED_WORKSPACE
+#if WINDOWS
+        _settingsMotion?.SetReducedMotion(!Laveyana.Maui.UI.Windows.Display.UiWindowsFrameLoop.SystemAnimationsEnabled);
+#elif ANDROID
+        _settingsMotion?.SetReducedMotion(!Laveyana.Maui.UI.Android.Display.UiAndroidFrameLoop.SystemAnimationsEnabled);
+#endif
+        settings.UseSectionAnimations(_settingsMotion);
+#endif
 #if LAVPULSE_OWNED_WORKSPACE
         settings.PaletteNavigationRequested = (editing, colors) => _ = RequestPaletteEditingAsync(settings, editing, colors);
 #if LAVPULSE_ADAPTIVE_OVERLAYS
@@ -222,6 +236,11 @@ public sealed partial class MainPage
         try
         {
             var settings = _appearanceDraft ?? _settings;
+#if LAVPULSE_ADAPTIVE_SETTINGS && LAVPULSE_OWNED_WORKSPACE
+            var frameRate = (UiFrameRate)(int)settings.SpectrumFrameRate;
+            if (_settingsMotion is { } motion && motion.Settings.FrameRate != frameRate)
+                motion.Configure(motion.Settings with { FrameRate = frameRate });
+#endif
 #if !WINDOWS
             var app = Application.Current;
             if (app is not null)

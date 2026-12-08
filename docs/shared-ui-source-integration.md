@@ -556,3 +556,11 @@ The normal build restores all three 1.26.12.7 package IDs from NuGet.org. The ve
 ## Подключение опубликованной 1.26.12.7
 
 Штатная сборка восстанавливает все три пакета 1.26.12.7 с NuGet.org. Версия автоматически включает объединение уведомлений при добавлении треков в очередь. Матрицы исходников и изолированных пакетов используют релизный коммит `65da0228c1d076c0377037c9dc0651b5afe881b3` для сравнительных сборок.
+
+## R05/R06 — SET-007
+
+The adaptive settings panel uses the candidate library source. Set `LaveyanaMauiUiSource` to that checkout and pass `EnableSharedAdaptiveSettings=true` to the Windows or Android build. The published 1.26.12.7 build keeps its compatible settings panel while the library changes accumulate.
+
+The candidate places navigation beside the content at a measured width of 500 DIPs or when the workspace supplies a navigation rail. Narrower containers use one expanded section at a time. Both the header and the footer close it. Pending number entries are committed to the draft before a section detaches. At most two detached section views remain cached, with priority for diagnostics. Saving an unchanged draft closes the settings panel without writing preferences.
+
+For R12 verify width transitions, both orientations, increased system text, keyboard activation, repeated selection during animation, footer collapse after scrolling, and a failed section factory. Measure each change through the existing frame and layout traces. The candidate fades opacity on the window frame clock and updates layout once per section change.

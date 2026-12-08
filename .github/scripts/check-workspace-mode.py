@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as directory:
     clean_env = dict(os.environ)
     for key in ("LaveyanaMauiUiVersion", "EnableOwnedWorkspace", "LaveyanaMauiUiSource", "UseSharedLaveyanaUi",
                 "EnableFiveZoneWorkspace", "EnableSharedListQueries", "EnableSharedUi126124", "EnableSharedAdaptiveOverlays", "EnableSharedCapturedPointerOverlays", "EnableSharedOverlayExit", "EnableSharedGuardDismissal",
-                "EnableSharedNotificationBatches"):
+                "EnableSharedNotificationBatches", "EnableSharedAdaptiveSettings"):
         clean_env.pop(key, None)
     for name, version, enabled, source, shared, five_zone, expected, owned in cases:
         args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
@@ -273,3 +273,26 @@ with tempfile.TemporaryDirectory() as directory:
         if enabled != expected:
             raise SystemExit(f"{name}: wrong notification API symbol")
         print(f"OK: {name}")
+
+    for shared, source, requested, valid, enabled in [
+        ("true", "", "false", True, False),
+        ("true", "", "true", False, False),
+        ("true", "candidate-source", "false", True, False),
+        ("true", "candidate-source", "true", True, True),
+        ("false", "candidate-source", "true", False, False),
+    ]:
+        args = ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet",
+                f"-p:UseSharedLaveyanaUi={shared}", f"-p:LaveyanaMauiUiSource={source}",
+                f"-p:EnableSharedAdaptiveSettings={requested}"]
+        result = subprocess.run(args + ["-t:ValidateSharedAdaptiveSettingsDependency"], cwd=ROOT, env=clean_env,
+                                text=True, capture_output=True)
+        if (result.returncode == 0) != valid:
+            raise SystemExit(f"Adaptive settings validation failed\n{result.stdout}\n{result.stderr}")
+        if valid:
+            evaluation = subprocess.run(args + ["-getProperty:DefineConstants"], cwd=ROOT, env=clean_env,
+                                        text=True, capture_output=True, check=True)
+            if ("LAVPULSE_ADAPTIVE_SETTINGS" in evaluation.stdout.strip().split(";")) != enabled:
+                raise SystemExit("Adaptive settings resolved the wrong source compatibility mode.")
+        elif "EnableSharedAdaptiveSettings requires" not in result.stdout + result.stderr:
+            raise SystemExit("Adaptive settings failed for an unrelated reason.")
+        print(f"OK: adaptive settings shared={shared}, source={bool(source)}, requested={requested}")
