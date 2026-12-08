@@ -85,6 +85,18 @@ public sealed partial class TrackLibraryPanel
         _searchForest = null;
     }
 
+    private void RetireLibraryQuery()
+    {
+        // Detach results and source before cancelling the forest worker. A
+        // provider can finish after cancellation, but cannot republish its data.
+        _queryRows = [];
+        _queryParents = [];
+        _queryUsesForest = false;
+        _searchMetadata = null;
+        try { _listQuery.Retire(); }
+        finally { ResetSearchForest(); }
+    }
+
     private async Task LoadSearchForestAsync(TreeRow root)
     {
         using var load = CancellationTokenSource.CreateLinkedTokenSource(_token);

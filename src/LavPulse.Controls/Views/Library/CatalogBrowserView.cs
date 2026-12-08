@@ -82,12 +82,19 @@ internal sealed partial class CatalogBrowserView : Grid
         Publish();
     }
 
-    public void ResetCatalog()
+    // This is final retirement, not the temporary folder/catalog mode switch.
+    internal void RetireCatalog()
     {
         _reloadGeneration++;
-        _roots = []; _expanded.Clear(); _list.SetItems([]);
+        _roots = [];
+        _expanded.Clear();
 #if LAVPULSE_NEXT_SHARED_UI
-        QueryCatalogue([]);
+        _queryRows = [];
+        _queryParents = [];
+        try { _listQuery.Retire(); }
+        finally { _list.SetItems([]); }
+#else
+        _list.SetItems([]);
 #endif
     }
 
