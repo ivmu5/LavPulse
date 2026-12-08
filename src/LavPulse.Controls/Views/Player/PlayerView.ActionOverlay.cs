@@ -147,7 +147,7 @@ public sealed partial class PlayerView
     // underlying panel or create a separate native window.
     public static Task<string?> ChooseDropdownAsync(View trigger, string title, IReadOnlyList<ActionMenuOption> choices)
     {
-        if (choices.Count == 0 || FindPlayerFor(trigger) is not { } player)
+        if (choices.Count == 0 || FindPlayerFor(trigger) is not { } player || !player.IsMenuTriggerAvailable(trigger))
             return Task.FromResult<string?>(null);
 #if LAVPULSE_OWNED_WORKSPACE
         if (!player.HasLegacyActionOverlay)
@@ -164,6 +164,15 @@ public sealed partial class PlayerView
         return player._actionOverlayResult is null
             ? player.ShowActionOverlayAsync(title, null, choices, null, null, dropdownAnchor: anchor, dropdownTrigger: trigger)
             : player.ChooseOverEditorAsync(title, choices, anchor);
+    }
+
+    private bool IsMenuTriggerAvailable(View? trigger)
+    {
+        if (trigger is null) return true;
+        if (!trigger.IsLoaded || trigger.Window != Window || Window is null) return false;
+        for (Element? element = trigger; element is not null; element = element.Parent)
+            if (element is VisualElement { IsVisible: false }) return false;
+        return true;
     }
 
     private async Task<string?> ChooseOverEditorAsync(string title, IReadOnlyList<ActionMenuOption> choices, Rect? anchor)
@@ -406,7 +415,7 @@ public sealed partial class PlayerView
         return true;
     }
 
-    private Task<string?> ShowActionOverlayAsync(string title, string? message,
+    private async Task<string?> ShowActionOverlayAsync(string title, string? message,
         IReadOnlyList<ActionMenuOption> choices, string? accept, string? cancel,
         Point? anchor = null, Rect? dropdownAnchor = null, View? dropdownTrigger = null)
     {
@@ -415,7 +424,8 @@ public sealed partial class PlayerView
 #if LAVPULSE_OWNED_WORKSPACE
             || HasSharedActionOverlay
 #endif
-            ) return Task.FromResult<string?>(null);
+            ) return null;
+        if (!IsMenuTriggerAvailable(dropdownTrigger)) return null;
 #if ANDROID && LAVPULSE_PERF_TRACE
         using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.ActionMenu");
 #endif
@@ -428,14 +438,27 @@ public sealed partial class PlayerView
         var heading = MixerStyle.RoleLabel(title, compact ? MixerTextRole.MenuHeading : MixerTextRole.Title);
         SemanticProperties.SetDescription(heading, title);
         SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level1);
-        var body = new VerticalStackLayout { Spacing = compact ? 2 : 6 };
-        if (!string.IsNullOrWhiteSpace(message))
-            body.Add(MixerStyle.RoleLabel(message, MixerTextRole.Body, MixerColor.Muted));
-        foreach (var choice in choices)
+        void Select(ActionMenuOption choice) =>
+            CompleteOverlay(result, IsMenuTriggerAvailable(dropdownTrigger) ? choice.Value : null);
+        View scroll;
+        CollectionView? virtualOptions = null;
+        if (choices.Count > EagerMenuOptionLimit && string.IsNullOrWhiteSpace(message))
         {
-            var button = CreateMenuOption(choice);
-            button.Clicked += (_, _) => CompleteOverlay(result, choice.Value);
-            body.Add(button);
+            virtualOptions = CreateVirtualMenuOptions(choices.ToArray(), Select);
+            scroll = virtualOptions;
+        }
+        else
+        {
+            var body = new VerticalStackLayout { Spacing = compact ? 2 : 6 };
+            if (!string.IsNullOrWhiteSpace(message))
+                body.Add(MixerStyle.RoleLabel(message, MixerTextRole.Body, MixerColor.Muted));
+            foreach (var choice in choices)
+            {
+                var button = CreateMenuOption(choice);
+                button.Clicked += (_, _) => Select(choice);
+                body.Add(button);
+            }
+            scroll = new ScrollView { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Default };
         }
         bool showFooter = !compact || !anchored;
         var layout = new Grid
@@ -444,7 +467,6 @@ public sealed partial class PlayerView
             RowSpacing = compact ? 5 : 10
         };
         layout.Add(heading);
-        var scroll = new ScrollView { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Default };
         layout.Add(scroll, row: 1);
         // An anchored menu is dismissed by tapping outside or navigating back.
         // Centered fallback menus retain an explicit Back button.
@@ -485,7 +507,7 @@ public sealed partial class PlayerView
             if (!ReferenceEquals(_actionOverlayResult, result) || overlay.Width <= 32 || overlay.Height <= 32) return;
             if (dropdownTrigger is not null)
             {
-                if (dropdownTrigger.Window != Window || !dropdownTrigger.IsLoaded)
+                if (!IsMenuTriggerAvailable(dropdownTrigger))
                 {
                     CompleteOverlay(result, null);
                     return;
@@ -502,11 +524,12 @@ public sealed partial class PlayerView
             if (card.MaximumHeightRequest != maximumHeight) card.MaximumHeightRequest = maximumHeight;
             // Reserve actual header/footer sizes, including wrapped titles
             // and large text, instead of allowing the footer to be clipped.
-            double fixedHeight = Math.Max(heading.Height, compact ? 22 : 28) +
-                (footer is not null ? Math.Max(44, footer.Height) : 0) +
-                card.Padding.VerticalThickness + layout.RowSpacing * (showFooter ? 2 : 1) + 4;
-            double bodyHeight = Math.Max(24, maximumHeight - fixedHeight);
+            double bodyHeight = TrackListLayout.MenuBodyHeight(maximumHeight, heading.Height, footer?.Height ?? 0,
+                compact ? 22 : 28, footer is null ? 0 : 44,
+                card.Padding.VerticalThickness + layout.RowSpacing * (showFooter ? 2 : 1) + 4);
             if (scroll.MaximumHeightRequest != bodyHeight) scroll.MaximumHeightRequest = bodyHeight;
+            if (virtualOptions is not null && virtualOptions.HeightRequest != bodyHeight)
+                virtualOptions.HeightRequest = bodyHeight;
             if (!anchored || layout.Width <= 0 || layout.Height <= 0 || card.Width <= 0 || card.Height <= 0) return;
             var point = dropdown ? new Point(dropdownAnchor!.Value.X, dropdownAnchor.Value.Bottom) : anchor!.Value;
             var (x, y) = dropdown
@@ -525,13 +548,26 @@ public sealed partial class PlayerView
             if (_uiFramesSuspended) FinishOverlayReveal();
             else SyncUiFrames();
         }
-        layout.SizeChanged += (_, _) => Place();
+        void OnLayoutChanged(object? sender, EventArgs args) => Place();
+        void OnTriggerUnloaded(object? sender, EventArgs args) => CompleteOverlay(result, null);
+        layout.SizeChanged += OnLayoutChanged;
+        if (dropdownTrigger is not null) dropdownTrigger.Unloaded += OnTriggerUnloaded;
         _placeActionMenu = Place;
-        PresentActionOverlay(result, overlay);
-        Place();
-        if (!anchored)
-            PlaybackUiDiagnostics.Measure("overlay.ready", "centered", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        return result.Task;
+        try
+        {
+            PresentActionOverlay(result, overlay);
+            Place();
+            if (!anchored)
+                PlaybackUiDiagnostics.Measure("overlay.ready", "centered", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            return await result.Task;
+        }
+        finally
+        {
+            layout.SizeChanged -= OnLayoutChanged;
+            if (dropdownTrigger is not null) dropdownTrigger.Unloaded -= OnTriggerUnloaded;
+            if (ReferenceEquals(_actionOverlayResult, result)) CompleteOverlay(result, null);
+            if (virtualOptions is not null) virtualOptions.ItemsSource = null;
+        }
     }
 
     private void AdvanceOverlayReveal(double time)
