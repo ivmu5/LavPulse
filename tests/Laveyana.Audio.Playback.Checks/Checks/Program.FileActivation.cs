@@ -19,7 +19,31 @@ internal static partial class Program
         Require(SystemAudioFileName.Resolve("track", null, "audio/x-opus") == "track.opus",
             "Opus MIME alias was not recognized.");
         CheckSystemAudioRequestPriority();
+        CheckNotificationActivationAndShortcut();
         Console.WriteLine("OK: system audio file names, MIME aliases and pending activation priority.");
+    }
+
+    private static void CheckNotificationActivationAndShortcut()
+    {
+        int activations = 0;
+        void OnReceived() => activations++;
+        SystemTrackRequests.Received += OnReceived;
+        try
+        {
+            SystemTrackRequests.Open([]);
+            Require(activations == 1 && !SystemTrackRequests.HasOutstanding,
+                "Notification activation must restore the window without adding an audio request.");
+        }
+        finally { SystemTrackRequests.Received -= OnReceived; }
+
+        const string current = "Laveyana.LavPulse.exe";
+        const string legacy = "Laveyana.Audio.Maui.exe";
+        var moved = Path.Combine("new", current);
+        Require(Laveyana.LavPulse.WinUI.WindowsShortcutOwnership.CanRefresh(Path.Combine("old", current), moved, legacy) &&
+            Laveyana.LavPulse.WinUI.WindowsShortcutOwnership.CanRefresh(Path.Combine("old", legacy), moved, legacy) &&
+            !Laveyana.LavPulse.WinUI.WindowsShortcutOwnership.CanRefresh("OtherPlayer.exe", moved, legacy) &&
+            !Laveyana.LavPulse.WinUI.WindowsShortcutOwnership.CanRefresh("", moved, legacy),
+            "Shortcut refresh must repair current and legacy player paths without taking unrelated shortcuts.");
     }
 
     private static void CheckSystemAudioRequestPriority()

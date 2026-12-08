@@ -12,6 +12,8 @@
     <!-- Use runtime JNI registration for the Android test player. -->
     <AndroidEnableMarshalMethods Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">false</AndroidEnableMarshalMethods>
     <ApplicationTitle>LavPulse</ApplicationTitle>
+    <Product>LavPulse</Product>
+    <Description>LavPulse</Description>
     <!-- Preserve the installed package and its data across the project rename. -->
     <ApplicationId>com.laveyana.lavpulse.mixer</ApplicationId>
     <Version>$(LavPulseFullVersion)</Version>
@@ -68,6 +70,9 @@
   </ItemGroup>
 
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
+    <!-- Windows App SDK requires a real file URI for explicit notification branding. -->
+    <Content Include="Resources/AppIcon/appicon_mark.png" TargetPath="lavpulse-notification.png"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>

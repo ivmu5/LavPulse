@@ -50,7 +50,7 @@ internal static class WindowsMediaIdentity
                 var previousPath = new StringBuilder(260);
                 const uint rawPath = 4;
                 shortcut.GetPath(previousPath, previousPath.Capacity, IntPtr.Zero, rawPath);
-                if (!Path.GetFileName(previousPath.ToString()).Equals(App.PreviousExecutableName, StringComparison.OrdinalIgnoreCase))
+                if (!WindowsShortcutOwnership.CanRefresh(previousPath.ToString(), executable, App.PreviousExecutableName))
                     return;
             }
             else

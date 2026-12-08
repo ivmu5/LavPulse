@@ -29,12 +29,16 @@ internal static class Program
         var initial = ReadFiles(activation);
         SystemTrackRequests.Open(initial.Length > 0 ? initial : ReadPaths(args));
 
-        Microsoft.UI.Xaml.Application.Start(_ =>
+        try
         {
-            var dispatcher = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
-            SynchronizationContext.SetSynchronizationContext(dispatcher);
-            new App();
-        });
+            Microsoft.UI.Xaml.Application.Start(_ =>
+            {
+                var dispatcher = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
+                SynchronizationContext.SetSynchronizationContext(dispatcher);
+                new App();
+            });
+        }
+        finally { WindowsOperationNotifications.Shutdown(); }
     }
 
     private static TrackFile[] ReadFiles(AppActivationArguments activation) => activation.Data switch

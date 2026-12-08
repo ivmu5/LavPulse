@@ -15,6 +15,7 @@ public partial class App : MauiWinUIApplication
 
         WindowsMediaIdentity.Initialize(executable);
         if (executable is not null) WindowsFileAssociation.Initialize(executable);
+        WindowsOperationNotifications.EnsureRegistered();
         // WinUI exceptions can bypass the managed debugger's normal break path.
         // Observe them without marking the exception handled.
         UnhandledException += (_, args) =>
