@@ -84,7 +84,7 @@ public sealed partial class MainPage
                 (includeAudio ? "\nС аудио" : "\nБез аудио");
             if (!_closed)
                 notice.Complete("Отчёт сохранён", message + (errors > 0 ? $"\nБез свежей диагностики: {errors}" : ""),
-                    [new("Открыть папку", () => OpenReportLocation(path, folder: true)),
+                    (NotificationAction[])[new("Открыть папку", () => OpenReportLocation(path, folder: true)),
                      new("Открыть отчёт", () => OpenReportLocation(path, folder: false))], retain: true);
             return message;
         }

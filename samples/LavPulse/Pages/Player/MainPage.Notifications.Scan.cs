@@ -33,7 +33,7 @@ public sealed partial class MainPage
             batch.Stop();
             notice.Update("Остановка анализа…", actions: []);
         }
-        notice.Update("Подготовка списка треков…", 0, [new("Остановить", Stop)]);
+        notice.Update("Подготовка списка треков…", 0, (NotificationAction[])[new("Остановить", Stop)]);
         var recent = new Queue<string>();
         try
         {
