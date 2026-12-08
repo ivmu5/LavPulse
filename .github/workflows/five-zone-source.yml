@@ -42,6 +42,7 @@ jobs:
       EnableSharedOverlayExit: ${{ matrix.dependency == 'source' && 'true' || 'false' }}
       EnableSharedGuardDismissal: ${{ matrix.dependency == 'source' && 'true' || 'false' }}
       EnableSharedNotificationBatches: ${{ matrix.dependency == 'source' && 'true' || 'false' }}
+      EnableSharedAdaptiveSettings: ${{ matrix.dependency == 'source' && 'true' || 'false' }}
       LaveyanaMauiUiSource: ${{ matrix.dependency == 'source' && format('{0}/.shared-ui-source', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@v6
@@ -51,7 +52,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: ivmu5/Laveyana.Maui.UI
-          ref: 65da0228c1d076c0377037c9dc0651b5afe881b3
+          ref: 65cdf6032d690af4094fd0250ad10e3dd87e6e1e
           path: .shared-ui-source
           persist-credentials: false
       - if: matrix.target != 'ios' && matrix.target != 'maccatalyst'
