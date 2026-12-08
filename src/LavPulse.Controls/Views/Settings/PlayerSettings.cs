@@ -56,6 +56,8 @@ public sealed record PlayerSettings
     public const int MaximumSpectrumWidthPercent = 45;
     public const int DefaultComputeBudget = ComputeBudgetPolicy.Automatic;
 
+    public static int MigrateLegacyComputeBudget(int requested) => ComputeBudgetPolicy.MigrateLegacy(requested);
+
     public static int ResolveComputeBudget(int requested) =>
         ComputeBudgetPolicy.Resolve(requested, Environment.ProcessorCount);
 

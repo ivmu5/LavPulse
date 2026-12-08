@@ -162,7 +162,7 @@ internal static class PlayerPreferences
             // Do not resurrect a stale legacy setting after an explicit new setting.
             return PlayerSettings.DefaultComputeBudget;
         }
-        return ComputeBudgetPolicy.MigrateLegacy(Read(preferences, "analysis-parallelism", 0));
+        return PlayerSettings.MigrateLegacyComputeBudget(Read(preferences, "analysis-parallelism", 0));
     }
 
     private static void WriteChanged<T>(IPreferences store, string key, T value)
