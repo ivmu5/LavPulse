@@ -81,6 +81,7 @@
     <Compile Include="../../src/LavPulse.Controls/Views/Queue/QueueMarqueeMotion.cs" Link="QueueMarqueeMotion.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Queue/QueueTextFragments.cs" Link="QueueTextFragments.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Settings/ComputeBudgetPolicy.cs" Link="ComputeBudgetPolicy.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Settings/VisualDelayPolicy.cs" Link="VisualDelayPolicy.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Spectrum/SpectrumFrameClock.cs" Link="SpectrumFrameClock.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Spectrum/UiFrameTiming.cs" Link="UiFrameTiming.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Layout/RingSectorPath.cs" Link="RingSectorPath.cs" />

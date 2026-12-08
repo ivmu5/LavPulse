@@ -143,6 +143,7 @@ public sealed partial class MainPage : ContentPage
         {
             try
             {
+                SampleVisualDelay();
                 UpdatePositions();
                 ProcessSystemTrackRequests();
                 SamplePlaybackDiagnostics();
