@@ -19,6 +19,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
     private CancellationTokenSource? _pending, _press;
     private bool _clearedByHold;
     private bool _restoringQuery;
+    private bool _retired;
 
     public event Action<IReadOnlyList<T>>? Results;
     public bool IsProjected => IsFiltered || _options.SortBy is not null;
@@ -78,6 +79,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
 
     internal void SetSource(IReadOnlyList<T> source)
     {
+        if (_retired) return;
         if (!ReferenceEquals(_source, source))
         {
             _source = source;
@@ -86,9 +88,24 @@ internal sealed class TrackListQueryBar<T> : ContentView
         Refresh();
     }
 
+    // A temporarily unloaded bar can be shown again. Only its final owner
+    // calls Retire, which prevents late results and releases the indexed data.
+    internal void Retire()
+    {
+        if (_retired) return;
+        _retired = true;
+        Results = null;
+        _source = [];
+        _index = null;
+        var pending = _pending;
+        _pending = null;
+        try { pending?.Cancel(); }
+        finally { EndClearHold(); }
+    }
+
     internal bool TryUnfocus()
     {
-        if (!_query.IsFocused) return false;
+        if (_retired || !_query.IsFocused) return false;
         _query.Unfocus();
         return true;
     }
@@ -98,6 +115,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
     // The owner sets the new source immediately after switching folders.
     internal void RestoreQueryText(string? value)
     {
+        if (_retired) return;
         _restoringQuery = true;
         try { _query.Text = value; }
         finally { _restoringQuery = false; }
@@ -105,6 +123,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
 
     private async void Refresh(bool debounce = false)
     {
+        if (_retired) return;
         _pending?.Cancel();
         if (!IsProjected)
         {
@@ -117,7 +136,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
         {
             var index = _index ??= _builder.Build(_source);
             var results = await index.ApplyAsync(_options, debounce ? TimeSpan.FromMilliseconds(140) : default, lifetime.Token);
-            if (!lifetime.IsCancellationRequested && ReferenceEquals(lifetime, _pending))
+            if (!_retired && !lifetime.IsCancellationRequested && ReferenceEquals(lifetime, _pending))
                 Results?.Invoke(results);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -127,6 +146,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
 
     private async void BeginClearHold()
     {
+        if (_retired) return;
         EndClearHold();
         _clearedByHold = false;
         var lifetime = _press = new();
@@ -156,12 +176,13 @@ internal sealed class TrackListQueryBar<T> : ContentView
 
     private async Task ChooseSortAsync()
     {
-        if (PlayerView.FindPlayerFor(_sort) is not { } player) return;
+        if (_retired || PlayerView.FindPlayerFor(_sort) is not { } player) return;
         _query.Unfocus();
         var body = new VerticalStackLayout { Spacing = 6 };
         var repaint = new List<Action>();
         void Apply(UiListQueryOptions options)
         {
+            if (_retired) return;
             _options = options;
             Save();
             foreach (var update in repaint) update();
@@ -193,12 +214,13 @@ internal sealed class TrackListQueryBar<T> : ContentView
 
     private async Task ChooseSearchAsync()
     {
-        if (PlayerView.FindPlayerFor(_search) is not { } player) return;
+        if (_retired || PlayerView.FindPlayerFor(_search) is not { } player) return;
         _query.Unfocus();
         var body = new VerticalStackLayout { Spacing = 6 };
         var repaint = new List<Action>();
         void Apply(UiSearchOptions search)
         {
+            if (_retired) return;
             _options = _options with { Search = search };
             Save();
             foreach (var update in repaint) update();

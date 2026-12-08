@@ -424,14 +424,48 @@ public sealed partial class TrackLibraryPanel : ContentView
     {
         if (_closed) return;
         _closed = true;
-        _session.Cancel();
-        _metadataCache.Clear();
-        _catalogBrowser?.ResetCatalog();
-        ResetFolderSizes();
-        ResetEditing();
-        ClearScanRows();
-        _tree.SetItems([]);
-        _session.Dispose();
+        List<Exception>? failures = null;
+        void Release(Action step)
+        {
+            try { step(); }
+            catch (Exception failure) { (failures ??= []).Add(failure); }
+        }
+
+        // Cancellation callbacks and native visual cleanup can fail. Every
+        // independent cleanup still runs, including disposal of the linked CTS.
+        Release(_session.Cancel);
+#if LAVPULSE_NEXT_SHARED_UI
+        Release(RetireLibraryQuery);
+#endif
+        Release(_metadataCache.Clear);
+        Release(() => _catalogBrowser?.RetireCatalog());
+        _catalogBrowser = null;
+        Release(() => _catalogHost.Content = null);
+        Release(ResetFolderSizes);
+        Release(ResetEditing);
+        _checkedRows.Clear();
+        _selected = null;
+        _savedFolders = null;
+        _folderPageState = null;
+        _restoreFolderOffset = null;
+        _rows.Clear();
+        _expanded.Clear();
+        _listings.Clear();
+        BackgroundScanRequested = null;
+        SelectionActionRequested = null;
+        ImportFolderOpened = null;
+        ImportFolderClosed = null;
+        _listActions = null;
+        _swipeAction = null;
+#if LAVPULSE_OWNED_WORKSPACE
+        ManagedImportRequested = null;
+        ManagedImportBackRequested = null;
+#endif
+        Release(ClearScanRows);
+        ScanAnimationChanged = null;
+        Release(() => _tree.SetItems([]));
+        Release(_session.Dispose);
+        if (failures is not null) throw new AggregateException("Library screen retirement failed.", failures);
     }
 
     private Task ImportItemAsync(TreeRow row, bool addToQueue)
@@ -518,13 +552,17 @@ public sealed partial class TrackLibraryPanel : ContentView
 
     private async Task RunAsync(Func<Task> action, string error)
     {
-        if (_busy || _token.IsCancellationRequested) return;
+        if (_closed || _busy || _token.IsCancellationRequested) return;
         DismissDeleteAction();
         _busy = true;
         UpdateActions();
         try { await action(); }
         catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
-        catch (Exception ex) { _message.Text = $"{error}. {ex.Message}"; }
+        catch (Exception ex)
+        {
+            if (!_closed && !_token.IsCancellationRequested) _message.Text = $"{error}. {ex.Message}";
+            else System.Diagnostics.Debug.WriteLine(ex);
+        }
         finally
         {
             _busy = false;

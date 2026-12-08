@@ -144,6 +144,7 @@ public sealed partial class TrackLibraryPanel
 
     private async Task SelectAsync(TreeRow row)
     {
+        if (_closed || _token.IsCancellationRequested) return;
 #if LAVPULSE_NEXT_SHARED_UI
         if (_listQuery.IsFiltered)
         {
@@ -172,7 +173,13 @@ public sealed partial class TrackLibraryPanel
             else
             {
                 if (!_listings.TryGetValue(folder.Id, out var listing))
-                    _listings.Add(folder.Id, listing = await folder.ReadAsync(_token));
+                {
+                    var owner = _listings;
+                    listing = await folder.ReadAsync(_token);
+                    _token.ThrowIfCancellationRequested();
+                    if (_closed || !ReferenceEquals(owner, _listings) || !_rows.Contains(row)) return;
+                    _listings[folder.Id] = listing;
+                }
                 _token.ThrowIfCancellationRequested();
                 _expanded.Add(folder.Id);
                 _rows.InsertRange(index + 1, ExpandedRows(row, listing));
@@ -196,6 +203,7 @@ public sealed partial class TrackLibraryPanel
             {
                 // Leave space above the collapsed row for other pinned ancestors.
                 await _tree.ScrollToAsync(0, TrackListLayout.CollapseAnchor(index, _tree.Height), false);
+                if (_closed || _token.IsCancellationRequested) return;
                 _scrollOffset = Math.Max(0, _tree.ScrollY);
                 KeepScrollOffset(_rows.Count);
             }

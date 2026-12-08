@@ -80,9 +80,22 @@ public sealed partial class TrackLibraryPanel
 
     private void ResetSearchForest()
     {
-        _indexLoad?.Cancel();
+        var pending = _indexLoad;
         _indexLoad = null;
         _searchForest = null;
+        pending?.Cancel();
+    }
+
+    private void RetireLibraryQuery()
+    {
+        // Detach results and source before cancelling the forest worker. A
+        // provider can finish after cancellation, but cannot republish its data.
+        _queryRows = [];
+        _queryParents = [];
+        _queryUsesForest = false;
+        _searchMetadata = null;
+        try { _listQuery.Retire(); }
+        finally { ResetSearchForest(); }
     }
 
     private async Task LoadSearchForestAsync(TreeRow root)

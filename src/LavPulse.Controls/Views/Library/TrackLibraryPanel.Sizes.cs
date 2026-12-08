@@ -15,11 +15,12 @@ public sealed partial class TrackLibraryPanel
 
     private void ResetFolderSizes()
     {
-        _sizeRead?.Cancel();
+        var pending = _sizeRead;
         _sizeRead = null;
         _folderSizes = null;
         _localTrackSizes = null;
         _changedStoragePaths.Clear();
+        pending?.Cancel();
     }
 
     private async Task ReadFolderSizesAsync(TrackFolderSource root, TrackFolder listing)
@@ -36,13 +37,19 @@ public sealed partial class TrackLibraryPanel
         {
             var sizes = await Task.Run(() => TrackFolderSizes.ReadAsync(root, listing, token,
                 readStorage is null ? null : ReadLocalSizeAsync), token);
-            if (token.IsCancellationRequested) return;
+            if (_closed || token.IsCancellationRequested || !ReferenceEquals(_sizeRead, read)) return;
             _folderSizes = sizes;
             _localTrackSizes = readStorage is null ? null : measured;
             foreach (var view in _tree.RealizedRows) view.UpdateSize();
             foreach (var view in _scanScroll.RealizedRows) view.UpdateSize();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception failure)
+        {
+            // Size measurement is advisory. An unavailable provider must not
+            // fault an unobserved background task or replace a newer snapshot.
+            System.Diagnostics.Debug.WriteLine(failure);
+        }
         finally
         {
             if (ReferenceEquals(_sizeRead, read))
@@ -74,7 +81,8 @@ public sealed partial class TrackLibraryPanel
 
     private void QueueStorageSizeRefresh()
     {
-        if (_sizeRead is not null || _sizeRefreshQueued || _changedStoragePaths.Count == 0) return;
+        if (_closed || _token.IsCancellationRequested || _sizeRead is not null ||
+            _sizeRefreshQueued || _changedStoragePaths.Count == 0) return;
         _sizeRefreshQueued = true;
         Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(250), () =>
         {
