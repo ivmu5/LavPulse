@@ -31,6 +31,9 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     private readonly TrackAnalysisSlots _analysisSlots = new(
         PlayerSettings.ResolveOrdinaryComputeBudget(PlayerSettings.DefaultComputeBudget));
     private readonly SemaphoreSlim _metadataSlots = new(3);
+    private readonly object _computePolicyGate = new();
+    private readonly AdaptiveComputeBudget _computePolicy = new(
+        PlayerSettings.ResolveOrdinaryComputeBudget(PlayerSettings.DefaultComputeBudget));
 
     /// <summary>Adds playable files while retaining stable identities for the queue and cached tracks.</summary>
     public IReadOnlyList<TrackFile> Add(IEnumerable<TrackFile> files, IReadOnlyList<TrackFile> queue)
@@ -144,8 +147,46 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             ? string.Equals(p,q,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal)
             : a==b;
 
-    public void SetComputeBudget(int budget, bool playing = false) =>
-        _analysisSlots.SetParallelism(PlayerSettings.ResolveOrdinaryComputeBudget(budget, playing));
+    public void SetComputeBudget(int budget, bool playing = false)
+    {
+        lock (_computePolicyGate)
+        {
+            _computePolicy.Configure(PlayerSettings.ResolveOrdinaryComputeBudget(budget, playing),
+                budget <= 0, playing);
+            _analysisSlots.SetParallelism(_computePolicy.Limit);
+        }
+    }
+
+    internal (long Revision, bool Automatic, bool Playing, int Ceiling, int Limit, bool Demand) ComputePressureSnapshot()
+    {
+        lock (_computePolicyGate)
+        {
+            var usage = _analysisSlots.UsageSnapshot();
+            bool demand = usage.OrdinaryActive > 0 || usage.WaitingOrdinary > 0 || usage.WaitingPriority > 0;
+            return (_computePolicy.Revision, _computePolicy.Automatic, _computePolicy.Playing,
+                _computePolicy.Ceiling, _computePolicy.Limit, demand);
+        }
+    }
+
+    internal (int Before, int After) ObserveComputePressure(long revision, double? cpu, bool audioPressure, bool valid)
+    {
+        lock (_computePolicyGate)
+        {
+            int before = _computePolicy.Limit;
+            if (lifetime.IsCancellationRequested || revision != _computePolicy.Revision)
+                return (before, before);
+            if (!valid)
+            {
+                _computePolicy.ResetEvidence();
+                return (before, before);
+            }
+            var usage = _analysisSlots.UsageSnapshot();
+            bool demand = usage.OrdinaryActive > 0 || usage.WaitingOrdinary > 0 || usage.WaitingPriority > 0;
+            _computePolicy.Observe(cpu, audioPressure, demand);
+            _analysisSlots.SetParallelism(_computePolicy.Limit);
+            return (before, _computePolicy.Limit);
+        }
+    }
 
     internal (int Limit, Task? Changed) AnalysisParallelismSnapshot() =>
         _analysisSlots.ParallelismSnapshot();

@@ -25,6 +25,7 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
     private readonly Func<QueueSnapshot>? _snapshotProvider;
     private readonly AudioPresentationHistory? _presentation;
     private readonly Func<PlaybackRenderMetrics?>? _metrics;
+    private readonly PlaybackPressureCounter? _pressure;
 
     public MixedPlayback(CachedPcmSource? deckA, CachedPcmSource? deckB, DeckVolumes levels)
     {
@@ -49,12 +50,14 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
 
     /// <summary>Analyzes the finished queue mix with the same spectrum pipeline as standalone decks.</summary>
     public MixedPlayback(IPcmSource queue, int startMilliseconds,
-        QueueSnapshot initialSnapshot, Func<QueueSnapshot> getSnapshot, Func<PlaybackRenderMetrics?>? metrics = null)
+        QueueSnapshot initialSnapshot, Func<QueueSnapshot> getSnapshot, Func<PlaybackRenderMetrics?>? metrics = null,
+        PlaybackPressureCounter? pressure = null)
     {
         _queueOutput = new TransportFadeSource(queue, startMilliseconds);
         _mixer = new PcmMixer([new PcmInput(_queueOutput, 1)], PlaybackFormat.SpectrumBars, SpectrumWindow);
         _snapshotProvider = getSnapshot;
         _metrics = metrics;
+        _pressure = pressure;
         _presentation = new AudioPresentationHistory(initialSnapshot);
     }
 
@@ -76,11 +79,14 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
     public int Render(Span<float> buffer)
     {
         var metrics = _metrics?.Invoke();
-        if (metrics is null || buffer.IsEmpty) return RenderCore(buffer);
+        bool measurePressure = _pressure?.Enabled == true;
+        if ((metrics is null && !measurePressure) || buffer.IsEmpty) return RenderCore(buffer);
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         int frames = RenderCore(buffer);
         long end = System.Diagnostics.Stopwatch.GetTimestamp();
-        metrics.Record(end - start, buffer.Length / PlaybackFormat.Channels, end);
+        int requestedFrames = buffer.Length / PlaybackFormat.Channels;
+        metrics?.Record(end - start, requestedFrames, end);
+        if (measurePressure && frames > 0) _pressure!.Record(end - start, requestedFrames);
         return frames;
     }
 

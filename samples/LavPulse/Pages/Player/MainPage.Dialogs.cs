@@ -274,6 +274,7 @@ public sealed partial class MainPage
         _playback.SetCrossfadeDuration(value.CrossfadeMilliseconds);
         _playback.SetVisualDelay(value.VisualDelayMilliseconds);
         _library.SetComputeBudget(value.ComputeBudget, playing: _worker is not null);
+        _playback.SetComputePressureEnabled(value.ComputeBudget <= 0);
         UpdateSpectrumAnalysis();
         RefreshAppearance();
         if (save)

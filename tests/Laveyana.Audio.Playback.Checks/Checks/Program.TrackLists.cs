@@ -452,8 +452,53 @@ internal static partial class Program
         Console.WriteLine("OK: running scan expands immediately and drains safely after a budget reduction.");
     }
 
+    private static void CheckAdaptiveComputePressure()
+    {
+        var policy = new Laveyana.LavPulse.Tracks.AdaptiveComputeBudget(4);
+        policy.Observe(90, false, true);
+        Require(policy.Limit == 4, "One CPU spike reduced the budget.");
+        policy.Observe(90, false, true);
+        Require(policy.Limit == 3, "Sustained CPU pressure did not reduce admission.");
+        for (int i = 0; i < 2; i++) policy.Observe(95, false, true);
+        Require(policy.Limit == 3, "Cooldown did not suppress oscillation.");
+        for (int i = 0; i < 4; i++) policy.Observe(30, false, true);
+        Require(policy.Limit == 3, "Recovery occurred before sustained low pressure.");
+        policy.Observe(30, false, true);
+        Require(policy.Limit == 4, "Sustained low pressure did not restore one lane.");
+        policy.Configure(3, true, true);
+        policy.Observe(null, true, true);
+        Require(policy.Limit == 2, "Audio pressure did not work without diagnostic CPU data.");
+        for (int i = 0; i < 2; i++) policy.Observe(null, true, true);
+        for (int i = 0; i < 10; i++) policy.Observe(null, false, true);
+        Require(policy.Limit == 2, "Unknown CPU was treated as low load.");
+        policy.Observe(null, true, true);
+        Require(policy.Limit == 1, "Repeated audio pressure did not reduce admission.");
+        for (int i = 0; i < 12; i++) policy.Observe(100, true, true);
+        Require(policy.Limit == 1, "Adaptive admission starved ordinary work.");
+        policy.Configure(4, true, false);
+        Require(policy.Limit == 2, "Playback stop discarded pressure-induced reduction.");
+        policy.Observe(null, false, false);
+        Require(policy.Limit == 4, "Idle policy retained an unnecessary reduction.");
+        policy.Configure(6, false, true);
+        for (int i = 0; i < 12; i++) policy.Observe(100, true, true);
+        Require(policy.Limit == 6, "Adaptive policy overrode manual settings.");
+        policy.Configure(4, true, false);
+        policy.Observe(90, false, true);
+        policy.ResetEvidence();
+        policy.Observe(90, false, true);
+        Require(policy.Limit == 4, "Discontinuous sample preserved stale pressure evidence.");
+
+        var counter = new Laveyana.Audio.Playback.PlaybackPressureCounter();
+        long budget = System.Diagnostics.Stopwatch.Frequency * 480L / 48000;
+        counter.Record(budget, 480);
+        counter.Record(budget + 1, 480);
+        counter.Record(budget + 1, 0);
+        Require(counter.LateBlocks == 1, "Render pressure counter misclassified the audio deadline.");
+    }
+
     private static async Task CheckManualScanControlsAsync()
     {
+        CheckAdaptiveComputePressure();
         await CheckDynamicScanBudgetAsync();
         try { using var invalid = new TrackScanBatch(0, default); throw new Exception("Zero scan parallelism accepted."); }
         catch (ArgumentOutOfRangeException) { }
