@@ -39,7 +39,7 @@ jobs:
         with:
           repository: ivmu5/Laveyana.Maui.UI
           # Keep the exact same candidate as the source integration matrix.
-          ref: 9d348da0f8b7c5e3ac5c36fa33448132449f8e32
+          ref: ff887da28103ee8824db24c4ed8cb6b8dc4ce99c
           path: .shared-ui-source
           persist-credentials: false
       - uses: actions/setup-dotnet@v5

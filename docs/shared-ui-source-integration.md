@@ -540,3 +540,11 @@ The source and isolated package workflows use library PR #89 at `9d348da0f8b7c5e
 ## M18 — приёмка накопительной 1.26.12.7
 
 Матрицы исходников и изолированных пакетов используют PR #89 библиотеки `9d348da0f8b7c5e3ac5c36fa33448132449f8e32` с переиспользованием кнопок уведомлений, ранее добавленной группировкой и исправлениями темы. Задание совместимого режима дополнительно запускает переносимые проверки с отключёнными интеграциями общей UI. Проверки геометрии кольца получают MAUI Graphics явно. Во время приёмки штатная сборка использует доступные пакеты 1.26.12.6.
+
+## 1.26.12.7 release preflight
+
+The source and isolated package workflows now pin the audited library revision `ff887da28103ee8824db24c4ed8cb6b8dc4ce99c`. If scan progress presentation fails, LavPulse cancels and joins the active track workers before releasing the batch. The caller receives both the original error and a cancellation callback error if both occur.
+
+## Подготовка выпуска 1.26.12.7
+
+Матрицы исходников и изолированных пакетов проверяют ревизию библиотеки `ff887da28103ee8824db24c4ed8cb6b8dc4ce99c`. При ошибке показа прогресса LavPulse отменяет задачи анализа и дожидается их завершения перед освобождением пакета работ. Если обработчик отмены тоже завершился ошибкой, приложение сохраняет обе причины.
