@@ -79,7 +79,7 @@ public sealed partial class MainPage
         {
             string platform = DeviceInfo.Current.Platform.ToString();
             int errors = await Task.Run(() => TrackReportArchive.CreateAsync(reports, path, _trackStore.ReportAudioPath,
-                cancel.Token, _library.AnalyzeDiagnosticAsync, DiagnosticAppVersion, platform, progress, includeAudio: includeAudio, compact: compact, annotationsOnly: annotationsOnly), cancel.Token);
+                cancel.Token, _library.AnalyzeDiagnosticAsync, DiagnosticAppVersion, platform, progress, includeAudio: includeAudio, compact: compact, annotationsOnly: annotationsOnly, acquireCompute: _library.AcquireExportComputeAsync), cancel.Token);
             string message = "ZIP сохранён: " + Path.GetFileName(path) +
                 (includeAudio ? "\nС аудио" : "\nБез аудио");
             if (!_closed)

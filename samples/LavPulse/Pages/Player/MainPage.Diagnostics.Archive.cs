@@ -101,10 +101,17 @@ public sealed partial class MainPage
                 string platform = DeviceInfo.Current.Platform.ToString();
                 researchErrors = await Task.Run(() => TrackReportArchive.CreateAsync(reports, evidence, _trackStore.ReportAudioPath,
                     token, _library.AnalyzeDiagnosticAsync, DiagnosticAppVersion, platform, trackProgress,
-                    includeAudio: includeAudio, compact: true), token);
+                    includeAudio: includeAudio, compact: true, acquireCompute: _library.AcquireExportComputeAsync), token);
             }
             var context = ReadDiagnosticContext();
-            await Task.Run(() => _diagnostics.ExportAsync(temporary, selection, token, context, progress, evidence, includeAudio), token);
+            await Task.Run(async () =>
+            {
+                // Journal packing never invokes the analyzer. Acquire before
+                // its storage lock and release before any picker or publication.
+                using var packing = await _library.AcquireExportComputeAsync(token).ConfigureAwait(false);
+                await _diagnostics.ExportAsync(temporary, selection, token, context, progress, evidence, includeAudio)
+                    .ConfigureAwait(false);
+            }, token);
             token.ThrowIfCancellationRequested();
             notice.Update("Выберите, куда сохранить архив…", .99, stop, waiting: true);
 
