@@ -4,19 +4,21 @@ namespace Laveyana.LavPulse.Controls;
 public sealed partial class PlayerSettingsPanel : ContentView
 {
     private readonly Action<PlayerSettings>? _previewAppearance;
-    private enum SettingsSection { Playback, Decks, Colors, FrameRate, Spectrum, Analysis, Storage, Reports, Diagnostics, Notifications }
+    private enum SettingsSection { Playback, Decks, Colors, FrameRate, Spectrum, Analysis, Storage, Reports, Diagnostics, Notifications, System, Swipes }
     private static readonly (SettingsSection Id, string Name, string? Group)[] Sections =
     [
         (SettingsSection.Playback, "Воспроизведение", "Плеер"),
         (SettingsSection.Decks, "Деки и волны", null),
         (SettingsSection.Colors, "Темы и цвета", "Внешний вид"),
-        (SettingsSection.FrameRate, "Интерфейс и FPS", null),
+        (SettingsSection.Swipes, "Свайпы", null),
         (SettingsSection.Spectrum, "Мастер-спектр", null),
-        (SettingsSection.Analysis, "Анализ треков", "Медиатека и диагностика"),
+        (SettingsSection.Analysis, "Анализ и предзагрузка", "Медиатека"),
         (SettingsSection.Storage, "Хранилище", null),
-        (SettingsSection.Reports, "Отчёты", null),
-        (SettingsSection.Diagnostics, "Диагностика", null),
-        (SettingsSection.Notifications, "Уведомления", null)
+        (SettingsSection.System, "Система", "Приложение"),
+        (SettingsSection.FrameRate, "Производительность", null),
+        (SettingsSection.Notifications, "Уведомления", null),
+        (SettingsSection.Reports, "Отчёты", "Отчёты и диагностика"),
+        (SettingsSection.Diagnostics, "Диагностика", null)
     ];
 #if !LAVPULSE_ADAPTIVE_SETTINGS
     private readonly ContentView[] _sectionHosts = new ContentView[Sections.Length];
@@ -281,6 +283,8 @@ public sealed partial class PlayerSettingsPanel : ContentView
         SettingsSection.Decks => CreateDeckSection(),
         SettingsSection.Colors => CreateColorSection(),
         SettingsSection.FrameRate => CreateFrameRateSection(),
+        SettingsSection.System => CreateSystemSection(),
+        SettingsSection.Swipes => CreateSwipeSettings(),
         SettingsSection.Spectrum => CreateSpectrumSection(),
         SettingsSection.Analysis => CreateAnalysisSection(),
         SettingsSection.Storage => CreateStorageSection(),
