@@ -92,6 +92,7 @@ internal static class ParallelAnalysisChecks
         await CheckTrackGatesAsync(timeout.Token);
         await CheckPriorityAdmissionAsync(timeout.Token);
         await CheckSlotLifecycleAsync(timeout.Token);
+        await CheckSharedComputeBudgetAsync(timeout.Token);
         int submitted = 0;
         using (var emptyPipeline = new ParallelKeyAnalysis((_, _, _) => Interlocked.Increment(ref submitted), () => null, timeout.Token))
         {
@@ -178,6 +179,60 @@ internal static class ParallelAnalysisChecks
         slots.Release(true);
         await slots.AcquireAsync(true, token);
         slots.Release(true);
+    }
+
+    private static async Task CheckSharedComputeBudgetAsync(CancellationToken token)
+    {
+        var slots = new TrackAnalysisSlots(1);
+        using var auxiliary = await slots.AcquireAuxiliaryAsync(token);
+        Require(slots.UsageSnapshot().OrdinaryActive == 1 && !slots.TryAcquireHelper(8),
+            "An auxiliary job failed to consume the shared budget.");
+        var scan = slots.AcquireAsync(true, token).AsTask();
+        Require(!scan.IsCompleted, "Scan exceeded the shared budget.");
+        await slots.AcquireAsync(false, token); // PCM reserve must remain available.
+        var secondPreparation = slots.AcquireAsync(false, token).AsTask();
+        Require(!secondPreparation.IsCompleted, "Only one preparation may use the reserve.");
+
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var pendingAux = slots.AcquireAuxiliaryAsync(cancelled.Token).AsTask();
+        cancelled.Cancel();
+        try
+        {
+            using var unexpected = await pendingAux;
+            throw new InvalidOperationException("Cancelled auxiliary request was admitted.");
+        }
+        catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+
+        auxiliary.Dispose();
+        auxiliary.Dispose(); // A second disposal must not release another task.
+        await secondPreparation.WaitAsync(token);
+        Require(!scan.IsCompleted, "Scan bypassed the ordinary budget occupied by preparation.");
+        slots.Release(false);
+        await scan.WaitAsync(token);
+        slots.Release(true);
+        slots.Release(false);
+
+        slots.SetParallelism(3);
+        await slots.AcquireAsync(true, token);
+        await slots.AcquireAsync(true, token);
+        Require(slots.TryAcquireHelper(8), "A free ordinary lane did not admit the optional helper.");
+        var thumbnail = slots.AcquireAuxiliaryAsync(token).AsTask();
+        Require(!thumbnail.IsCompleted, "Optional helper escaped compute accounting.");
+        slots.SetParallelism(1);
+        await slots.AcquireAsync(false, token); // must not wait behind three existing lanes
+        slots.ReleaseHelper();
+        slots.Release(true);
+        Require(!thumbnail.IsCompleted, "Budget decrease admitted an auxiliary task too early.");
+        slots.Release(true);
+        using (var granted = await thumbnail.WaitAsync(token))
+        {
+            Require(slots.UsageSnapshot().OrdinaryActive == 1, "Released slots were not accounted for.");
+        }
+        slots.Release(false);
+        var usage = slots.UsageSnapshot();
+        Require(usage.OrdinaryActive == 0 && usage.Preparations == 0 && usage.WaitingOrdinary == 0 &&
+            usage.WaitingPreparations == 0, "Compute slots remained occupied after all work completed.");
+        Console.WriteLine("OK: shared compute accounting, PCM reserve, helper, cancellation and live reduction.");
     }
 
     private sealed class ToneSource(bool fail = false, int sampleRate = 48000) : IPcmSource

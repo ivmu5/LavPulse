@@ -149,6 +149,10 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     internal (int Limit, Task? Changed) AnalysisParallelismSnapshot() =>
         _analysisSlots.ParallelismSnapshot();
 
+    internal (int Budget, int OrdinaryActive, int Scans, int Preparations, int Auxiliary,
+        int Helpers, int WaitingOrdinary, int WaitingPreparations) ComputeUsageSnapshot() =>
+        _analysisSlots.UsageSnapshot();
+
     public Task AnalyzeAsync(TrackFile file) =>
         TrackLibraryWork(() => ScanAsync(file, replaceAnalysis: false, lifetime, preferParallel: true));
 
