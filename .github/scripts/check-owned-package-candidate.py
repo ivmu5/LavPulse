@@ -22,8 +22,7 @@ PROJECTS = {
 }
 FLAGS = ("EnableSharedUi126124", "EnableSharedAdaptiveOverlays",
          "EnableSharedCapturedPointerOverlays", "EnableSharedOverlayExit",
-         "EnableSharedGuardDismissal")
-CANDIDATE_NOTIFICATION_FEATURE = "EnableSharedNotificationBatches"
+         "EnableSharedGuardDismissal", "EnableSharedNotificationBatches")
 
 
 def version() -> str:
@@ -51,7 +50,7 @@ def prepare(target: str, temp: Path) -> None:
     clean = dict(os.environ)
     for key in ("LaveyanaMauiUiSource", "LaveyanaMauiUiVersion", "EnableOwnedWorkspace",
                 "UseSharedLaveyanaUi", "RestoreConfigFile", "RestoreSources", "NUGET_PACKAGES",
-                CANDIDATE_NOTIFICATION_FEATURE, *FLAGS):
+                *FLAGS):
         clean.pop(key, None)
     for name in package_ids(target):
         subprocess.run(["dotnet", "pack", str(SOURCE / "src" / name / (name + ".csproj")),
@@ -76,8 +75,7 @@ def prepare(target: str, temp: Path) -> None:
     config_path = temp / "owned-ui.NuGet.Config"
     ET.ElementTree(config).write(config_path, encoding="utf-8", xml_declaration=True)
 
-    # Use automatic flags for released APIs and explicitly opt in to work
-    # from the pinned candidate even when its version matches the public one.
+    # Exercise the same version-derived flags as an ordinary package restore.
     # GITHUB_ENV changes apply only to subsequent steps, not the library pack.
     with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
         for key, value in {
@@ -88,7 +86,6 @@ def prepare(target: str, temp: Path) -> None:
             "RestoreConfigFile": str(config_path),
             "NUGET_PACKAGES": str(cache),
             **{flag: "" for flag in FLAGS},
-            CANDIDATE_NOTIFICATION_FEATURE: "true",
         }.items():
             print(f"{key}={value}", file=output)
     print(f"Prepared {candidate} from {sha} for {target}.")
