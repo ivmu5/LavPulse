@@ -115,6 +115,7 @@ internal sealed class TrackListQueryBar<T> : ContentView
     // The owner sets the new source immediately after switching folders.
     internal void RestoreQueryText(string? value)
     {
+        if (_retired) return;
         _restoringQuery = true;
         try { _query.Text = value; }
         finally { _restoringQuery = false; }

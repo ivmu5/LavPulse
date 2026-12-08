@@ -80,9 +80,10 @@ public sealed partial class TrackLibraryPanel
 
     private void ResetSearchForest()
     {
-        _indexLoad?.Cancel();
+        var pending = _indexLoad;
         _indexLoad = null;
         _searchForest = null;
+        pending?.Cancel();
     }
 
     private void RetireLibraryQuery()

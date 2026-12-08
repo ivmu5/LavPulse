@@ -5,7 +5,7 @@ Permanent retirement uses the existing PlayerPanelActivation commit/rollback con
 Native acceptance (Windows and Android, shared and fallback configurations):
 - Open a large library, expand folders, filter and sort, open an artist or track information page and return. Verify the covered parent retains query, selection, scroll and expansion.
 - Switch composition/folder mode and import/saved folder mode, including a failed transition and rollback. Verify the active parent is not retired.
-- Close a library with a slow search or size provider, reopen a new library and complete the old provider. Verify no old rows or errors republish.
+- Close a library with a slow search, folder expansion or size provider, reopen a new library and complete the old provider (including a provider ignoring cancellation). Verify no old rows, listing entries or errors republish. Cancellation must invalidate the worker reference before invoking callbacks.
 - Repeat open/search/close 30 times, use a heap snapshot or weak references after asynchronous operations drain, and inspect retained folder/index/catalog objects. Do not equate process working set with live managed objects.
 - Close the window while metadata, scan and size work are active. Verify cancellation and no late visual updates; a background notification analysis remains an application-owned operation on normal panel close.
 - Retire a detached candidate and repeat retirement: no second cleanup or new query. Inject a throwing cancellation callback and verify independent cleanup still runs.

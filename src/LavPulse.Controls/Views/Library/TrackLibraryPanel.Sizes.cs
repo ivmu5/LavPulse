@@ -15,11 +15,12 @@ public sealed partial class TrackLibraryPanel
 
     private void ResetFolderSizes()
     {
-        _sizeRead?.Cancel();
+        var pending = _sizeRead;
         _sizeRead = null;
         _folderSizes = null;
         _localTrackSizes = null;
         _changedStoragePaths.Clear();
+        pending?.Cancel();
     }
 
     private async Task ReadFolderSizesAsync(TrackFolderSource root, TrackFolder listing)
