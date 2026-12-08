@@ -22,7 +22,7 @@ public sealed partial class MainPage
 
     private async Task RunLibraryNotificationScanAsync(TrackLibrarySelection selection, bool replace)
     {
-        using var batch = new TrackScanBatch(PlayerSettings.ResolveAnalysisParallelism(_settings.AnalysisParallelism), _lifetime.Token);
+        using var batch = new TrackScanBatch(_library.AnalysisParallelismSnapshot, _lifetime.Token);
         var notice = _view.ShowNotification(replace ? "Повторный анализ" : "Анализ медиатеки",
             "Подготовка списка треков…", running: true, category: "library-analysis");
         bool stopping = false;

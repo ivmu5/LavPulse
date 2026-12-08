@@ -27,7 +27,8 @@ public sealed partial class MainPage
             OpenSavedLibraryAsync, ImportLibrarySelectionAsync, _library.ReadLibraryMetadataAsync,
             ListLibraryScanTracksAsync, ScanLibraryTrackAsync, _library.HasAnalysis, _settings.AnalysisParallelism,
             RemoveLibrarySelectionAsync, ClosePanel, _lifetime.Token,
-            _trackStore.ReadTrackStorageSizeAsync, _settings.ScanReturnSeconds);
+            _trackStore.ReadTrackStorageSizeAsync, _settings.ScanReturnSeconds,
+            _library.AnalysisParallelismSnapshot);
         try
         {
 #if LAVPULSE_NEXT_SHARED_UI

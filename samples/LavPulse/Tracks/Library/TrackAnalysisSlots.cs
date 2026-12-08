@@ -8,6 +8,7 @@ internal sealed class TrackAnalysisSlots(int parallelism)
     private readonly LinkedList<Waiter> _preparations = [];
     private readonly LinkedList<Waiter> _pendingScans = [];
     private int _parallelism = ValidateParallelism(parallelism);
+    private TaskCompletionSource _parallelismChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _scans;
     private int _decoders;
     private int _preparationsAhead;
@@ -37,13 +38,24 @@ internal sealed class TrackAnalysisSlots(int parallelism)
         return value;
     }
 
+    // A snapshot and its invalidation signal must be captured under the same lock.
+    // The batch uses this only for presentation/dispatch; admission remains here.
+    public (int Limit, Task? Changed) ParallelismSnapshot()
+    {
+        lock (_gate) return (_parallelism, _parallelismChanged.Task);
+    }
+
     public void SetParallelism(int parallelism)
     {
         ValidateParallelism(parallelism);
         lock (_gate)
         {
+            if (_parallelism == parallelism) return;
             _parallelism = parallelism;
+            var previous = _parallelismChanged;
+            _parallelismChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
             AdmitWaiters();
+            previous.TrySetResult();
         }
     }
 

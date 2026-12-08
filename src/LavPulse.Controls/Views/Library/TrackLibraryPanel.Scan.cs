@@ -9,7 +9,7 @@ public sealed partial class TrackLibraryPanel
     private readonly Func<TrackLibrarySelection, CancellationToken, Task<IReadOnlyList<TrackFile>>> _listScanTracks;
     private readonly Func<TrackFile, bool, CancellationToken, Task<bool>> _scanTrack;
     private readonly Func<TrackFile, bool> _hasAnalysis;
-    private readonly int _analysisParallelism;
+    private readonly Func<(int Limit, Task? Changed)> _analysisParallelism;
     private readonly Grid _scanActions;
     private readonly Grid _scanPanel;
     private readonly Button _scanRun = MixerStyle.Button("Анализ", primary: true);

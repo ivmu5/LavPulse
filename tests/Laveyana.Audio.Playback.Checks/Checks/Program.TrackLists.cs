@@ -388,8 +388,73 @@ internal static partial class Program
         Console.WriteLine("OK: queue marquee does not wrap long titles or Unicode text.");
     }
 
+    private static async Task CheckDynamicScanBudgetAsync()
+    {
+        var slots = new TrackAnalysisSlots(1);
+        var original = slots.ParallelismSnapshot();
+        slots.SetParallelism(1);
+        Require(!original.Changed!.IsCompleted, "An unchanged limit invalidated its snapshot.");
+
+        TrackFile[] files = Enumerable.Range(0, 4)
+            .Select(i => TrackFile.FromPath($"dynamic-{i}.mp3")).ToArray();
+        TaskCompletionSource[] started = files.Select(_ => new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        TaskCompletionSource[] release = files.Select(_ => new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        var drainedTwo = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var drainedOne = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timeout = TimeSpan.FromSeconds(5);
+        using var lifetime = new CancellationTokenSource();
+        using var batch = new TrackScanBatch(slots.ParallelismSnapshot, lifetime.Token);
+        var pass = batch.RunAsync(files, async (file, token) =>
+        {
+            await slots.AcquireAsync(true, token);
+            try
+            {
+                int i = Array.IndexOf(files, file);
+                started[i].TrySetResult();
+                await release[i].Task.WaitAsync(token);
+                return true;
+            }
+            finally { slots.Release(true); }
+        }, (active, done, _) =>
+        {
+            if (done == 1 && active.Count == 2) drainedTwo.TrySetResult();
+            if (done == 2 && active.Count == 1) drainedOne.TrySetResult();
+        }, _ => { });
+        try
+        {
+            await started[0].Task.WaitAsync(timeout);
+            Require(!started[1].Task.IsCompleted, "Initial budget was exceeded.");
+            slots.SetParallelism(3);
+            Require(original.Changed.IsCompleted, "Increasing the budget did not wake the batch.");
+            await Task.WhenAll(started[1].Task, started[2].Task).WaitAsync(timeout);
+            // All three workers are still blocked: no completion caused this expansion.
+            slots.SetParallelism(1);
+            release[0].TrySetResult();
+            await drainedTwo.Task.WaitAsync(timeout);
+            Require(!started[3].Task.IsCompleted, "A decreased limit started another scan.");
+            release[1].TrySetResult();
+            await drainedOne.Task.WaitAsync(timeout);
+            Require(!started[3].Task.IsCompleted, "A decreased limit admitted work before draining.");
+            release[2].TrySetResult();
+            await started[3].Task.WaitAsync(timeout);
+            release[3].TrySetResult();
+            Require(await pass.WaitAsync(timeout) == (4, 0, 0),
+                "Resizing the batch lost results or cancelled an active worker.");
+        }
+        finally
+        {
+            lifetime.Cancel();
+            foreach (var gate in release) gate.TrySetResult();
+            await pass.WaitAsync(timeout);
+        }
+        Console.WriteLine("OK: running scan expands immediately and drains safely after a budget reduction.");
+    }
+
     private static async Task CheckManualScanControlsAsync()
     {
+        await CheckDynamicScanBudgetAsync();
         try { using var invalid = new TrackScanBatch(0, default); throw new Exception("Zero scan parallelism accepted."); }
         catch (ArgumentOutOfRangeException) { }
         try { using var invalid = new TrackScanBatch(-1, default); throw new Exception("Negative scan parallelism accepted."); }
