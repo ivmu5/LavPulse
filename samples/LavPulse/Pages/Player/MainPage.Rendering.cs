@@ -40,10 +40,12 @@ public sealed partial class MainPage
         _lastAndroidRoute = null;
         _lastAndroidUnderruns = 0;
 #endif
-        _worker = _playback.RunAsync(output, _settings.FadeInMilliseconds, stop.Token);
-        UpdateQueue();
         try
         {
+            // Control-thread admission only; never change the budget from the audio callback.
+            _library.SetComputeBudget(_settings.ComputeBudget, playing: true);
+            _worker = _playback.RunAsync(output, _settings.FadeInMilliseconds, stop.Token);
+            UpdateQueue();
             await _worker;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -57,12 +59,23 @@ public sealed partial class MainPage
         }
         finally
         {
+            // A control-side failure (for example UpdateQueue) must not restore
+            // the idle budget or discard the worker while audio is still running.
+            if (_worker is { IsCompleted: false } pending)
+            {
+                try { stop.Cancel(); }
+                catch (Exception ex) { RecordDiagnosticFailure("audio.stop", ex); }
+                try { await pending; }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                catch (Exception ex) { RecordDiagnosticFailure("audio.output.cleanup", ex); }
+            }
 #if ANDROID
             _diagnosticPlatformOutput = null;
 #endif
             _diagnostics.Record(DiagnosticCategory.Audio, "playback.stopped");
             _worker = null;
             _stop = null;
+            if (!_closed) _library.SetComputeBudget(_settings.ComputeBudget, playing: false);
             _pausing = false;
             _positions.Stop();
             _view.StopPlaybackVisuals();

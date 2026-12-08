@@ -144,8 +144,8 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             ? string.Equals(p,q,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal)
             : a==b;
 
-    public void SetComputeBudget(int budget) =>
-        _analysisSlots.SetParallelism(PlayerSettings.ResolveOrdinaryComputeBudget(budget));
+    public void SetComputeBudget(int budget, bool playing = false) =>
+        _analysisSlots.SetParallelism(PlayerSettings.ResolveOrdinaryComputeBudget(budget, playing));
 
     internal (int Limit, Task? Changed) AnalysisParallelismSnapshot() =>
         _analysisSlots.ParallelismSnapshot();

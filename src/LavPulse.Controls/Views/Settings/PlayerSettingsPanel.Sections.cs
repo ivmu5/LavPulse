@@ -25,7 +25,8 @@ public sealed partial class PlayerSettingsPanel
                 new(0, maximum, 0, 1), selected, value => _settings = _settings with { ComputeBudget = value }).Row;
         }
         var workerHint = MixerStyle.Label("Общий лимит для анализа, декодирования, тегов и обложек. " +
-            "Один слот зарезервирован для подготовки PCM. При бюджете 1 подготовка и одна фоновая задача могут " +
+            "Один слот зарезервирован для подготовки PCM. Авто при воспроизведении освобождает ещё один " +
+            "обычный слот, если это возможно. При бюджете 1 подготовка и одна фоновая задача могут " +
             "выполняться одновременно. Это не количество всех потоков процесса.", 11, MixerColor.Muted);
         var scrollReturn = Number("Возврат к активным трекам", "с",
             new(0, PlayerSettings.MaximumScanReturnSeconds, PlayerSettings.DefaultScanReturnSeconds, 1),

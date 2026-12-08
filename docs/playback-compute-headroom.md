@@ -1,0 +1,7 @@
+# R03 / RES-001: automatic playback headroom
+
+In automatic mode the ordinary compute admission limit decreases by one while the playback worker runs, with a floor of one ordinary lane. The separately reserved PCM preparation remains available; already admitted tasks finish normally. Manual budgets are not adjusted. Settings confirmation respects the current worker state. Starting, completing, stopping or failing the worker updates the policy on the control thread, not in the audio callback. Visibility is deliberately not a proxy for playback.
+
+The diagnostics context distinguishes the configured effective budget from actual ordinary admission. The auto value displayed in settings represents the idle budget. This is a conservative static playback-state policy, not a measured adaptive underrun controller. Default PCM uses synchronous reading; prefetch starvation counters cover the experimental path, and render metrics can be disabled. Do not feed those counters into mandatory scheduling without an independent, low-overhead and validated signal.
+
+Acceptance: with auto and at least four logical CPUs, start an analysis and play/pause, confirm one-slot drain and recovery, then change settings during playback and stop naturally or by cancellation. Manual mode must not change its ordinary limit. Compare playback deadline misses, decode duration, and native frame timing before enabling a more aggressive policy.

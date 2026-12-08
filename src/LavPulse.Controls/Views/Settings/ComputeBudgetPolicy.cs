@@ -20,8 +20,13 @@ internal static class ComputeBudgetPolicy
 
     // One lane is reserved for preparation. At the minimum, permit one ordinary
     // operation as well: otherwise background work would be permanently starved.
-    public static int OrdinaryLimit(int requested, int processors) =>
-        Math.Max(1, Resolve(requested, processors) - 1);
+    public static int OrdinaryLimit(int requested, int processors, bool playing = false)
+    {
+        int idle = Math.Max(1, Resolve(requested, processors) - 1);
+        // During playback leave one additional ordinary lane unused in auto mode.
+        // Manual requests remain authoritative; the PCM reserve is unchanged.
+        return requested <= Automatic && playing ? Math.Max(1, idle - 1) : idle;
+    }
 
     // The old preference counted scans and excluded the decoder reserve.
     // Preserve auto mode and the old requested scan envelope, independently
