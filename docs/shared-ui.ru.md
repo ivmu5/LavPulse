@@ -3,9 +3,9 @@
 LavPulse использует NuGet-пакеты версии 0.26.11.5:
 - Laveyana.Maui.UI — все MAUI-платформы (Controls).
 - Laveyana.Maui.UI.Windows — только Windows (Controls).
-- Laveyana.Maui.UI.Android — только Android (приложение).
+- Laveyana.Maui.UI.Android — только Android (приложение и Controls).
 
-Общая версия задаётся в SharedUi.props (LaveyanaMauiUiVersion), импортируемом MauiPlatforms.props и регрессионными проверками. Новые компоненты включены по умолчанию.
+Общая версия 1.26.12.7 задаётся в SharedUi.props (LaveyanaMauiUiVersion), импортируемом MauiPlatforms.props и регрессионными проверками. Штатная сборка восстанавливает опубликованные пакеты. Группировка уведомлений при добавлении треков в очередь включается по версии пакета.
 Обратных зависимостей от LavPulse или аудиодвижка нет.
 
 ## Общие компоненты

@@ -548,3 +548,11 @@ The source and isolated package workflows now pin the audited library revision `
 ## Подготовка выпуска 1.26.12.7
 
 Матрицы исходников и изолированных пакетов проверяют ревизию библиотеки `ff887da28103ee8824db24c4ed8cb6b8dc4ce99c`. При ошибке показа прогресса LavPulse отменяет задачи анализа и дожидается их завершения перед освобождением пакета работ. Если обработчик отмены тоже завершился ошибкой, приложение сохраняет обе причины.
+
+## Public 1.26.12.7 integration
+
+The normal build restores all three 1.26.12.7 package IDs from NuGet.org. The version activates batched queue notifications automatically. The source and isolated package workflows use the release commit `65da0228c1d076c0377037c9dc0651b5afe881b3` for their comparison builds.
+
+## Подключение опубликованной 1.26.12.7
+
+Штатная сборка восстанавливает все три пакета 1.26.12.7 с NuGet.org. Версия автоматически включает объединение уведомлений при добавлении треков в очередь. Матрицы исходников и изолированных пакетов используют релизный коммит `65da0228c1d076c0377037c9dc0651b5afe881b3` для сравнительных сборок.
