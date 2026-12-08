@@ -8,6 +8,7 @@ internal static class TrackPreparationChecks
         CheckDecoderContracts();
         await CheckWaveFormatsAsync(directory);
         await CheckCustomCopyContractAsync(directory);
+        await CheckMetadataComputeAdmissionAsync(directory);
         CheckRhythmAnalysis();
         CheckHighResolutionRhythmAnalysis();
         CheckPercussiveFiltering();
@@ -85,6 +86,84 @@ internal static class TrackPreparationChecks
                 "Cancellation left a partial cache file or an open decoder.");
         }
         Console.WriteLine("OK: platform MP3 decoding, cancellation and managed retry after a partial write.");
+    }
+
+    private static async Task CheckMetadataComputeAdmissionAsync(string directory)
+    {
+        var slots = new Laveyana.LavPulse.Tracks.TrackAnalysisSlots(1);
+        await slots.AcquireAsync(true, default);
+        var copying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var parsing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timeout = TimeSpan.FromSeconds(5);
+        using var cancel = new CancellationTokenSource();
+        var file = new TrackFile("metadata-budget.wav", async (destination, token) =>
+        {
+            copying.TrySetResult();
+            await finishCopy.Task.WaitAsync(token);
+            using var wave = CreateWave();
+            await wave.CopyToAsync(destination, token);
+        });
+        var read = new TrackPreparation(directory).ReadMetadataAsync(file, cancel.Token, token =>
+        {
+            var pending = slots.AcquireAuxiliaryAsync(token);
+            parsing.TrySetResult();
+            return pending;
+        });
+        bool scanHeld = true;
+        try
+        {
+            await copying.Task.WaitAsync(timeout);
+            Require(!parsing.Task.IsCompleted && slots.UsageSnapshot().WaitingOrdinary == 0,
+                "Async provider copy consumed or requested a compute slot.");
+            finishCopy.TrySetResult();
+            await parsing.Task.WaitAsync(timeout);
+            Require(!read.IsCompleted && slots.UsageSnapshot().WaitingOrdinary == 1,
+                "Tag parsing did not wait for compute admission.");
+            slots.Release(true);
+            scanHeld = false;
+            var metadata = await read.WaitAsync(timeout);
+            Require(metadata.Title == "metadata-budget" && slots.UsageSnapshot().OrdinaryActive == 0,
+                "Tag parsing changed metadata or leaked compute capacity.");
+        }
+        finally
+        {
+            cancel.Cancel();
+            finishCopy.TrySetResult();
+            if (scanHeld) slots.Release(true);
+            try { await read.WaitAsync(timeout); }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        }
+        Require(!Directory.EnumerateFiles(directory, "lavpulse-tags-*").Any(),
+            "Provider copy was retained after tag parsing.");
+
+        // Cancel while waiting for CPU admission, after the temporary file exists.
+        await slots.AcquireAsync(true, default);
+        using var blockedCancel = new CancellationTokenSource();
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocked = new TrackPreparation(directory).ReadMetadataAsync(file, blockedCancel.Token, token =>
+        {
+            var pending = slots.AcquireAuxiliaryAsync(token);
+            requested.TrySetResult();
+            return pending;
+        });
+        try
+        {
+            await requested.Task.WaitAsync(timeout);
+            blockedCancel.Cancel();
+            try { await blocked.WaitAsync(timeout); throw new InvalidOperationException("Cancelled parse succeeded."); }
+            catch (OperationCanceledException) when (blockedCancel.IsCancellationRequested) { }
+            Require(slots.UsageSnapshot().WaitingOrdinary == 0 &&
+                !Directory.EnumerateFiles(directory, "lavpulse-tags-*").Any(),
+                "Cancelled parse retained a waiter or its provider copy.");
+        }
+        finally
+        {
+            blockedCancel.Cancel();
+            slots.Release(true);
+            try { await blocked.WaitAsync(timeout); }
+            catch (OperationCanceledException) when (blockedCancel.IsCancellationRequested) { }
+        }
     }
 
     private static async Task CheckCustomCopyContractAsync(string directory)

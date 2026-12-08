@@ -93,6 +93,7 @@ internal static class ParallelAnalysisChecks
         await CheckPriorityAdmissionAsync(timeout.Token);
         await CheckSlotLifecycleAsync(timeout.Token);
         await CheckSharedComputeBudgetAsync(timeout.Token);
+        await CheckPrioritizedComputeAsync(timeout.Token);
         int submitted = 0;
         using (var emptyPipeline = new ParallelKeyAnalysis((_, _, _) => Interlocked.Increment(ref submitted), () => null, timeout.Token))
         {
@@ -233,6 +234,40 @@ internal static class ParallelAnalysisChecks
         Require(usage.OrdinaryActive == 0 && usage.Preparations == 0 && usage.WaitingOrdinary == 0 &&
             usage.WaitingPreparations == 0, "Compute slots remained occupied after all work completed.");
         Console.WriteLine("OK: shared compute accounting, PCM reserve, helper, cancellation and live reduction.");
+    }
+
+    private static async Task CheckPrioritizedComputeAsync(CancellationToken token)
+    {
+        var slots = new TrackAnalysisSlots(1);
+        await slots.AcquireAsync(true, token);
+        var bulk = slots.AcquireAsync(true, token).AsTask();
+        var priority = Enumerable.Range(0, 4)
+            .Select(_ => slots.AcquireAuxiliaryAsync(token, prioritized: true).AsTask()).ToArray();
+        Require(slots.UsageSnapshot().WaitingPriority == 4 && !slots.TryAcquireHelper(8),
+            "Priority requests were not accounted for or were bypassed by a helper.");
+        await slots.AcquireAsync(false, token); // PCM reserve must remain independent.
+        slots.Release(true);
+        for (int i = 0; i < 3; i++)
+        {
+            using var lease = await priority[i].WaitAsync(token);
+            Require(!bulk.IsCompleted && !priority[i + 1].IsCompleted,
+                "Priority FIFO or shared capacity was violated.");
+        }
+        await bulk.WaitAsync(token);
+        Require(!priority[3].IsCompleted, "Bulk work starved behind prioritized requests.");
+        slots.Release(true);
+        using (var last = await priority[3].WaitAsync(token)) { }
+        slots.Release(false);
+        Require(slots.UsageSnapshot().OrdinaryActive == 0, "Prioritized admission leaked a slot.");
+
+        await slots.AcquireAsync(true, token);
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var request = slots.AcquireAuxiliaryAsync(cancelled.Token, prioritized: true).AsTask();
+        cancelled.Cancel();
+        try { using var unexpected = await request; throw new InvalidOperationException("Cancelled priority was admitted."); }
+        catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+        Require(slots.UsageSnapshot().WaitingPriority == 0, "Cancellation leaked a priority waiter.");
+        slots.Release(true);
     }
 
     private sealed class ToneSource(bool fail = false, int sampleRate = 48000) : IPcmSource

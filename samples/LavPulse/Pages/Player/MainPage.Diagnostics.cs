@@ -420,7 +420,8 @@ public sealed partial class MainPage
             ["budget"] = resources.Budget, ["ordinaryActive"] = resources.OrdinaryActive,
             ["scans"] = resources.Scans, ["preparations"] = resources.Preparations,
             ["auxiliary"] = resources.Auxiliary, ["helpers"] = resources.Helpers,
-            ["waitingOrdinary"] = resources.WaitingOrdinary, ["waitingPreparations"] = resources.WaitingPreparations
+            ["waitingOrdinary"] = resources.WaitingOrdinary, ["waitingPreparations"] = resources.WaitingPreparations,
+            ["waitingPriority"] = resources.WaitingPriority
         });
         long now = Stopwatch.GetTimestamp();
         if (_lastCatalogSample != 0 && Stopwatch.GetElapsedTime(_lastCatalogSample, now).TotalMinutes < 5) return;
