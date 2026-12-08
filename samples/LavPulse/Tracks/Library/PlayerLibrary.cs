@@ -73,8 +73,9 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             {
                 var token = selection.CanBeCanceled ? selection : lifetime;
                 var metadata = _metadata.GetValueOrDefault(file);
-                // Interactive requests can decode tags themselves instead of waiting behind thumbnails.
-                if (selection.CanBeCanceled && metadata?.IsCompletedSuccessfully != true)
+                // Neither the interactive deck nor PCM lookahead should wait behind
+                // ordinary tag work: decode can read its own tags within the reserved lane.
+                if (metadata?.IsCompletedSuccessfully != true)
                     metadata = null;
                 pending = new(DecodeAsync(file, metadata, token, pending?.Work, _cacheCleanup), token);
                 _prepared[file] = pending;
@@ -150,7 +151,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         _analysisSlots.ParallelismSnapshot();
 
     internal (int Budget, int OrdinaryActive, int Scans, int Preparations, int Auxiliary,
-        int Helpers, int WaitingOrdinary, int WaitingPreparations) ComputeUsageSnapshot() =>
+        int Helpers, int WaitingOrdinary, int WaitingPreparations, int WaitingPriority) ComputeUsageSnapshot() =>
         _analysisSlots.UsageSnapshot();
 
     public Task AnalyzeAsync(TrackFile file) =>
@@ -226,7 +227,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, true);
                 return false;
             }
-            await _analysisSlots.AcquireAsync(scan: true, token).ConfigureAwait(false);
+            await _analysisSlots.AcquireAsync(scan: true, token, prioritized: preferParallel).ConfigureAwait(false);
             slot = true;
             AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, false);
             helper = preferParallel && _analysisSlots.TryAcquireHelper(Environment.ProcessorCount);

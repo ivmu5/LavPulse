@@ -4,15 +4,18 @@ namespace Laveyana.LavPulse.Tracks;
 internal sealed class TrackAnalysisSlots(int parallelism)
 {
     private const int PreparationBurst = 3;
+    private const int PriorityBurst = 3;
     private readonly object _gate = new();
     private readonly LinkedList<Waiter> _preparations = [];
     private readonly LinkedList<Waiter> _ordinary = [];
+    private readonly LinkedList<Waiter> _priority = [];
     private int _parallelism = ValidateParallelism(parallelism);
     private TaskCompletionSource _parallelismChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _scans;
     private int _decoders;
     private int _auxiliary;
     private int _preparationsAhead;
+    private int _priorityAhead;
     private bool _helper;
 
     private enum WorkKind { Scan, Preparation, Auxiliary }
@@ -62,15 +65,15 @@ internal sealed class TrackAnalysisSlots(int parallelism)
         }
     }
 
-    public ValueTask AcquireAsync(bool scan, CancellationToken token) =>
-        AcquireAsync(scan ? WorkKind.Scan : WorkKind.Preparation, token);
+    public ValueTask AcquireAsync(bool scan, CancellationToken token, bool prioritized = false) =>
+        AcquireAsync(scan ? WorkKind.Scan : WorkKind.Preparation, token, prioritized);
 
     // The thumbnail memory limiter is acquired before this lease, never while
     // holding a decoder or helper lease. Disposal is safe to repeat.
-    public async ValueTask<IDisposable> AcquireAuxiliaryAsync(CancellationToken token)
+    public async ValueTask<IDisposable> AcquireAuxiliaryAsync(CancellationToken token, bool prioritized = false)
     {
         var lease = new AuxiliaryLease(this);
-        await AcquireAsync(WorkKind.Auxiliary, token).ConfigureAwait(false);
+        await AcquireAsync(WorkKind.Auxiliary, token, prioritized).ConfigureAwait(false);
         return lease;
     }
 
@@ -91,27 +94,27 @@ internal sealed class TrackAnalysisSlots(int parallelism)
         OrdinaryUsage < _parallelism || (kind == WorkKind.Preparation && ActivePreparations == 0);
 
     public (int Budget, int OrdinaryActive, int Scans, int Preparations, int Auxiliary,
-        int Helpers, int WaitingOrdinary, int WaitingPreparations) UsageSnapshot()
+        int Helpers, int WaitingOrdinary, int WaitingPreparations, int WaitingPriority) UsageSnapshot()
     {
         lock (_gate)
             return (_parallelism, OrdinaryUsage, _scans, ActivePreparations, _auxiliary,
-                _helper ? 1 : 0, _ordinary.Count, _preparations.Count);
+                _helper ? 1 : 0, _ordinary.Count, _preparations.Count, _priority.Count);
     }
 
-    private ValueTask AcquireAsync(WorkKind kind, CancellationToken token)
+    private ValueTask AcquireAsync(WorkKind kind, CancellationToken token, bool prioritized)
     {
         Waiter waiter;
         lock (_gate)
         {
             if (token.IsCancellationRequested) return ValueTask.FromCanceled(token);
-            if (_preparations.Count == 0 && _ordinary.Count == 0 && CanAdmit(kind))
+            if (_preparations.Count == 0 && _ordinary.Count == 0 && _priority.Count == 0 && CanAdmit(kind))
             {
                 Admit(kind);
                 return ValueTask.CompletedTask;
             }
 
             waiter = new(this, kind, token);
-            (kind == WorkKind.Preparation ? _preparations : _ordinary).AddLast(waiter.Entry);
+            (kind == WorkKind.Preparation ? _preparations : prioritized ? _priority : _ordinary).AddLast(waiter.Entry);
             AdmitWaiters();
         }
 
@@ -135,19 +138,31 @@ internal sealed class TrackAnalysisSlots(int parallelism)
             if (waiter.Entry.List is not { } list) return; // admission has won
             list.Remove(waiter.Entry);
             waiter.Ready.TrySetCanceled(waiter.Token);
-            if (_ordinary.Count == 0) _preparationsAhead = 0;
+            ResetBursts();
             AdmitWaiters();
         }
+    }
+
+    private void ResetBursts()
+    {
+        if (_ordinary.Count == 0) _priorityAhead = 0;
+        if (_ordinary.Count == 0 && _priority.Count == 0) _preparationsAhead = 0;
     }
 
     private void AdmitWaiters()
     {
         while (true)
         {
+            ResetBursts();
             var ordinary = CanAdmit(WorkKind.Scan) ? _ordinary.First : null;
+            var priority = CanAdmit(WorkKind.Scan) ? _priority.First : null;
+            var nonPreparation = priority is not null && (ordinary is null || _priorityAhead < PriorityBurst)
+                ? priority : ordinary;
             var preparation = CanAdmit(WorkKind.Preparation) ? _preparations.First : null;
-            var next = preparation is not null && (ordinary is null || _preparationsAhead < PreparationBurst)
-                ? preparation : ordinary;
+            // Do not defer the only reserved PCM lane behind an ordinary request.
+            var next = preparation is not null && (ActivePreparations == 0 ||
+                nonPreparation is null || _preparationsAhead < PreparationBurst)
+                ? preparation : nonPreparation;
             if (next is null) return;
 
             var waiter = next.Value;
@@ -155,12 +170,17 @@ internal sealed class TrackAnalysisSlots(int parallelism)
             if (waiter.Token.IsCancellationRequested)
             {
                 waiter.Ready.TrySetCanceled(waiter.Token);
-                if (_ordinary.Count == 0) _preparationsAhead = 0;
+                ResetBursts();
                 continue;
             }
 
-            _preparationsAhead = waiter.Kind == WorkKind.Preparation && ordinary is not null
-                ? _preparationsAhead + 1 : 0;
+            if (waiter.Kind == WorkKind.Preparation)
+                _preparationsAhead = nonPreparation is not null ? _preparationsAhead + 1 : 0;
+            else
+            {
+                _preparationsAhead = 0;
+                _priorityAhead = ReferenceEquals(next, priority) && ordinary is not null ? _priorityAhead + 1 : 0;
+            }
             Admit(waiter.Kind);
             waiter.Ready.TrySetResult();
         }
@@ -183,7 +203,7 @@ internal sealed class TrackAnalysisSlots(int parallelism)
     {
         lock (_gate)
         {
-            if (_helper || _preparations.Count != 0 || _ordinary.Count != 0 ||
+            if (_helper || _preparations.Count != 0 || _ordinary.Count != 0 || _priority.Count != 0 ||
                 !CanAdmit(WorkKind.Auxiliary) || processors < 2 ||
                 _decoders + _auxiliary >= Math.Max(2, processors - 1))
                 return false;

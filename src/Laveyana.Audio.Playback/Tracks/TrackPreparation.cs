@@ -9,7 +9,13 @@ public sealed partial class TrackPreparation(string cacheDirectory)
         : this(cacheDirectory) => _openPlatformDecoder = openPlatformDecoder;
 
     /// <summary>Reads the display tags independently of PCM decoding and waveform analysis.</summary>
-    public Task<TrackMetadata> ReadMetadataAsync(TrackFile file, CancellationToken token) => Task.Run(async () =>
+    public Task<TrackMetadata> ReadMetadataAsync(TrackFile file, CancellationToken token) =>
+        ReadMetadataAsync(file, token, null);
+
+    // Optional host admission applies only to synchronous tag parsing, not
+    // opening a provider stream or copying it asynchronously to a local file.
+    internal Task<TrackMetadata> ReadMetadataAsync(TrackFile file, CancellationToken token,
+        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute) => Task.Run(async () =>
     {
         ArgumentNullException.ThrowIfNull(file);
         token.ThrowIfCancellationRequested();
@@ -18,7 +24,7 @@ public sealed partial class TrackPreparation(string cacheDirectory)
         {
             await using var source = await open().ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            metadata = ReadTags(file, source);
+            metadata = await ParseTagsAsync(file, source, token, acquireCompute).ConfigureAwait(false);
         }
         else
         {
@@ -28,11 +34,19 @@ public sealed partial class TrackPreparation(string cacheDirectory)
                 64 * 1024, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
             await file.CopyToAsync(source, token).ConfigureAwait(false);
             source.Position = 0;
-            metadata = ReadTags(file, source);
+            metadata = await ParseTagsAsync(file, source, token, acquireCompute).ConfigureAwait(false);
         }
         token.ThrowIfCancellationRequested();
         return metadata;
     }, token);
+
+    private static async ValueTask<TrackMetadata> ParseTagsAsync(TrackFile file, Stream source,
+        CancellationToken token, Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute)
+    {
+        using var lease = acquireCompute is null ? null : await acquireCompute(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return ReadTags(file, source);
+    }
 
     /// <summary>Imports one track and removes temporary files if decoding fails or is cancelled.</summary>
     public Task<CachedTrack> ImportAsync(TrackFile file, CancellationToken token) =>

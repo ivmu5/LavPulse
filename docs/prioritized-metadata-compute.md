@@ -1,0 +1,7 @@
+# R03 / RES-001: priority and metadata admission
+
+Stacked on shared compute admission. The existing policy now distinguishes PCM preparation, prioritized queue analysis/queue artwork/editor tags, and ordinary bulk work. FIFO is preserved within each class. After three prioritized ordinary-lane grants while bulk work is eligible, bulk work receives a grant; the existing preparation burst policy remains. Helpers may not jump either queue.
+
+The provider stream open and asynchronous copy phase runs under the existing I/O bound but does not request compute admission. The synchronous tag parser acquires a compute lease only after the stream is ready; cancellation and errors dispose the source and lease. The synchronous parser itself still performs reads, so this is not a pure CPU-only stage. Stored-display metadata I/O occurs after the raw-tag lease is released. Editor and import inspections are tracked for library shutdown. PCM lookahead and foreground playback reuse completed tags but no longer wait for unfinished ordinary tag requests; decoder-side tags can consequently be read twice on a cache miss. Restored PCM's direct metadata fallback remains on the critical path and is not placed behind ordinary metadata work.
+
+Tests cover bounded priority, fairness, cancellation, PCM reservation, provider-copy ordering, and temporary-file cleanup. Remaining work includes the persisted budget migration, CPU/I/O boundaries in decoding and saving, compression/export admission, and other application subsystems. Native performance has not been measured.
