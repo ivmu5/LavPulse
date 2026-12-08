@@ -10,6 +10,10 @@
   <ItemGroup Condition="'$(LaveyanaMauiUiSource)' == '' and '$(UseSharedLaveyanaUi)' == 'true'">
     <PackageReference Include="Laveyana.Maui.UI" Version="[$(LaveyanaMauiUiVersion)]" />
   </ItemGroup>
+  <ItemGroup Condition="'$(LaveyanaMauiUiSource)' == '' and '$(UseSharedLaveyanaUi)' != 'true'">
+    <!-- The ring geometry checks still compile against PathF in the fallback build. -->
+    <PackageReference Include="Microsoft.Maui.Graphics" Version="$(MauiVersion)" />
+  </ItemGroup>
   <ItemGroup Condition="'$(LaveyanaMauiUiSource)' != ''">
     <ProjectReference Include="$(LaveyanaMauiUiSource)/src/Laveyana.Maui.UI/Laveyana.Maui.UI.csproj" />
   </ItemGroup>

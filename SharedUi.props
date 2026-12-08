@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <!-- Match the published shared UI packages in platform builds and portable checks. -->
+    <MauiVersion>10.0.120</MauiVersion>
     <!-- Keep the app, platform packages and portable regression checks on the same version. -->
     <LaveyanaMauiUiVersion Condition="'$(LaveyanaMauiUiVersion)' == ''">1.26.12.6</LaveyanaMauiUiVersion>
     <UseSharedLaveyanaUi Condition="'$(UseSharedLaveyanaUi)' == ''">true</UseSharedLaveyanaUi>
