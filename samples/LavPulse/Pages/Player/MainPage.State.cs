@@ -125,7 +125,8 @@ public sealed partial class MainPage
             StopNavigation(),
 #endif
             _worker ?? Task.CompletedTask, _coverAnimation ?? Task.CompletedTask, _analysisWorker,
-            _restoreQueue ?? Task.CompletedTask, AwaitImportSavesAsync(), _pendingBeatWrites, _libraryNotificationScan
+            _restoreQueue ?? Task.CompletedTask, AwaitImportSavesAsync(), _pendingBeatWrites, _libraryNotificationScan,
+            _computePressureWorker
 #if WINDOWS
             , _reportExportWorker
 #endif

@@ -158,6 +158,7 @@ public sealed partial class MainPage : ContentPage
         };
         ApplyEqualizer(_equalizer);
         ApplySettings(_settings, save: false);
+        _computePressureWorker = Task.Run(() => MonitorComputePressureAsync(_lifetime.Token));
     }
 
 }
