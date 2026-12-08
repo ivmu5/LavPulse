@@ -247,7 +247,18 @@ public sealed partial class MainPage
 
     private async Task<string?> ExportReportZipAsync(bool includeAudio, bool compact, bool annotationsOnly = false)
     {
-        await _pendingBeatWrites;
+        if (_closed) return null;
+        if (_pickerOpen || _archiveExportInProgress)
+            return "Другая операция выбора файла или экспорта уже выполняется.";
+        _archiveExportInProgress = true;
+        try { return await ExportReportZipCoreAsync(includeAudio, compact, annotationsOnly); }
+        finally { _archiveExportInProgress = false; }
+    }
+
+    private async Task<string?> ExportReportZipCoreAsync(bool includeAudio, bool compact, bool annotationsOnly)
+    {
+        await _pendingBeatWrites.WaitAsync(_lifetime.Token);
+        _lifetime.Token.ThrowIfCancellationRequested();
         var reports = await _reports.ReadAllAsync(_lifetime.Token);
         if (reports.Length == 0)
         {
@@ -278,10 +289,11 @@ public sealed partial class MainPage
         try
         {
             string platform = DeviceInfo.Current.Platform.ToString();
-            int errors = await Task.Run(() => TrackReportArchive.CreateAsync(reports, temporary,
+            int errors = await TrackArchivePacking(Task.Run(() => TrackReportArchive.CreateAsync(reports, temporary,
                 _trackStore.ReportAudioPath, token, _library.AnalyzeDiagnosticAsync,
                 DiagnosticAppVersion, platform, progress, includeAudio: includeAudio, compact: compact,
-                annotationsOnly: annotationsOnly, acquireCompute: _library.AcquireExportComputeAsync), token);
+                annotationsOnly: annotationsOnly, acquireCompute: _library.AcquireExportComputeAsync), token));
+            token.ThrowIfCancellationRequested();
             notice.Update("Выберите, куда сохранить архив…", .99, actions, waiting: true);
 #if ANDROID
             if (Window?.Handler?.PlatformView is not MainActivity activity)

@@ -8,6 +8,28 @@ public sealed partial class PlayerSettingsPanel
 
     private View CreateReportSection()
     {
+        if (_diagnostics is null) return CreateStandaloneReportSection();
+        var content = new VerticalStackLayout { Spacing = 10 };
+        content.Add(Section("Отчёты и диагностика", _diagnostics()));
+        // Preserve the old standalone ZIP contract for report replay tools.
+        content.Add(new MixerDisclosure("Отдельные отчёты треков и их очистка", CreateStandaloneTrackReports));
+        if (_performanceReport is not null)
+            content.Add(new MixerDisclosure("Производительность", _performanceReport));
+        return content;
+    }
+
+    private View CreateStandaloneReportSection()
+    {
+        var result = CreateStandaloneTrackReports();
+        return _performanceReport is null ? result : new VerticalStackLayout
+        {
+            Spacing = 10,
+            Children = { result, new MixerDisclosure("Производительность", _performanceReport) }
+        };
+    }
+
+    private View CreateStandaloneTrackReports()
+    {
         var summary = MixerStyle.Label("Загрузка отчётов…", 12, MixerColor.Muted);
         var message = MixerStyle.Label("", 12, MixerColor.Accent);
         message.LineBreakMode = LineBreakMode.WordWrap;
@@ -79,7 +101,7 @@ public sealed partial class PlayerSettingsPanel
             "ZIP включает диагностику. Экспорт отметок сохраняет нажатия, комментарии и сводки треков. " +
             "Галочка добавляет оригинальные аудиофайлы; без неё архив значительно меньше. " +
             "Экспорт выполняется локально, без автоматической отправки данных.", 11, MixerColor.Muted);
-        var result = Section("Отчёты треков", summary, archive, annotations,
+        var result = Section("Отдельный ZIP треков", summary, archive, annotations,
             new MixerDisclosure("Параметры экспорта", () => new VerticalStackLayout
             {
                 Spacing = 6,
@@ -88,10 +110,6 @@ public sealed partial class PlayerSettingsPanel
             new MixerDisclosure("Управление отчётами", () => clear), message);
         // Open only this section on demand, so no background reads happen during playback.
         _ = Refresh();
-        return _performanceReport is null ? result : new VerticalStackLayout
-        {
-            Spacing = 10,
-            Children = { result, new MixerDisclosure("Производительность", _performanceReport) }
-        };
+        return result;
     }
 }

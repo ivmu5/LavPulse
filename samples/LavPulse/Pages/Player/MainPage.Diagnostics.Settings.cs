@@ -23,7 +23,7 @@ public sealed partial class MainPage
         var exportCategories = SharedUi.Button("Категории просмотра и экспорта ▾");
         var clear = SharedUi.Button("Очистить выбранные категории");
         var clearAll = SharedUi.Button("Очистить весь журнал");
-        var export = SharedUi.Button("Подготовить ZIP", primary: true);
+        var export = SharedUi.Button("Экспорт ZIP", primary: true);
         var history = SharedUi.Button("Последние события");
         var errors = SharedUi.Button("История ошибок");
         var openArchive = SharedUi.Button("Открыть сохранённый отчёт");
@@ -35,15 +35,29 @@ public sealed partial class MainPage
         var operation = new Entry { Placeholder = "ID операции, если нужен" };
         var trackQuery = new Entry { Placeholder = "Имя трека или ID", MaxLength = 128 };
         var track = SharedUi.Button("Выбрать треки ▾");
+        bool busy = false;
         var trackIds = new CheckBox();
         var notes = new CheckBox();
+        var journal = new CheckBox { IsChecked = true };
         var analysis = new CheckBox();
+        var annotations = new CheckBox();
+        var compact = new CheckBox { IsChecked = true };
         var audio = new CheckBox { IsEnabled = false };
-        analysis.CheckedChanged += (_, args) =>
+        var annotationOption = Option(annotations, "Только сохранённые отметки, без повторного анализа");
+        var compactOption = Option(compact, "Компактный формат LPTR");
+        var audioOption = Option(audio, "Добавить оригинальные аудиофайлы");
+        void RefreshExportOptions()
         {
-            audio.IsEnabled = args.Value;
-            if (!args.Value) audio.IsChecked = false;
-        };
+            annotationOption.IsVisible = analysis.IsChecked;
+            compactOption.IsVisible = analysis.IsChecked && !annotations.IsChecked;
+            audioOption.IsVisible = analysis.IsChecked && !annotations.IsChecked;
+            audio.IsEnabled = audioOption.IsVisible;
+            if (!audio.IsEnabled) audio.IsChecked = false;
+            export.IsEnabled = !busy && (journal.IsChecked || analysis.IsChecked);
+        }
+        analysis.CheckedChanged += (_, _) => RefreshExportOptions();
+        annotations.CheckedChanged += (_, _) => RefreshExportOptions();
+        journal.CheckedChanged += (_, _) => RefreshExportOptions();
 
         var duration = SharedUi.Button("До 15 мин. ▾");
         var captureSize = SharedUi.Button($"До {Math.Min(4, diagnostic.Options.MaxMiB)} МиБ ▾");
@@ -57,7 +71,6 @@ public sealed partial class MainPage
         var categories = DiagnosticCategory.All;
         var failureSources = DiagnosticFailureSource.All;
         var selectedTracks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        bool busy = false;
 
         level.Clicked += async (_, _) =>
         {
@@ -188,17 +201,27 @@ public sealed partial class MainPage
         clearAll.Clicked += async (_, _) => await ClearAsync(DiagnosticCategory.All);
         export.Clicked += async (_, _) => await RunAsync(async () =>
         {
-            var selection = Selection();
+            // Snapshot every choice before the first await. Subsequent
+            // changes belong to the next export, not the current archive.
+            bool includeJournal = journal.IsChecked;
+            bool includeTracks = analysis.IsChecked;
+            bool annotationsOnly = includeTracks && annotations.IsChecked;
+            bool compactTracks = includeTracks && !annotationsOnly && compact.IsChecked;
+            bool requestedAudio = includeTracks && !annotationsOnly && audio.IsChecked;
+            var selected = new Dictionary<string, string>(selectedTracks, StringComparer.OrdinalIgnoreCase);
+            var selection = includeJournal ? Selection() :
+                new DiagnosticSelection(DiagnosticCategory.None, IncludeComments: notes.IsChecked);
             var preview = await Task.Run(() => diagnostic.InspectAsync(selection, _lifetime.Token));
-            TrackIssueReport[] reports = analysis.IsChecked ? await ReadDiagnosticReportTracksAsync(selectedTracks, selection.IncludeComments) : [];
+            TrackIssueReport[] reports = includeTracks ? await ReadDiagnosticReportTracksAsync(selected, selection.IncludeComments, annotationsOnly) : [];
             if (preview.Events == 0 && reports.Length == 0)
             {
                 status.Text = "По заданным условиям событий и отчётов нет.";
                 return;
             }
             string description = $"Событий: {preview.Events:N0}\nЖурнал до сжатия: ≈ {preview.SelectedBytes / 1024d:F1} КиБ";
-            if (reports.Length > 0) description += $"\nИсследовательские данные {reports.Length} треков включают их названия и ID.";
-            bool includeAudio = audio.IsChecked && reports.Length > 0;
+            if (reports.Length > 0) description += $"\n{(annotationsOnly ? "Отметки" : compactTracks ? "Компактный анализ LPTR" : "Полный анализ")} {reports.Length} треков включают названия и ID.";
+            if (includeTracks && reports.Length == 0) description += "\nОтчётов треков нет; в архив попадёт только журнал.";
+            bool includeAudio = requestedAudio && reports.Length > 0;
             if (includeAudio)
             {
                 long audioBytes = await Task.Run(() => reports.Sum(report => new FileInfo(_trackStore.ReportAudioPath(report.Id)).Length), _lifetime.Token);
@@ -207,22 +230,27 @@ public sealed partial class MainPage
             if (!await _view.ConfirmActionAsync("Экспорт диагностики", description, "Сохранить ZIP")) return;
             if (includeAudio && !await _view.ConfirmActionAsync("Включить оригинальное аудио?",
                 "Архив будет содержать копии исходных аудиофайлов выбранных треков.", "Включить аудио")) return;
-            status.Text = await SaveDiagnosticArchiveAsync(selection, reports, includeAudio) ?? "Экспорт отменён.";
+            status.Text = await SaveDiagnosticArchiveAsync(selection, reports, includeAudio, compactTracks, annotationsOnly) ?? "Экспорт отменён.";
         });
 
-        panel.Add(level);
         panel.Add(status);
-        panel.Add(Pair(history, errors));
-        panel.Add(openArchive);
-        panel.Add(new MixerDisclosure("Сбор и хранение", () => Group(collection, failureCollection, Pair(retention, limit))));
+        panel.Add(SharedUi.Text("Содержимое архива"));
+        panel.Add(Option(journal, "Журнал диагностики приложения"));
+        panel.Add(Option(analysis, "Отчёты треков"));
+        panel.Add(annotationOption);
+        panel.Add(compactOption);
+        panel.Add(audioOption);
+        panel.Add(Option(notes, "Включить комментарии"));
+        panel.Add(export);
+        panel.Add(new MixerDisclosure("История и сохранённые архивы", () => Group(Pair(history, errors), openArchive)));
+        panel.Add(new MixerDisclosure("Сбор и хранение", () => Group(level, collection, failureCollection, Pair(retention, limit))));
         panel.Add(new MixerDisclosure("Запись сценария", () =>
             Group(Pair(duration, captureSize), Pair(beginCapture, stopCapture), note, Pair(marker, problem)),
             expanded: diagnostic.ActiveCaptureId.HasValue));
-        panel.Add(new MixerDisclosure("Фильтры и содержимое отчёта", () =>
-            Group(exportCategories, failureExport, start, end, captures, operation, trackQuery, track,
-                Option(trackIds, "Идентификаторы треков в журнале"), Option(notes, "Включить комментарии"),
-                Option(analysis, "Добавить исследовательские отчёты треков"), Option(audio, "Экспортировать вместе с аудио"))));
-        panel.Add(export);
+        panel.Add(new MixerDisclosure("Дополнительные фильтры", () =>
+            Group(SharedUi.Text("Дата, сессия и ID операции относятся только к журналу; выбор треков — к журналу и отчётам."),
+                exportCategories, failureExport, start, end, captures, operation, trackQuery, track,
+                Option(trackIds, "Идентификаторы треков в журнале"))));
         panel.Add(new MixerDisclosure("Очистка журнала", () => Group(clear, clearAll)));
         status.IsVisible = false;
         status.PropertyChanged += (_, args) =>
@@ -257,6 +285,7 @@ public sealed partial class MainPage
         };
         RefreshCaptureControls();
         RefreshSourceLabels();
+        RefreshExportOptions();
         return panel;
 
         void RefreshSourceLabels()
@@ -348,6 +377,7 @@ public sealed partial class MainPage
         {
             if (busy || _closed) return;
             busy = true;
+            RefreshExportOptions();
             try { await action(); }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
             catch (FormatException ex) { if (!_closed) status.Text = ex.Message; }
@@ -356,7 +386,11 @@ public sealed partial class MainPage
                 RecordDiagnosticFailure("diagnostics.settings", ex);
                 if (!_closed) status.Text = "Не удалось выполнить операцию. " + ex.GetType().Name;
             }
-            finally { busy = false; if (!_closed) RefreshCaptureControls(); }
+            finally
+            {
+                busy = false;
+                if (!_closed) { RefreshCaptureControls(); RefreshExportOptions(); }
+            }
         }
     }
 
