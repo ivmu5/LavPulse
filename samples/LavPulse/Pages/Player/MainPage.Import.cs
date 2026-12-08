@@ -71,7 +71,7 @@ public sealed partial class MainPage
                         continue;
                     }
                     if (_closed) break;
-                    var canonical = _library.Add([local], [])[0];
+                    var canonical = _library.Add(new[] { local }, [])[0];
                     if (!alreadyLocal && local.LocalPath is { } path && inspected.Add(path))
                     {
                         try
@@ -101,7 +101,7 @@ public sealed partial class MainPage
                     bool add = addToQueue && !_queue.Contains(canonical);
                     if (add)
                     {
-                        _queue.AddRange([canonical]);
+                        _queue.AddRange(new[] { canonical });
                         if (alreadyLocal)
                         {
                             queuePreview ??= new(QueueNoticePreviewSize);

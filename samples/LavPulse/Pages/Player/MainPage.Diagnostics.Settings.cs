@@ -16,6 +16,8 @@ public sealed partial class MainPage
         var level = SharedUi.Button("Уровень · " + DiagnosticLevels[(int)diagnostic.Options.Level] + " ▾");
         var panel = new VerticalStackLayout { Spacing = 8 };
         var collection = SharedUi.Button("Категории сбора ▾");
+        var failureCollection = SharedUi.Button("Источники ошибок · сбор ▾");
+        var failureExport = SharedUi.Button("Источники ошибок · фильтр ▾");
         var retention = SharedUi.Button($"Хранить {diagnostic.Options.RetentionDays} дн. ▾");
         var limit = SharedUi.Button($"Лимит {diagnostic.Options.MaxMiB} МиБ ▾");
         var exportCategories = SharedUi.Button("Категории просмотра и экспорта ▾");
@@ -53,6 +55,7 @@ public sealed partial class MainPage
         int captureMinutes = 15, captureMiB = Math.Min(4, diagnostic.Options.MaxMiB);
         Guid? selectedSession = null, selectedCapture = null;
         var categories = DiagnosticCategory.All;
+        var failureSources = DiagnosticFailureSource.All;
         var selectedTracks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool busy = false;
 
@@ -69,11 +72,25 @@ public sealed partial class MainPage
         {
             if (await ChooseDiagnosticCategoriesAsync(collection, "Категории сбора", diagnostic.Options.Categories) is { } selected)
                 ChangeDiagnosticOptions(diagnostic.Options with { Categories = selected });
+            RefreshSourceLabels();
+        };
+        failureCollection.Clicked += async (_, _) =>
+        {
+            if (await ChooseFailureSourcesAsync(failureCollection, diagnostic.Options.FailureSources) is { } selected)
+                ChangeDiagnosticOptions(diagnostic.Options with { FailureSources = selected });
+            RefreshSourceLabels();
+        };
+        failureExport.Clicked += async (_, _) =>
+        {
+            if (await ChooseFailureSourcesAsync(failureExport, failureSources) is { } selected)
+                failureSources = selected;
+            RefreshSourceLabels();
         };
         exportCategories.Clicked += async (_, _) =>
         {
             if (await ChooseDiagnosticCategoriesAsync(exportCategories, "Категории просмотра и экспорта", categories) is { } selected)
                 categories = selected;
+            RefreshSourceLabels();
         };
         retention.Clicked += async (_, _) =>
         {
@@ -197,12 +214,12 @@ public sealed partial class MainPage
         panel.Add(status);
         panel.Add(Pair(history, errors));
         panel.Add(openArchive);
-        panel.Add(new MixerDisclosure("Сбор и хранение", () => Group(collection, Pair(retention, limit))));
+        panel.Add(new MixerDisclosure("Сбор и хранение", () => Group(collection, failureCollection, Pair(retention, limit))));
         panel.Add(new MixerDisclosure("Запись сценария", () =>
             Group(Pair(duration, captureSize), Pair(beginCapture, stopCapture), note, Pair(marker, problem)),
             expanded: diagnostic.ActiveCaptureId.HasValue));
         panel.Add(new MixerDisclosure("Фильтры и содержимое отчёта", () =>
-            Group(exportCategories, start, end, captures, operation, trackQuery, track,
+            Group(exportCategories, failureExport, start, end, captures, operation, trackQuery, track,
                 Option(trackIds, "Идентификаторы треков в журнале"), Option(notes, "Включить комментарии"),
                 Option(analysis, "Добавить исследовательские отчёты треков"), Option(audio, "Экспортировать вместе с аудио"))));
         panel.Add(export);
@@ -239,7 +256,15 @@ public sealed partial class MainPage
             if (panel.Parent is null) captureTimer.Stop();
         };
         RefreshCaptureControls();
+        RefreshSourceLabels();
         return panel;
+
+        void RefreshSourceLabels()
+        {
+            failureCollection.IsEnabled = (diagnostic.Options.Categories & DiagnosticCategory.Error) != 0;
+            failureCollection.Text = "Источники ошибок · сбор: " + FailureSourceSummary(diagnostic.Options.FailureSources) + " ▾";
+            failureExport.Text = "Источники ошибок · фильтр: " + FailureSourceSummary(failureSources) + " ▾";
+        }
 
         static VerticalStackLayout Group(params View[] children)
         {
@@ -287,7 +312,8 @@ public sealed partial class MainPage
             if (since.HasValue && until.HasValue && since > until) throw new FormatException("Дата начала позже даты окончания.");
             return new(categories, since, until, selectedSession, ParseDiagnosticId(operation.Text), IncludeTrackIds: trackIds.IsChecked,
                 Capture: selectedCapture, IncludeComments: notes.IsChecked,
-                Tracks: selectedTracks.Count == 0 ? null : selectedTracks.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
+                Tracks: selectedTracks.Count == 0 ? null : selectedTracks.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase),
+                FailureSources: failureSources);
         }
 
         Task ShowHistoryAsync(bool errorsOnly) => RunAsync(async () =>
@@ -296,7 +322,8 @@ public sealed partial class MainPage
             if (errorsOnly) selection = selection with { Categories = DiagnosticCategory.Error, ErrorsOnly = true };
             var summary = await Task.Run(() => diagnostic.InspectAsync(selection, _lifetime.Token));
             string message = summary.Recent.Length == 0 ? "За выбранный период событий нет." :
-                string.Join("\n", summary.Recent.Select(e => $"{e.Utc.ToLocalTime():dd.MM HH:mm:ss} · {e.Event}" +
+                string.Join("\n", summary.Recent.Select(e => $"{e.Utc.ToLocalTime():dd.MM HH:mm:ss} · " +
+                    (e.Category == DiagnosticCategory.Error ? FailureSourceName(e.EffectiveFailureSource) + " · " : "") + e.Event +
                     (e.Value is { } value ? $" · {value:0.##}" : "") + (e.Detail is { } detail ? $" · {detail}" : "")));
             await ShowDetailsAsync(errorsOnly ? "История ошибок" : "Последние события", message);
         });
@@ -373,6 +400,36 @@ public sealed partial class MainPage
             "all" => DiagnosticCategory.All,
             "none" => DiagnosticCategory.None,
             { } key when int.TryParse(key, out int value) => categories ^ (DiagnosticCategory)value,
+            _ => null
+        };
+    }
+
+    private static readonly DiagnosticFailureSource[] FailureSourceChoices =
+        [DiagnosticFailureSource.Crash, DiagnosticFailureSource.Application, DiagnosticFailureSource.Analyzer];
+
+    private static string FailureSourceName(DiagnosticFailureSource source) => source switch
+    {
+        DiagnosticFailureSource.Crash => "Вылеты",
+        DiagnosticFailureSource.Analyzer => "Ошибки анализатора",
+        _ => "Ошибки приложения"
+    };
+
+    private static string FailureSourceSummary(DiagnosticFailureSource sources) =>
+        sources == DiagnosticFailureSource.All ? "все" : sources == DiagnosticFailureSource.None ? "нет" :
+            string.Join(", ", FailureSourceChoices.Where(source => (sources & source) != 0).Select(FailureSourceName));
+
+    private static async Task<DiagnosticFailureSource?> ChooseFailureSourcesAsync(View trigger, DiagnosticFailureSource sources)
+    {
+        var choices = FailureSourceChoices.Select(source => new ActionMenuOption(((int)source).ToString(),
+            FailureSourceName(source), Selected: (sources & source) != 0)).ToList();
+        choices.Add(new("all", "Выбрать все", Selected: sources == DiagnosticFailureSource.All));
+        choices.Add(new("none", "Снять выбор", Selected: sources == DiagnosticFailureSource.None));
+        return await PlayerView.ChooseDropdownAsync(trigger, "Источники ошибок", choices) switch
+        {
+            "all" => DiagnosticFailureSource.All,
+            "none" => DiagnosticFailureSource.None,
+            { } key when int.TryParse(key, out int value) && FailureSourceChoices.Contains((DiagnosticFailureSource)value)
+                => sources ^ (DiagnosticFailureSource)value,
             _ => null
         };
     }
