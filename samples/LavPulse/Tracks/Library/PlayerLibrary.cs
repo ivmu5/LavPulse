@@ -154,6 +154,11 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         int Helpers, int WaitingOrdinary, int WaitingPreparations, int WaitingPriority) ComputeUsageSnapshot() =>
         _analysisSlots.UsageSnapshot();
 
+    // Export packaging is ordinary work; a lease must never enclose a call
+    // to AnalyzeDiagnosticAsync, which acquires its own scan admission.
+    internal ValueTask<IDisposable> AcquireExportComputeAsync(CancellationToken token) =>
+        _analysisSlots.AcquireAuxiliaryAsync(token);
+
     public Task AnalyzeAsync(TrackFile file) =>
         TrackLibraryWork(() => ScanAsync(file, replaceAnalysis: false, lifetime, preferParallel: true));
 

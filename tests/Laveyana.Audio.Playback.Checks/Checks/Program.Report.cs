@@ -185,6 +185,61 @@ internal static partial class Program
                 "Annotations-only export omitted analysis ratings.");
         }
 
+        // Export must not hold its packing lane when invoking a nested analysis.
+        var exportSlots = new Laveyana.LavPulse.Tracks.TrackAnalysisSlots(1);
+        using (var exportTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            int analyses = 0;
+            string coordinated = Path.Combine(root, "coordinated.zip");
+            int errors = await TrackReportArchive.CreateAsync(registered, coordinated, _ => mp3, exportTimeout.Token,
+                analyze: async (_, token) =>
+                {
+                    Require(exportSlots.UsageSnapshot().OrdinaryActive == 0,
+                        "Export held a compute lease across fresh analysis.");
+                    await exportSlots.AcquireAsync(true, token);
+                    try
+                    {
+                        analyses++;
+                        throw new IOException("Synthetic diagnostic failure");
+                    }
+                    finally { exportSlots.Release(true); }
+                }, acquireCompute: token => exportSlots.AcquireAuxiliaryAsync(token));
+            Require(analyses == 1 && errors == 1 && File.Exists(coordinated) &&
+                exportSlots.UsageSnapshot().OrdinaryActive == 0,
+                "Coordinated export lost its fallback archive or leaked a compute slot.");
+
+            await exportSlots.AcquireAsync(true, exportTimeout.Token);
+            using var cancelPacking = CancellationTokenSource.CreateLinkedTokenSource(exportTimeout.Token);
+            var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            string cancelledPath = Path.Combine(root, "cancelled-packing.zip");
+            var pendingExport = TrackReportArchive.CreateAsync(registered, cancelledPath, _ => mp3,
+                cancelPacking.Token, annotationsOnly: true, acquireCompute: token =>
+                {
+                    var lease = exportSlots.AcquireAuxiliaryAsync(token);
+                    requested.TrySetResult();
+                    return lease;
+                });
+            try
+            {
+                await requested.Task.WaitAsync(exportTimeout.Token);
+                Require(!pendingExport.IsCompleted, "Packing ignored occupied compute capacity.");
+                cancelPacking.Cancel();
+                try { await pendingExport; throw new InvalidOperationException("Cancelled packing succeeded."); }
+                catch (OperationCanceledException) when (cancelPacking.IsCancellationRequested) { }
+                Require(!File.Exists(cancelledPath) &&
+                    !Directory.EnumerateFiles(root, "cancelled-packing.zip.*.tmp").Any() &&
+                    exportSlots.UsageSnapshot().WaitingOrdinary == 0,
+                    "Cancelled packing retained a temporary archive or waiter.");
+            }
+            finally
+            {
+                cancelPacking.Cancel();
+                exportSlots.Release(true);
+                try { await pendingExport; }
+                catch (OperationCanceledException) when (cancelPacking.IsCancellationRequested) { }
+            }
+        }
+
         string zipBeforeMarks = Path.Combine(root, "empty-marks.zip");
         await TrackReportArchive.CreateAsync(registered, zipBeforeMarks, key => Path.Combine(root, key + ".mp3"),
             default, includeAudio: true);

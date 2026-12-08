@@ -281,7 +281,7 @@ public sealed partial class MainPage
             int errors = await Task.Run(() => TrackReportArchive.CreateAsync(reports, temporary,
                 _trackStore.ReportAudioPath, token, _library.AnalyzeDiagnosticAsync,
                 DiagnosticAppVersion, platform, progress, includeAudio: includeAudio, compact: compact,
-                annotationsOnly: annotationsOnly), token);
+                annotationsOnly: annotationsOnly, acquireCompute: _library.AcquireExportComputeAsync), token);
             notice.Update("Выберите, куда сохранить архив…", .99, actions, waiting: true);
 #if ANDROID
             if (Window?.Handler?.PlatformView is not MainActivity activity)

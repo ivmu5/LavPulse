@@ -80,11 +80,20 @@ internal static class TrackReportArchive
         Func<string, string> audioPath, CancellationToken token,
         Func<string, CancellationToken, Task<TrackDiagnosticSnapshot>>? analyze = null,
         string? appVersion = null, string? platform = null, IProgress<ReportExportProgress>? progress = null,
-        bool includeAudio = false, bool compact = false, bool annotationsOnly = false)
+        bool includeAudio = false, bool compact = false, bool annotationsOnly = false,
+        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute = null)
     {
         if (reports.Count == 0) throw new InvalidOperationException("Отчёт пуст. Нет сохранённых треков.");
         if (annotationsOnly && (includeAudio || compact))
             throw new ArgumentException("An annotation bundle cannot contain audio or LPTR tables.", nameof(annotationsOnly));
+        // Optional host policy: take a short lease for each packaging phase.
+        // Never hold it across the analyzer callback or original-audio copy.
+        async ValueTask<IDisposable?> AcquirePackingAsync()
+        {
+            token.ThrowIfCancellationRequested();
+            return acquireCompute is null ? null : await acquireCompute(token).ConfigureAwait(false);
+        }
+
         int diagnosticErrors = 0;
         progress?.Report(new(0, reports.Count, null, "preparing", diagnosticErrors));
         // Validate IDs regardless of the selected export mode. Full bundles
@@ -112,6 +121,7 @@ internal static class TrackReportArchive
                 FileShare.None, 128 * 1024, FileOptions.Asynchronous))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
             {
+                using (await AcquirePackingAsync().ConfigureAwait(false))
                 await WriteText(zip, "README.txt",
                     "LavPulse diagnostic bundle.\n" +
                     $"Bundle schema: {(compact ? 4 : 3)}. Original audio included: {(includeAudio ? "yes" : "no")}.\n" +
@@ -131,23 +141,26 @@ internal static class TrackReportArchive
                     if (!annotationsOnly && analyze is not null)
                         progress?.Report(new(i, reports.Count, report.Title, "analyzing", diagnosticErrors));
                     string baseName = $"tracks/{i + 1:D2}-{report.Id[..12]}/";
-                    await WriteText(zip, baseName + "analysis.txt", report.Analysis, token);
-                    await WriteText(zip, baseName + "comments.txt",
-                        report.Marks.Count == 0
-                            ? "No manually written comments or selected ranges."
-                            : string.Join(Environment.NewLine, report.Marks.Select(RenderMark)), token);
-                    await WriteText(zip, baseName + "manual-beat-taps.txt",
-                        RenderBeatTaps(report.BeatTaps ?? []), token);
-                    if (report.Feedback is { Length: > 0 } feedback)
-                        await WriteText(zip, baseName + "analysis-feedback.txt", RenderFeedback(feedback), token);
-                    // Preserve exact original annotations including older reports
-                    // whose diagnostic snapshot fields are unavailable.
-                    await using (var output = zip.CreateEntry(baseName + "annotations.json", CompressionLevel.Fastest).Open())
+                    using (await AcquirePackingAsync().ConfigureAwait(false))
                     {
-                        await JsonSerializer.SerializeAsync(output, new List<TrackIssueReport>
+                        await WriteText(zip, baseName + "analysis.txt", report.Analysis, token);
+                        await WriteText(zip, baseName + "comments.txt",
+                            report.Marks.Count == 0
+                                ? "No manually written comments or selected ranges."
+                                : string.Join(Environment.NewLine, report.Marks.Select(RenderMark)), token);
+                        await WriteText(zip, baseName + "manual-beat-taps.txt",
+                            RenderBeatTaps(report.BeatTaps ?? []), token);
+                        if (report.Feedback is { Length: > 0 } feedback)
+                            await WriteText(zip, baseName + "analysis-feedback.txt", RenderFeedback(feedback), token);
+                        // Preserve exact original annotations including older reports
+                        // whose diagnostic snapshot fields are unavailable.
+                        await using (var output = zip.CreateEntry(baseName + "annotations.json", CompressionLevel.Fastest).Open())
                         {
-                            report with { Analysis = "", AdaptiveGrid = annotationsOnly ? null : report.AdaptiveGrid }
-                        }, TrackReportJson.Default.ListTrackIssueReport, token).ConfigureAwait(false);
+                            await JsonSerializer.SerializeAsync(output, new List<TrackIssueReport>
+                            {
+                                report with { Analysis = "", AdaptiveGrid = annotationsOnly ? null : report.AdaptiveGrid }
+                            }, TrackReportJson.Default.ListTrackIssueReport, token).ConfigureAwait(false);
+                        }
                     }
                     if (!annotationsOnly && analyze is not null)
                     {
@@ -163,15 +176,22 @@ internal static class TrackReportArchive
                             diagnosticErrors++;
                             // Error messages can contain private absolute file paths.
                             // Preserve annotations and any requested original audio if fresh analysis fails.
+                            using var packing = await AcquirePackingAsync().ConfigureAwait(false);
                             await WriteText(zip, baseName + "diagnostics/error.txt",
                                 "Fresh analysis unavailable: " + ex.GetType().Name, token);
                         }
                         if (snapshot is not null)
+                        {
+                            using var packing = await AcquirePackingAsync().ConfigureAwait(false);
                             await TrackDiagnosticCsv.WriteAsync(zip, baseName + "diagnostics/", report,
                                 snapshot, token, compact).ConfigureAwait(false);
+                        }
                     }
                     if (!annotationsOnly && report.BeatTaps is { Count: > 0 })
+                    {
+                        using var packing = await AcquirePackingAsync().ConfigureAwait(false);
                         await WriteCorrectionEvidenceAsync(zip, baseName + "rhythm-correction.csv", report, token).ConfigureAwait(false);
+                    }
                     progress?.Report(new(i, reports.Count, report.Title, "packing", diagnosticErrors));
                     if (audioFiles is not null)
                     {
@@ -185,7 +205,10 @@ internal static class TrackReportArchive
                 }
                 progress?.Report(new(reports.Count, reports.Count, null, "finalizing", diagnosticErrors));
                 if (!annotationsOnly)
+                {
+                    using var packing = await AcquirePackingAsync().ConfigureAwait(false);
                     await WriteText(zip, "full-report.txt", RenderText(reports), token);
+                }
             }
             token.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: true);
