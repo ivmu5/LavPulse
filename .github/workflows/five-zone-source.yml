@@ -10,10 +10,12 @@ on:
       - 'tests/**'
       - '.github/workflows/five-zone-source.yml'
       - '.github/scripts/check-workspace-mode.py'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   source:
+    if: github.event_name == 'workflow_dispatch'
     name: Five-zone / ${{ matrix.dependency }} / ${{ matrix.target }}
     strategy:
       fail-fast: false

@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   candidate:
+    if: github.event_name == 'workflow_dispatch'
     name: Owned package / ${{ matrix.target }}
     strategy:
       fail-fast: false

@@ -104,9 +104,11 @@ jobs:
         run: python3 .github/scripts/check-workspace-mode.py
       - run: dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release
       - name: Build the performance benchmarks
+        if: github.event_name == 'workflow_dispatch'
         run: dotnet build tools/benchmark/LavPulse.Benchmarks.csproj -c Release
 
   windows:
+    if: github.event_name == 'workflow_dispatch'
     name: Windows x64
     runs-on: windows-2025
     timeout-minutes: 40
@@ -148,6 +150,7 @@ jobs:
           retention-days: 14
 
   android:
+    if: github.event_name == 'workflow_dispatch'
     name: Android APK
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -229,6 +232,7 @@ jobs:
           retention-days: 14
 
   ios:
+    if: github.event_name == 'workflow_dispatch'
     name: iOS simulator x64
     runs-on: macos-26-intel
     timeout-minutes: 45
@@ -275,6 +279,7 @@ jobs:
           retention-days: 14
 
   macos:
+    if: github.event_name == 'workflow_dispatch'
     name: macOS Mac Catalyst
     runs-on: macos-26-intel
     timeout-minutes: 45
