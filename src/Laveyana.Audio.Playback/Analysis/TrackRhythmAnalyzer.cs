@@ -400,7 +400,8 @@ public static partial class TrackRhythmAnalyzer
             OnsetDiagnostics = onsetDebug,
             AnalysisStatus = $"Найдено участков: {sections.Count}"
         };
-        return RhythmGridRefinement.Refine(grid, energy, framesPerHop, totalFrames, cancellationToken);
+        var refined = RhythmGridRefinement.Refine(grid, energy, framesPerHop, totalFrames, cancellationToken);
+        return RhythmPhaseClock.PredictGaps(refined, totalFrames, cancellationToken);
     }
 
     // A single long-range phase lock can fail even when the tempo windows are
