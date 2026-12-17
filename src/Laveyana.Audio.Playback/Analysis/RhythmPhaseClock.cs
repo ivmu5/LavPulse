@@ -6,7 +6,7 @@ internal static class RhythmPhaseClock
 {
     internal const int MaximumIntervals = 16;
     internal const double MaximumGapSeconds = 12;
-    internal readonly record struct Clock(double Period, double Error);
+    internal readonly record struct Clock(double Period, double Error, double SlopeError);
 
     // Fit a local least-squares line and reject unstable or discontinuous
     // endpoints. Error is a conservative residual, measured in PCM frames.
@@ -18,7 +18,7 @@ internal static class RhythmPhaseClock
         var local = tail ? beats[^n..] : beats[..n];
         double meanX = (n - 1) / 2d;
         long origin = local[0].Frame;
-        double meanY = 0, xx = 0, xy = 0;
+        double meanY = 0, xx = 0, xy = 0, absoluteX = 0;
         int matched = 0;
         for (int i = 0; i < n; i++)
         {
@@ -31,6 +31,7 @@ internal static class RhythmPhaseClock
             meanY += y / n;
             xx += x * x;
             xy += x * y;
+            absoluteX += Math.Abs(x);
         }
         if (matched < .55 * n) return false;
         double period = xy / xx;
@@ -49,7 +50,9 @@ internal static class RhythmPhaseClock
         double early = (local[middle].Frame - local[0].Frame) / (double)middle;
         double late = (local[^1].Frame - local[middle].Frame) / (double)(n - 1 - middle);
         if (Math.Abs(early - late) > .015 * period) return false;
-        clock = new(period, residual);
+        // Worst-case slope sensitivity for bounded residual perturbations.
+        // Propagate this heuristic error over the gap, not just at the anchor.
+        clock = new(period, residual, residual * absoluteX / xx);
         return true;
     }
 
@@ -59,6 +62,7 @@ internal static class RhythmPhaseClock
     internal static double TransitionCost(TrackBeatEstimate[] left, TrackBeatEstimate[] right,
         double nominalPeriod)
     {
+        if (left.Length == 0 || right.Length == 0) return 0;
         double distance = right[0].Frame - (double)left[^1].Frame;
         if (distance <= 0 || !double.IsFinite(nominalPeriod) || nominalPeriod <= 0) return .09;
         if (!TryFit(left, true, out var a) || !TryFit(right, false, out var b))
@@ -82,7 +86,8 @@ internal static class RhythmPhaseClock
     internal static double Uncertainty(Clock a, Clock b, double steps)
     {
         double period = (a.Period + b.Period) / 2;
-        return (a.Error + b.Error + Math.Abs(a.Period - b.Period) * steps / 2) / period;
+        double extrapolation = (Math.Abs(a.Period - b.Period) + a.SlopeError + b.SlopeError) * steps / 2;
+        return (a.Error + b.Error + extrapolation) / period;
     }
 
     /// <summary>Extend the *unconfirmed* lattice through bounded gaps only
