@@ -388,7 +388,7 @@ public static partial class TrackRhythmAnalyzer
         }
         float confidence = (float)(sections.Sum(section =>
             (section.EndFrame - section.StartFrame) * (double)section.Confidence) / covered);
-        return new TrackBeatGrid(representative, beats[0], confidence,
+        var grid = new TrackBeatGrid(representative, beats[0], confidence,
             StoreTransients(onsets, framesPerHop, totalFrames, .65f))
         {
             BeatFrames = beats.ToArray(),
@@ -400,6 +400,7 @@ public static partial class TrackRhythmAnalyzer
             OnsetDiagnostics = onsetDebug,
             AnalysisStatus = $"Найдено участков: {sections.Count}"
         };
+        return RhythmGridRefinement.Refine(grid, energy, framesPerHop, totalFrames, cancellationToken);
     }
 
     // A single long-range phase lock can fail even when the tempo windows are
