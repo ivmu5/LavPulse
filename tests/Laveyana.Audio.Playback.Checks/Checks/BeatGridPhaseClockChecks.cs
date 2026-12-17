@@ -4,6 +4,7 @@ internal static partial class Program
 {
     private static void CheckBeatGridPhaseClock()
     {
+        CheckIntegratedTempoTrajectory();
         const double bpm = 174.37;
         double period = 60d * PlaybackFormat.SampleRate / bpm;
         long Frame(int i) => 12000 + (long)Math.Round(i * period);
@@ -73,5 +74,39 @@ internal static partial class Program
         }
         catch (OperationCanceledException) { }
         Console.WriteLine("OK: fractional phase clock, bounded unconfirmed gap predictions and reset preservation.");
+    }
+
+    private static void CheckIntegratedTempoTrajectory()
+    {
+        const double rate = 100;
+        const int stride = 200;
+        double Spacing(double position, double[] bpm, int first = 0, int end = 2) =>
+            TrackRhythmAnalyzer.NextBeatSpacing(position, bpm, stride, first, end, rate);
+
+        Require(Math.Abs(Spacing(175, [120, 120]) - 50) < 1e-10 &&
+            Math.Abs(Spacing(-25, [120, 120]) - 50) < 1e-10 &&
+            Math.Abs(Spacing(500, [120, 120]) - 50) < 1e-10,
+            "Integrating constant tempo changed the fixed lattice.");
+
+        double ascending = Spacing(0, [100, 140]);
+        Require(ascending < 60 && Math.Abs(100 * ascending + .1 * ascending * ascending - 6000) < 1e-8,
+            "Accelerando did not advance by exactly one integrated beat.");
+        double descending = Spacing(0, [140, 100]);
+        Require(descending > 6000d / 140 &&
+            Math.Abs(140 * descending - .1 * descending * descending - 6000) < 1e-8,
+            "Ritardando did not advance by exactly one integrated beat.");
+
+        // From hop 180 to 200 the tempo grows from 136 to 140.
+        // After the boundary the next window continues at a new slope.
+        double across = Spacing(180, [100, 140, 180], end: 3);
+        double tail = across - 20;
+        Require(tail > 0 && Math.Abs(2760 + 140 * tail + .1 * tail * tail - 6000) < 1e-8,
+            "Beat integration did not carry the remaining phase into the next window.");
+        double past = Spacing(180, [100, 140]);
+        Require(Math.Abs(past - (20 + 3240d / 140)) < 1e-8,
+            "Beat integration extrapolated a slope outside the available tempo trajectory.");
+        Require(Math.Abs(Spacing(20, [90, 150, 210], first: 1, end: 2) - 40) < 1e-10,
+            "A single-window tempo was not held constant.");
+        Console.WriteLine("OK: exact integrated tempo trajectory, window boundaries and constant-tempo equivalence.");
     }
 }
