@@ -191,7 +191,7 @@ public static partial class TrackRhythmAnalyzer
                     (int)Math.Clamp(Math.Round((phaseCorrection + correction) * hopFrames), int.MinValue, int.MaxValue),
                     hit, energyBreak, false));
             }
-            position += spacing + correction * .6;
+            position += NextBeatSpacing(position, tempos, stride, firstWindow, endWindow, hopsPerSecond) + correction * .6;
         }
         // Validate local runs, not the average of an entire song. Predictions
         // remain separate from the confirmed public grid.
