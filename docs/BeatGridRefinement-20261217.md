@@ -61,3 +61,41 @@ analysis will need an explicit rescan to exercise this algorithm.
 - Verify MP3 encoder delay and padding against decoded PCM and playback
   coordinates before changing decoder behavior. Do not subtract a constant
   offset from every grid.
+
+
+## Follow-up: phase clock and continuous tempo integration
+
+The first revision's GitHub Actions Playback checks job succeeded
+(run 50063039866, head cfef3ebe43fbe857233eddda83ad11227042dfbe).
+Full platform builds and performance benchmarks were skipped by that workflow.
+
+The follow-up introduces:
+
+- `RhythmPhaseClock.TryFit`: bounded least-squares clocks (up to 17 beats)
+  with onset support, residual, interval and local-tempo stability checks.
+  Section phase transitions use measured endpoint periods and a gap-length
+  dependent uncertainty instead of a quantized window BPM. A long gap with
+  insufficient clock evidence contributes no phase prior.
+- `RhythmPhaseClock.PredictGaps`: unconfirmed predictions only, with
+  compatible phase, tempo, bounded distance, sufficient independent evidence
+  at both endpoints, and no contradictory prior predictions. Confirmed
+  coordinates, sections and existing predictions are unchanged. Predictions
+  do not authorize a beat in mixing or a local BPM in an unsupported gap.
+- `NextBeatSpacing`: integrate the piecewise-linear tempo curve to advance
+  exactly one nominal beat before applying the existing measured onset
+  correction. Constant tempo and clamped endpoint behavior are retained.
+
+A standalone numerical check of the synthetic 174.37 BPM fixture (not the C#
+analyzer) produced 32 interpolated missing positions with maximum error of
+one 48 kHz sample versus the rounded reference lattice. This is an ideal
+stable-clock fixture, not a result for BG08. Its actual report has only one
+phase candidate on the second section; the current change does not establish
+that this track's phase is recovered. BG11 still needs a correct metric and
+tempo trajectory; integration cannot repair incorrectly selected BPMs.
+
+Regression checks cover stable fractional clocks, true phase resets,
+conflicting and compatible existing predictions, insufficient onset support,
+cancellation, ramps in both directions and exact window crossing. New CI
+results and fresh end-to-end WAV/MP3 reports are required before merging.
+The decoder timeline, ternary interpretation and release/cache versions remain
+unchanged.
