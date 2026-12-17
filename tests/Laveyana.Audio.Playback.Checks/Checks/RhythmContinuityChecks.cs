@@ -5,6 +5,8 @@ internal static partial class Program
 {
     private static void CheckRhythmContinuity()
     {
+        CheckBeatGridRefinement();
+        CheckBeatGridPhaseClock();
         const int windows = 12, candidates = 401;
         int Index(double bpm) => (int)((bpm - 40) * 2);
         var raw = new float[windows,candidates];

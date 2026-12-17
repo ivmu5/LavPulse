@@ -173,9 +173,8 @@ public static partial class TrackRhythmAnalyzer
                     if (Compatible(sections[i - 1], section))
                     {
                         double spacing = 120d * PlaybackFormat.SampleRate / (sections[i - 1].Bpm + section.Bpm);
-                        double intervals = (options[c].Beats[0].Frame - states[i - 1][prior].Beats[^1].Frame) / spacing;
-                        double error = Math.Abs(intervals - Math.Round(intervals));
-                        transition = .18 * error;
+                        transition = RhythmPhaseClock.TransitionCost(
+                            states[i - 1][prior].Beats, options[c].Beats, spacing);
                     }
                     double candidate = costs[i - 1][prior] + local - transition;
                     if (candidate > best) { best = candidate; back[i][c] = prior; }
