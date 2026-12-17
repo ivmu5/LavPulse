@@ -42,8 +42,10 @@ internal static class RhythmGridRefinement
             if (!TryStableTempo(local, section.Bpm, out double bpm)) continue;
             measured[s] = bpm;
 
-            if (!canInsert || local.Length - 1 < MinimumIntervals || bpm * 2 > 240 ||
-                section.Bpm * 2 > 242)
+            // Avoid promoting common fast subdivisions near the upper tempo
+            // search boundary; this stage is not a general 240 BPM detector.
+            if (!canInsert || local.Length - 1 < MinimumIntervals || bpm * 2 > 220 ||
+                section.Bpm * 2 > 222)
                 continue;
             int startEstimate = Array.BinarySearch(grid.PredictedBeatFrames, local[0]);
             int endEstimate = Array.BinarySearch(grid.PredictedBeatFrames, local[^1]);
