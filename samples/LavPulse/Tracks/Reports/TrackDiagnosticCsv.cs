@@ -20,7 +20,7 @@ internal static class TrackDiagnosticCsv
         var trace = snapshot.Trace;
         var grid = waveform.Rhythm;
         string version = typeof(TrackWaveform).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
-        await Write(zip, prefix + "metadata.txt", [
+        await Write(zip, prefix + "metadata.txt", (string[])[
             "Trace schema: " + TrackRhythmTrace.SchemaVersion,
             "Origin: fresh analysis at export, not the saved report analysis.txt",
             "Decoder: " + trace.Decoder,
@@ -56,7 +56,7 @@ internal static class TrackDiagnosticCsv
             string manifest = "{\"version\":1,\"tables\":{\"audit-flux\":{\"path\":\"audit-flux.lptr\",\"encoding\":\"lptr-v2\",\"featureVersion\":" +
                 RhythmAuditFlux.Version.ToString(CultureInfo.InvariantCulture) + ",\"hopFrames\":" +
                 RhythmAuditFlux.HopFrames.ToString(CultureInfo.InvariantCulture) + "}}}";
-            await Write(zip, prefix + "tables.json", [manifest], token).ConfigureAwait(false);
+            await Write(zip, prefix + "tables.json", new[] { manifest }, token).ConfigureAwait(false);
             var entry = zip.CreateEntry(prefix + "audit-flux.lptr", CompressionLevel.NoCompression);
             using var binary = entry.Open();
             BlockTrace.WriteRegularFloat32(binary, AuditColumns.Split(','), trace.AuditFlux.Count, trace.AuditFlux[0].Frame,

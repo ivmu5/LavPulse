@@ -175,7 +175,7 @@ public sealed partial class MainPage
     }
 
     private Task CurrentTrackMenuAsync(CachedTrack track) => _library.Find(track) is { } file
-        ? ShowQueueActionsAsync([QueueFile(file) ?? file], null) : Task.CompletedTask;
+        ? ShowQueueActionsAsync(new[] { QueueFile(file) ?? file }, null) : Task.CompletedTask;
 
     private async Task<CatalogTreeNode[]> OpenCompositionTreeAsync(CancellationToken token)
     {
@@ -229,10 +229,10 @@ public sealed partial class MainPage
             var parents = await _trackStore.ReadParentOptionsAsync(token);
             var artists = (await _trackStore.ReadCatalogAsync(token)).Artists;
             if (!IsCurrentInformationRequest(navigation, origin, wasEditing: false)) return false;
-            var choices = await _view.ReviewTrackCatalogAsync([request], parents, artists, token,
+            var choices = await _view.ReviewTrackCatalogAsync(new[] { request }, parents, artists, token,
                 InformationPageOpened, RefreshAfterInformationPageClosed);
             if (choices is null || _closed) return false;
-            await _library.SaveCatalogEditsAsync([(file, choices[0])], token);
+            await _library.SaveCatalogEditsAsync(new[] { (file, choices[0]) }, token);
             RefreshCatalogPresentation(file);
             return true;
         }
@@ -244,20 +244,20 @@ public sealed partial class MainPage
         if (_closed) return;
         _view.RefreshImportedMetadata();
         if (file.LocalPath is { } path && _view.Panel is TrackLibraryPanel panel)
-            panel.RefreshImportedMetadata([path]);
+            panel.RefreshImportedMetadata(new[] { path });
         UpdateQueue();
         UpdateSystemPlayback(_playback.PresentedSnapshot.Current, force: true);
     }
 
     private async Task AddCatalogTrackAsync(TrackFile file)
     {
-        await ImportLocalTracksAsync([new Tracks.FolderTrack(file, [])], loadFirst: true, alreadyLocal: true);
+        await ImportLocalTracksAsync(new[] { new Tracks.FolderTrack(file, []) }, loadFirst: true, alreadyLocal: true);
         if (!_closed && !IsLoadingFirst) await SelectDefaultAsync();
     }
 
     private async Task PlayCatalogTrackAsync(TrackFile file)
     {
-        await ImportLocalTracksAsync([new Tracks.FolderTrack(file, [])], loadFirst: false, alreadyLocal: true);
+        await ImportLocalTracksAsync(new[] { new Tracks.FolderTrack(file, []) }, loadFirst: false, alreadyLocal: true);
         if (!_closed && QueueFile(file) is { } queued)
         {
             _view.ShowQueueFeed();

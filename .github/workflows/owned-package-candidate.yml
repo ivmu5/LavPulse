@@ -2,7 +2,7 @@ name: Owned workspace package candidate
 
 on:
   pull_request:
-    branches: [master, 'migration/**']
+    branches: [master, 'migration/**', 'stabilization/**']
     paths:
       - 'SharedUi.props'
       - 'src/LavPulse.Controls/**'

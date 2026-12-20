@@ -273,7 +273,11 @@ internal static partial class Program
 
 #if LAVPULSE_FIVE_ZONE_UI
         const int profileMeasurements = 100_000;
-        _ = PlayerWorkspaceProfileGeometry.Measure(1600, 900, 16, 14, 44, true, true);
+        double warmProfile = 0;
+        for (int i = 0; i < 20_000; i++)
+            warmProfile += PlayerWorkspaceProfileGeometry.Measure(320 + i % 2000, 320 + i % 800, 16, 14, 44,
+                (i & 1) == 0, true).Frame.Center;
+        Require(warmProfile > 0, "Invalid profile warmup.");
         long profileStart = Stopwatch.GetTimestamp();
         long profileBytes = GC.GetAllocatedBytesForCurrentThread();
         double profileSum = 0;
@@ -284,20 +288,23 @@ internal static partial class Program
             profileSum += profile.Frame.Center + profile.Rails.Center + profile.CompactInset;
         }
         long profileAllocated = GC.GetAllocatedBytesForCurrentThread() - profileBytes;
-        Require(profileAllocated == 0 && profileSum > 0, "Workspace profile geometry allocated on resize.");
+        Require(profileAllocated == 0 && profileSum > 0, $"Workspace profile geometry allocated {profileAllocated} bytes on resize.");
         Console.WriteLine($"OK: {profileMeasurements:N0} unified profile calculations in " +
             $"{Stopwatch.GetElapsedTime(profileStart).TotalMilliseconds:F2} ms, {profileAllocated} managed bytes.");
 #endif
 
         const int measurements = 100_000;
-        _ = PlayerWorkspaceBounds.Measure(400, 800, 12, 14);
+        double warmBounds = 0;
+        for (int i = 0; i < 20_000; i++)
+            warmBounds += PlayerWorkspaceBounds.Measure(320 + i % 1600, 320 + i % 800, 12, 14).Width;
+        Require(warmBounds > 0, "Invalid bounds warmup.");
         long start = Stopwatch.GetTimestamp();
         long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
         double sum = 0;
         for (int i = 0; i < measurements; i++)
             sum += PlayerWorkspaceBounds.Measure(320 + i % 1600, 320 + i % 800, 12, 14).Width;
         long allocated = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
-        Require(allocated == 0 && sum > 0, "Workspace geometry allocated on resize.");
+        Require(allocated == 0 && sum > 0, $"Workspace geometry allocated {allocated} bytes on resize.");
         Console.WriteLine($"OK: workspace Back, drafts and scroll restoration. {measurements:N0} geometry measurements in " +
             $"{Stopwatch.GetElapsedTime(start).TotalMilliseconds:F2} ms, {allocated} managed bytes.");
     }
