@@ -1,3 +1,5 @@
+using Laveyana.Audio.Analysis.Rhythm;
+
 namespace Laveyana.Audio.Playback;
 
 /// <summary>
@@ -159,7 +161,7 @@ internal static class RhythmGridRefinement
         }
         // Keep the original result on invariant failure. Never publish an
         // invalid grid to the mixer/cache.
-        return TrackRhythmAnalyzer.IsValid(refined, totalFrames) ? refined : grid;
+        return RhythmAnalyzer.IsValid(refined, totalFrames) ? refined : grid;
     }
 
     private static bool TryStableTempo(ReadOnlySpan<long> beats, double nominal, out double bpm)

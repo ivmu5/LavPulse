@@ -1,3 +1,5 @@
+using Laveyana.Audio.Analysis.Rhythm;
+
 namespace Laveyana.Audio.Playback;
 
 /// <summary>Local clock inferred from confirmed beat coordinates, not rounded tempo bins.
@@ -169,6 +171,6 @@ internal static class RhythmPhaseClock
             BeatEstimates = merged,
             PredictedBeatFrames = merged.Select(e => e.Frame).ToArray()
         };
-        return TrackRhythmAnalyzer.IsValid(result, totalFrames) ? result : grid;
+        return RhythmAnalyzer.IsValid(result, totalFrames) ? result : grid;
     }
 }

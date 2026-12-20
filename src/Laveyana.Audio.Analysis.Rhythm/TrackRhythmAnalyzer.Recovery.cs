@@ -1,6 +1,8 @@
-namespace Laveyana.Audio.Playback;
+using Laveyana.Audio.Playback;
 
-public static partial class TrackRhythmAnalyzer
+namespace Laveyana.Audio.Analysis.Rhythm;
+
+public static partial class RhythmAnalyzer
 {
     // A partially successful long phase lock must not prevent local retries in
     // its uncovered regions. Only fully contained, independently supported,

@@ -1,3 +1,5 @@
+using Laveyana.Audio.Analysis.Rhythm;
+
 using Laveyana.Audio.Playback;
 
 internal static partial class Program
@@ -39,7 +41,7 @@ internal static partial class Program
         }
         var original = Grid(right);
         var result = RhythmPhaseClock.PredictGaps(original, total, default);
-        Require(TrackRhythmAnalyzer.IsValid(result, total) &&
+        Require(RhythmAnalyzer.IsValid(result, total) &&
             result.BeatFrames.SequenceEqual(original.BeatFrames) &&
             result.Sections.SequenceEqual(original.Sections) &&
             result.BeatEstimates.Count(e => !e.Confirmed) == 32 &&
@@ -81,7 +83,7 @@ internal static partial class Program
         const double rate = 100;
         const int stride = 200;
         double Spacing(double position, double[] bpm, int first = 0, int end = 2) =>
-            TrackRhythmAnalyzer.NextBeatSpacing(position, bpm, stride, first, end, rate);
+            RhythmAnalyzer.NextBeatSpacing(position, bpm, stride, first, end, rate);
 
         Require(Math.Abs(Spacing(175, [120, 120]) - 50) < 1e-10 &&
             Math.Abs(Spacing(-25, [120, 120]) - 50) < 1e-10 &&

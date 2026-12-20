@@ -143,6 +143,7 @@ public sealed partial class MainPage : ContentPage
         {
             try
             {
+                SampleVisualDelay();
                 UpdatePositions();
                 ProcessSystemTrackRequests();
                 SamplePlaybackDiagnostics();
@@ -158,7 +159,8 @@ public sealed partial class MainPage : ContentPage
         };
         ApplyEqualizer(_equalizer);
         ApplySettings(_settings, save: false);
-        _computePressureWorker = Task.Run(() => MonitorComputePressureAsync(_lifetime.Token));
+        if (_experimentalComputePressure)
+            _computePressureWorker = Task.Run(() => MonitorComputePressureAsync(_lifetime.Token));
     }
 
 }

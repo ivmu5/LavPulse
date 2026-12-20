@@ -1,3 +1,5 @@
+using Laveyana.Audio.Analysis.Rhythm;
+
 using Laveyana.Audio.Playback;
 
 internal static partial class Program
@@ -39,7 +41,7 @@ internal static partial class Program
         var energy = MakeEnergy(true);
         var refined = RhythmGridRefinement.Refine(grid, energy, hop, total, default);
         double expected = 120d * PlaybackFormat.SampleRate / period;
-        Require(TrackRhythmAnalyzer.IsValid(refined, total) &&
+        Require(RhythmAnalyzer.IsValid(refined, total) &&
             Math.Abs(refined.Bpm - expected) < 1e-8 &&
             Math.Abs(refined.Sections[0].Bpm - expected) < 1e-8 &&
             refined.Sections[0].SubdivisionFactor == 1 &&
@@ -53,7 +55,7 @@ internal static partial class Program
         var slow = RhythmGridRefinement.Refine(grid, MakeEnergy(false), hop, total, default);
         Require(slow.BeatFrames.SequenceEqual(beats) &&
             Math.Abs(slow.Bpm - expected / 2) < 1e-8 &&
-            TrackRhythmAnalyzer.IsValid(slow, total),
+            RhythmAnalyzer.IsValid(slow, total),
             "Hi-hat subdivisions alone promoted the octave or stable BPM remained quantized.");
 
         var quiet = energy.Select(e => new RhythmEnergy(e.Low * .01f, e.Mid * .01f, e.High * .01f)).ToArray();

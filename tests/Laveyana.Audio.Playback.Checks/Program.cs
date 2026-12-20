@@ -76,6 +76,7 @@ internal static partial class Program
             CheckWaveformPreferences();
             CheckWaveformDrawing();
 #endif
+            CheckWaveformModule();
             await CheckWaveformDetailAsync(directory);
             CheckRenderMetrics();
             CheckPlaybackUiDiagnostics(directory);
@@ -99,6 +100,7 @@ internal static partial class Program
             await CheckCompactAnalysisPassAsync();
             CheckMp3AudioInfo();
             MusicProfileChecks.Run();
+            CheckRhythmFacade();
             CheckRhythmContinuity();
             CheckLinearLagDots();
             CheckDiscretePhaseCosts();

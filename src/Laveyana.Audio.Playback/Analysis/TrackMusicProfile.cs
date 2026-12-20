@@ -2,7 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace Laveyana.Audio.Playback;
 
-public sealed record TrackKeySection(long StartFrame, long EndFrame, TrackMusicalKey? Key);
 public sealed record TrackEnergyPoint(long StartFrame, long EndFrame, float Energy, float BassShare, float AttacksPerSecond);
 public enum MusicSectionKind { Silence, Intro, Outro, BuildUp, Breakdown, HighEnergy, Steady }
 public sealed record TrackMusicSection(long StartFrame, long EndFrame, MusicSectionKind Kind, float Energy);

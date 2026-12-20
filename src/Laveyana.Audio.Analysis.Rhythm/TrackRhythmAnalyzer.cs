@@ -1,10 +1,12 @@
-namespace Laveyana.Audio.Playback;
+using Laveyana.Audio.Playback;
+
+namespace Laveyana.Audio.Analysis.Rhythm;
 
 /// <summary>
 /// Detects 10 ms percussive attacks, estimates tempo in short overlapping windows, smooths
 /// tempo changes and locks each beat to nearby measured onsets. All work is off the UI thread.
 /// </summary>
-public static partial class TrackRhythmAnalyzer
+public static partial class RhythmAnalyzer
 {
     private const double MinimumBpm = 40;
     private const double MaximumBpm = 240;
@@ -95,29 +97,13 @@ public static partial class TrackRhythmAnalyzer
         return true;
     }
 
-    /// <summary>
-    /// Supports synthetic/test waveforms and manually provided analysis. Regular MP3 scanning
-    /// uses the much finer, independent 100 Hz PCM energy envelope instead.
-    /// </summary>
-    public static TrackBeatGrid Analyze(TrackWaveform waveform) => Analyze(waveform, default);
-
-    /// <summary>Analyzes a saved or synthetic waveform with cooperative cancellation.</summary>
-    public static TrackBeatGrid Analyze(TrackWaveform waveform, CancellationToken token)
-    {
-        ArgumentNullException.ThrowIfNull(waveform);
-        token.ThrowIfCancellationRequested();
-        var energy = new RhythmEnergy[waveform.Points.Count];
-        for (int i = 0; i < energy.Length; i++)
-        {
-            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
-            var point = waveform.Points[i];
-            energy[i] = new(point.Low, point.Mid, point.High);
-        }
-        return AnalyzeEnergy(energy, waveform.FramesPerPoint, waveform.TotalFrames, token);
-    }
+    /// <summary>Analyzes averaged band energy in 48 kHz PCM frame coordinates.</summary>
+    public static TrackBeatGrid AnalyzeEnergy(IReadOnlyList<RhythmEnergy> energy, int framesPerHop,
+        long totalFrames, CancellationToken cancellationToken = default) =>
+        AnalyzeEnergy(energy, framesPerHop, totalFrames, cancellationToken, null);
 
     internal static TrackBeatGrid AnalyzeEnergy(IReadOnlyList<RhythmEnergy> energy, int framesPerHop,
-        long totalFrames, CancellationToken cancellationToken = default, TrackRhythmTrace? trace = null)
+        long totalFrames, CancellationToken cancellationToken, TrackRhythmTrace? trace)
     {
         ArgumentNullException.ThrowIfNull(energy);
         cancellationToken.ThrowIfCancellationRequested();

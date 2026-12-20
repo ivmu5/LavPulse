@@ -1,6 +1,8 @@
-namespace Laveyana.Audio.Playback;
+using Laveyana.Audio.Playback;
 
-public static partial class TrackRhythmAnalyzer
+namespace Laveyana.Audio.Analysis.Rhythm;
+
+public static partial class RhythmAnalyzer
 {
     // Preserve every accepted original region. Only retry rejected regions in
     // short independent blocks, using stronger confidence and the same support gate.
