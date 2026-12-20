@@ -68,7 +68,7 @@ public sealed partial class MainPage
         if(_closed||files.Count==0) return;
         var options=new List<string>{PlayNow,NextQueue,RemoveQueue,ClearDerived,Rescan,RemoveCatalog};
         if(files.Count!=1) options.Remove(PlayNow);
-        if(files.Count==1 && files[0].LocalPath is not null) options.InsertRange(0,[EditTrack,TrackArtists,TrackInfo]);
+        if(files.Count==1 && files[0].LocalPath is not null) options.InsertRange(0,new[] { EditTrack,TrackArtists,TrackInfo });
 #if WINDOWS
         if(files.Count==1 && files[0].LocalPath is not null) options.Insert(0,OpenLocation);
 #endif
@@ -110,8 +110,8 @@ public sealed partial class MainPage
         if(files.Any(InQueue)) options.Add(RemoveQueue);
         if(selections.All(s=>s.Local))
         {
-            options.AddRange([ClearDerived,Rescan,RemoveCatalog,RemoveStorage]);
-            if(files.Count==1) { options.InsertRange(0,[EditTrack,TrackArtists,TrackInfo,PlayNow]); }
+            options.AddRange(new[] { ClearDerived,Rescan,RemoveCatalog,RemoveStorage });
+            if(files.Count==1) { options.InsertRange(0,new[] { EditTrack,TrackArtists,TrackInfo,PlayNow }); }
             if(files.Count>0) options.Insert(0,NextQueue);
         }
 #if WINDOWS
@@ -172,11 +172,11 @@ public sealed partial class MainPage
     {
         switch(action)
         {
-            case ListSwipeAction.PlayNext: await PlayNextAsync([file]); break;
+            case ListSwipeAction.PlayNext: await PlayNextAsync(new[] { file }); break;
             case ListSwipeAction.RemoveFromQueue: await RemoveQueueTrackAsync(file); break;
-            case ListSwipeAction.ClearAnalysis: await ChangeStoredFilesAsync([file],ClearDerived); break;
-            case ListSwipeAction.Rescan: await ChangeStoredFilesAsync([file],Rescan); break;
-            case ListSwipeAction.RemoveFromStorage: await ChangeStoredFilesAsync([file],RemoveStorage); break;
+            case ListSwipeAction.ClearAnalysis: await ChangeStoredFilesAsync(new[] { file },ClearDerived); break;
+            case ListSwipeAction.Rescan: await ChangeStoredFilesAsync(new[] { file },Rescan); break;
+            case ListSwipeAction.RemoveFromStorage: await ChangeStoredFilesAsync(new[] { file },RemoveStorage); break;
             case ListSwipeAction.AddToQueue: break;
         }
     });
@@ -184,7 +184,7 @@ public sealed partial class MainPage
     private async Task ExecuteLibrarySwipeAsync(TrackLibrarySelection selection,ListSwipeAction action)
     {
         if(action==ListSwipeAction.AddToQueue) { await ImportLibrarySelectionAsync(selection,true); return; }
-        var files=await SelectionFilesAsync([selection]);
+        var files=await SelectionFilesAsync(new[] { selection });
         if(action==ListSwipeAction.PlayNext)
         {
             await ImportLibrarySelectionAsync(selection,true);

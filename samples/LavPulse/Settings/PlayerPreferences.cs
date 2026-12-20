@@ -53,6 +53,8 @@ internal static class PlayerPreferences
             FadeOutMilliseconds = Math.Clamp(ReadSetting("fade-out-ms", defaults.FadeOutMilliseconds), 0, 3000),
             CrossfadeMilliseconds = Math.Clamp(ReadSetting("crossfade-ms", defaults.CrossfadeMilliseconds), 0, 12000),
             VisualDelayMilliseconds = Math.Clamp(ReadSetting("visual-delay-ms", defaults.VisualDelayMilliseconds), 0, 1500),
+            VisualDelayMode = (VisualDelayMode)Math.Clamp(ReadSetting("visual-delay-mode", (int)defaults.VisualDelayMode), 0, (int)VisualDelayMode.Off),
+            VisualDelayCorrectionMilliseconds = Math.Clamp(ReadSetting("visual-delay-correction-ms", defaults.VisualDelayCorrectionMilliseconds), -1500, 1500),
             AutoMix = ReadSetting("automix", defaults.AutoMix),
             NormalizeLoudness = ReadSetting("normalize-loudness", defaults.NormalizeLoudness),
             StorageDirectory = ReadSetting("library-storage-requested", defaults.StorageDirectory),
@@ -117,6 +119,8 @@ internal static class PlayerPreferences
         Write("fade-out-ms", settings.FadeOutMilliseconds);
         Write("crossfade-ms", settings.CrossfadeMilliseconds);
         Write("visual-delay-ms", settings.VisualDelayMilliseconds);
+        Write("visual-delay-mode", (int)settings.VisualDelayMode);
+        Write("visual-delay-correction-ms", settings.VisualDelayCorrectionMilliseconds);
         Write("automix", settings.AutoMix);
         Write("normalize-loudness", settings.NormalizeLoudness);
         Write("library-storage-requested", settings.StorageDirectory);

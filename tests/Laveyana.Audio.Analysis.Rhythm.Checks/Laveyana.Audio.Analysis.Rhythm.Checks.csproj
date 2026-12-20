@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj" />
+    <Compile Include="../Laveyana.Audio.Playback.Checks/Checks/RhythmReportReplay.Metrics.cs" Link="Checks/RhythmReportReplay.Metrics.cs" />
     <Compile Include="../Laveyana.Audio.Playback.Checks/Checks/RhythmContinuityChecks.cs" Link="Checks/RhythmContinuityChecks.cs" />
     <Compile Include="../Laveyana.Audio.Playback.Checks/Checks/Program.RhythmLags.cs" Link="Checks/Program.RhythmLags.cs" />
     <Compile Include="../Laveyana.Audio.Playback.Checks/Checks/Program.PhaseCosts.cs" Link="Checks/Program.PhaseCosts.cs" />
