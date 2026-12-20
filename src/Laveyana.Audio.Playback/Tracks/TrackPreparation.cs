@@ -127,7 +127,14 @@ public sealed partial class TrackPreparation(string cacheDirectory)
         {
             if (source.CanSeek && (Path.GetExtension(file.Name).ToLowerInvariant() is ".ogg" or ".oga"))
             {
-                try { source.Position = 0; return VorbisSampleDecoder.ReadTags(source, fallback); }
+                try
+                {
+                    source.Position = 0;
+                    var vorbisTags = VorbisSampleDecoder.ReadTags(source);
+                    return new TrackMetadata(string.IsNullOrWhiteSpace(vorbisTags.Title) ? fallback : vorbisTags.Title,
+                        string.IsNullOrWhiteSpace(vorbisTags.Artist) ? null : vorbisTags.Artist, ReadOnlyMemory<byte>.Empty)
+                    { Album = string.IsNullOrWhiteSpace(vorbisTags.Album) ? null : vorbisTags.Album, TitleFromFileName = string.IsNullOrWhiteSpace(vorbisTags.Title) };
+                }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or NotSupportedException)
                 { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }

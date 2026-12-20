@@ -41,12 +41,10 @@ internal sealed class VorbisSampleDecoder : IMp3SampleDecoder
 
     public void Dispose() => _reader.Dispose();
 
-    public static TrackMetadata ReadTags(Stream source, string fallback)
+    public static (string? Title, string? Artist, string? Album) ReadTags(Stream source)
     {
         using var reader = new VorbisReader(source, closeOnDispose: false);
         var tags = reader.Tags;
-        return new TrackMetadata(string.IsNullOrWhiteSpace(tags.Title) ? fallback : tags.Title,
-            string.IsNullOrWhiteSpace(tags.Artist) ? null : tags.Artist, ReadOnlyMemory<byte>.Empty)
-        { Album = string.IsNullOrWhiteSpace(tags.Album) ? null : tags.Album, TitleFromFileName = string.IsNullOrWhiteSpace(tags.Title) };
+        return (tags.Title, tags.Artist, tags.Album);
     }
 }

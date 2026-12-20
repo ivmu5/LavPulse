@@ -88,7 +88,10 @@
         "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmContinuityChecks.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/Program.RhythmLags.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/Program.PhaseCosts.cs",
-        "tests/Laveyana.Audio.Playback.Checks/Checks/AuditFirChecks.cs"
+        "tests/Laveyana.Audio.Playback.Checks/Checks/AuditFirChecks.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmReportReplay.Metrics.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/BeatGridPhaseClockChecks.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/BeatGridRefinementChecks.cs"
       ],
       "diagnosticTags": [
         "BPM",
@@ -101,6 +104,32 @@
         "spectral flux"
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Rhythm.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.decoding",
+      "assembly": "Laveyana.Audio.Decoding",
+      "roots": [
+        "src/Laveyana.Audio.Decoding",
+        "tests/Laveyana.Audio.Decoding.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Decoding/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "diagnosticTags": [
+        "MP3",
+        "WAV",
+        "Vorbis",
+        "resampling",
+        "PCM16",
+        "normalization",
+        "decoder"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Decoding.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
