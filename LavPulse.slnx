@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Laveyana.Audio/Laveyana.Audio.csproj" />
     <Project Path="src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
+    <Project Path="src/Laveyana.Audio.Analysis.Loudness/Laveyana.Audio.Analysis.Loudness.csproj" />
     <Project Path="src/LavPulse.Controls/LavPulse.Controls.csproj" />
     <Project Path="src/LavPulse.Controls/LavPulse.Controls.Android.csproj" />
   </Folder>
@@ -13,5 +14,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj" />
+    <Project Path="tests/Laveyana.Audio.Analysis.Loudness.Checks/Laveyana.Audio.Analysis.Loudness.Checks.csproj" />
   </Folder>
 </Solution>
