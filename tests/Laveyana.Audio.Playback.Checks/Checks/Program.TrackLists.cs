@@ -26,6 +26,26 @@ internal static partial class Program
             QueueViewport.CanFollow(null, last, 0),
             "Renewed interaction, independent editor delay and disabled return must be respected.");
 
+        Require(QueueViewport.CanFollow(null, last, 3, paused: true) &&
+            !QueueViewport.CanFollow(last, last + 20 * Stopwatch.Frequency, 3, paused: true),
+            "Hover interrupted ordinary following or allowed a suspended return.");
+        long exit = last + 20 * Stopwatch.Frequency;
+        long? restart = QueueViewport.ResumeAfterPresence(last, exit);
+        Require(QueueViewport.ResumeAfterPresence(null, exit) is null && restart == exit &&
+            !QueueViewport.CanFollow(restart, exit + 2 * Stopwatch.Frequency, 3) &&
+            QueueViewport.CanFollow(restart, exit + 3 * Stopwatch.Frequency, 3),
+            "Leaving the queue did not restart a full interval after manual scrolling.");
+        long reexit = exit + 2 * Stopwatch.Frequency;
+        Require(!QueueViewport.CanFollow(restart, reexit, 3, paused: true) &&
+            !QueueViewport.CanFollow(QueueViewport.ResumeAfterPresence(restart, reexit), reexit + Stopwatch.Frequency, 3) &&
+            !QueueViewport.CanFollow(restart, reexit + 60 * Stopwatch.Frequency, 0),
+            "Re-entry or disabled return was ignored.");
+        Require(QueueViewport.HasScrollEvidence(true, null, exit) &&
+            QueueViewport.HasScrollEvidence(false, exit, exit + Stopwatch.Frequency / 4) &&
+            !QueueViewport.HasScrollEvidence(false, exit, exit + Stopwatch.Frequency) &&
+            !QueueViewport.HasScrollEvidence(false, null, exit),
+            "Input evidence did not distinguish idle layout changes and recent inertia.");
+
         const int rowHeight = TrackListLayout.RowHeight;
         const int stride = TrackListLayout.Stride;
         const int viewport = 236;
