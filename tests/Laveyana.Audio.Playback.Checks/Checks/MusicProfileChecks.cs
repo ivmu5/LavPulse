@@ -68,8 +68,6 @@ internal static class MusicProfileChecks
             "Duplicate downbeat passed profile validation.");
         Require(!(profile with{LocalKeyVersion=int.MaxValue}).IsValid(waveform.TotalFrames),
             "Unknown future profile version passed validation.");
-        Require(!(a with{ShortTerm=[a.ShortTerm[0],a.ShortTerm[0]]}).IsValid(288000),
-            "Duplicate loudness timestamp passed validation.");
         Require(ReferenceEquals(profile,TrackMusicProfileAnalyzer.Derive(waveform,profile)),
             "A current derived profile was recomputed.");
         var key=new TrackMusicalKey(9,MusicalMode.Minor,.8f,.9f,.2f,8,10);

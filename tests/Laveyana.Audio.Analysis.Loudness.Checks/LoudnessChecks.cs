@@ -57,6 +57,9 @@ internal static class LoudnessChecks
         Require(bounded.SamplePeakDbfs == 0f && bounded.IntegratedLufs is null,
             "Nonfinite or out-of-range PCM was not normalized.");
 
+        Require(!(a with{ShortTerm=[a.ShortTerm[0],a.ShortTerm[0]]}).IsValid(288000),
+            "Duplicate loudness timestamp passed validation.");
+
         var restored = JsonSerializer.Deserialize<TrackLoudness>(JsonSerializer.Serialize(a));
         Require(restored is not null && restored.IntegratedLufs == a.IntegratedLufs &&
             restored.SamplePeakDbfs == a.SamplePeakDbfs && restored.LoudnessRange == a.LoudnessRange &&
