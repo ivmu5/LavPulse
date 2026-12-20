@@ -94,10 +94,39 @@ internal static partial class Program
         await session.ClearAsync(DiagnosticCategory.Error, default);
         Require(!File.Exists(log) && (await session.InspectAsync(selection, default)).Events == 0, "Cleared events remained accessible.");
         await CheckDiagnosticFailureSourcesAsync(directory);
+        await CheckCombinedDiagnosticArchiveAsync(directory);
         await CheckDiagnosticRecoveryAsync(directory);
         await CheckDiagnosticCaptureLimitAsync(directory);
         CheckDiagnosticAnomalyWindows();
         Console.WriteLine("OK: diagnostic modes, priority, metadata, atomic export and cancellation, hashes, privacy, capture bounds, recovery and cleanup.");
+    }
+
+    private static async Task CheckCombinedDiagnosticArchiveAsync(string directory)
+    {
+        string evidence = Path.Combine(directory, "unified-test-evidence.zip");
+        using (var trackZip = ZipFile.Open(evidence, ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(trackZip.CreateEntry("README.txt").Open()))
+            writer.Write("existing track report format");
+        var journal = new DiagnosticSession(Path.Combine(directory, "combined-journal"), "test", new(DiagnosticLevel.Basic));
+        journal.Record(DiagnosticCategory.Interface, "page.opened");
+        await journal.DisposeAsync();
+        foreach (bool withJournal in new[] { false, true })
+        {
+            string path = Path.Combine(directory, $"combined-{withJournal}.zip");
+            await journal.ExportAsync(path, new(withJournal ? DiagnosticCategory.Interface : DiagnosticCategory.None),
+                default, trackEvidence: evidence);
+            using var zip = ZipFile.OpenRead(path);
+            using var manifest = JsonDocument.Parse(zip.GetEntry("manifest.json")!.Open());
+            var root = manifest.RootElement;
+            Require(root.GetProperty("records").GetInt32() == (withJournal ? 1 : 0) &&
+                root.GetProperty("includesTrackEvidence").GetBoolean() &&
+                !root.GetProperty("includesOriginalAudio").GetBoolean() &&
+                (zip.GetEntry("events/Interface.jsonl") is not null) == withJournal,
+                "Combined or track-only archive included the wrong data.");
+            using var nested = zip.GetEntry("analyzer/track-report.zip")!.Open();
+            Require(SHA256.HashData(nested).SequenceEqual(SHA256.HashData(File.ReadAllBytes(evidence))),
+                "Unified export changed the standalone track report bytes.");
+        }
     }
 
     private static async Task CheckDiagnosticFailureSourcesAsync(string directory)
