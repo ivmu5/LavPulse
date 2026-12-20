@@ -7,7 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Laveyana.Audio/Laveyana.Audio.csproj" />
-    <ProjectReference Include="../Laveyana.Audio.Decoding/Laveyana.Audio.Decoding.csproj" />
     <InternalsVisibleTo Include="Laveyana.Audio.Playback" />
     <InternalsVisibleTo Include="Laveyana.Audio.Playback.Checks" />
     <InternalsVisibleTo Include="Laveyana.Audio.Caching.Checks" />

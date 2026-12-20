@@ -6,7 +6,7 @@ Managed MP3 (NLayer 3.0.1), RIFF/WAV PCM and IEEE float, and Ogg Vorbis (NVorbis
 
 - `AudioDecoder.OpenMp3/OpenWave/OpenVorbis(Stream)` selects an explicit managed format and returns a disposable `IDecodedAudioSource`. Provide a readable, seekable encoded stream at its start and keep it available for the decoder lifetime. Dispose the decoder before disposing the source. It is not a real-time output callback.
 - `Read(Span<float>)` returns complete interleaved stereo frames, not sample count; only writes returned samples. Empty or one-float destination does not advance source. Native metadata is exposed separately from output rate; resampling, anti-aliasing, clipping, end-of-stream and disposal semantics are preserved.
-- `Pcm16.Encode/Decode` preserve the existing conversion and bounds rules. Pcm16 retains its old namespace and is forwarded by Playback.
+- `Pcm16.Encode/Decode` preserve the existing conversion and bounds rules. Pcm16 lives in the shared Audio core, retains its old namespace and is forwarded by both Decoding and Playback.
 - Codec-specific raw Vorbis tags are mapped to TrackMetadata by Playback; platform decoder admission/fallback and track-level analysis remain Playback responsibilities. Raw PCM recording and read-ahead belong to Laveyana.Audio.Caching; Playback still manages cache-file lifetimes.
 
 ## Development

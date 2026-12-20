@@ -1,6 +1,6 @@
 # Laveyana.Audio.Caching
 
-Raw PCM16 recording, file-backed PCM playback, bounded read-ahead and a source-frame seek cursor. Depends on Laveyana.Audio for the canonical format/source contract and Laveyana.Audio.Decoding for the existing PCM16 converter. No Playback, MAUI or track metadata dependency. Existing LavPulse license applies.
+Raw PCM16 recording, file-backed PCM playback, bounded read-ahead and a source-frame seek cursor. Depends only on Laveyana.Audio for the canonical format, source contract and PCM16 converter. No codec package, Decoding, Playback, MAUI or track metadata dependency. Existing LavPulse license applies.
 
 ## Contract
 
