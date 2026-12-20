@@ -126,7 +126,7 @@ public sealed partial class MainPage
 #endif
             _worker ?? Task.CompletedTask, _coverAnimation ?? Task.CompletedTask, _analysisWorker,
             _restoreQueue ?? Task.CompletedTask, AwaitImportSavesAsync(), _pendingBeatWrites, _libraryNotificationScan,
-            _computePressureWorker, _visualDelaySample
+            _computePressureWorker, _archivePackingWorker, _visualDelaySample
 #if WINDOWS
             , _reportExportWorker
 #endif

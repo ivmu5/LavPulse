@@ -29,10 +29,10 @@ public sealed partial class PlayerSettingsPanel
         });
         foreach (var (id, name, group) in Sections)
         {
-            if (id == SettingsSection.Diagnostics && _diagnostics is null) continue;
+            if (id == SettingsSection.Diagnostics) continue;
             if (group is not null) _sectionNavigation.NavigationItem(GroupHeading(group, id));
             _sectionNavigation.Section(id, name, () => BuildAdaptiveSection(id), CommitSectionNumbers,
-                preferRetention: id == SettingsSection.Diagnostics);
+                preferRetention: id == SettingsSection.Reports);
         }
         if (!string.IsNullOrWhiteSpace(appVersion))
         {
