@@ -13,6 +13,7 @@
     <ProjectReference Include="../Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj" />
     <ProjectReference Include="../Laveyana.Audio.Decoding/Laveyana.Audio.Decoding.csproj" />
     <ProjectReference Include="../Laveyana.Audio.Caching/Laveyana.Audio.Caching.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj" />
     <InternalsVisibleTo Include="Laveyana.Audio.Playback.Checks" />
     <InternalsVisibleTo Include="Laveyana.LavPulse" />
     <InternalsVisibleTo Include="Laveyana.LavPulse.Controls" />

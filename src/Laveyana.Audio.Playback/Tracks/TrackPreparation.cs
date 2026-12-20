@@ -1,3 +1,5 @@
+using Laveyana.Audio.Metadata;
+
 namespace Laveyana.Audio.Playback;
 
 /// <summary>Prepares seekable PCM and a display waveform from supported audio.</summary>
@@ -105,7 +107,7 @@ public sealed partial class TrackPreparation(string cacheDirectory)
         {
             using var source = File.OpenRead(path);
             var decoded = DecodeWaveform(source, Path.GetExtension(path), null, null, token, parallelKey: parallelKey);
-            return (decoded.Waveform, TrackFile.IsMp3(path) ? Mp3AudioInfoReader.Read(source, token) : decoded.Info);
+            return (decoded.Waveform, TrackFile.IsMp3(path) ? AudioMetadataReader.ReadMp3AudioInfo(source, token) : decoded.Info);
         }, token);
 
     /// <summary>Reanalyzes an explicitly reported MP3 with full diagnostic trace,
@@ -117,34 +119,9 @@ public sealed partial class TrackPreparation(string cacheDirectory)
             var trace = new TrackRhythmTrace();
             var decoded = DecodeWaveform(source, Path.GetExtension(path), null, null, token, trace);
             return new TrackDiagnosticSnapshot(decoded.Waveform,
-                TrackFile.IsMp3(path) ? Mp3AudioInfoReader.Read(source, token) : decoded.Info, trace);
+                TrackFile.IsMp3(path) ? AudioMetadataReader.ReadMp3AudioInfo(source, token) : decoded.Info, trace);
         }, token);
 
     private static TrackMetadata ReadTags(TrackFile file, Stream source)
-    {
-        string fallback = Path.GetFileNameWithoutExtension(file.Name);
-        if (!TrackFile.IsMp3(file.Name))
-        {
-            if (source.CanSeek && (Path.GetExtension(file.Name).ToLowerInvariant() is ".ogg" or ".oga"))
-            {
-                try
-                {
-                    source.Position = 0;
-                    var vorbisTags = VorbisSampleDecoder.ReadTags(source);
-                    return new TrackMetadata(string.IsNullOrWhiteSpace(vorbisTags.Title) ? fallback : vorbisTags.Title,
-                        string.IsNullOrWhiteSpace(vorbisTags.Artist) ? null : vorbisTags.Artist, ReadOnlyMemory<byte>.Empty)
-                    { Album = string.IsNullOrWhiteSpace(vorbisTags.Album) ? null : vorbisTags.Album, TitleFromFileName = string.IsNullOrWhiteSpace(vorbisTags.Title) };
-                }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or NotSupportedException)
-                { System.Diagnostics.Debug.WriteLine(ex.Message); }
-            }
-            return new TrackMetadata(fallback, null, ReadOnlyMemory<byte>.Empty) { TitleFromFileName = true };
-        }
-        var tags = Mp3Tags.Read(source);
-        return new TrackMetadata(tags.Title ?? Path.GetFileNameWithoutExtension(file.Name), tags.Artist, tags.Artwork ?? [])
-        {
-            Album = tags.Album,
-            TitleFromFileName = string.IsNullOrWhiteSpace(tags.Title)
-        };
-    }
+        => AudioMetadataReader.ReadDisplayTags(source, file.Name);
 }

@@ -166,6 +166,36 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Caching.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.metadata",
+      "assembly": "Laveyana.Audio.Metadata",
+      "roots": [
+        "src/Laveyana.Audio.Metadata",
+        "tests/Laveyana.Audio.Metadata.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Metadata/MODULE.md",
+      "dependencies": [],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "relatedFiles": [
+        "src/Laveyana.Audio.Playback/Tracks/TrackPreparation.cs",
+        "src/Laveyana.Audio.Playback/Tracks/TrackPreparation.Decoding.cs"
+      ],
+      "diagnosticTags": [
+        "ID3",
+        "APIC",
+        "artwork",
+        "album",
+        "MP3 header",
+        "bitrate",
+        "VBR",
+        "Vorbis tags",
+        "metadata"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Metadata.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }

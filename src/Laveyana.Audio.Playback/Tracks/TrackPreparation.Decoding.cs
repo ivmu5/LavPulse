@@ -1,4 +1,5 @@
 using Laveyana.Audio.Caching;
+using Laveyana.Audio.Metadata;
 
 namespace Laveyana.Audio.Playback;
 
@@ -32,7 +33,7 @@ public sealed partial class TrackPreparation
         }
 
         var audioInfo = TrackFile.IsMp3(file.Name)
-            ? analysis?.Info ?? Mp3AudioInfoReader.Read(source, token) : decoded.Info ?? analysis?.Info;
+            ? analysis?.Info ?? AudioMetadataReader.ReadMp3AudioInfo(source, token) : decoded.Info ?? analysis?.Info;
         token.ThrowIfCancellationRequested();
         return new CachedTrack(file.Name, pcmPath, waveform, metadata, audioInfo);
     }
