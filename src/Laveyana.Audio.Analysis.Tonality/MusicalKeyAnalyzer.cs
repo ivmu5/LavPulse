@@ -1,12 +1,13 @@
 using Laveyana.Audio;
+using Laveyana.Audio.Playback;
 using System.Numerics;
 
-namespace Laveyana.Audio.Playback;
+namespace Laveyana.Audio.Analysis.Tonality;
 
 /// <summary>Streaming chroma estimator. An independent FFT of each ~0.68 s interval
 /// uses packed stereo (no cancellation of anti-phase channels). Only a bounded
 /// window and a 12-bin aggregate are retained. No second decode or PCM copy.</summary>
-internal sealed class MusicalKeyAnalyzer
+public sealed class MusicalKeyAnalyzer
 {
     private const int Size = 8192;
     private const int Decimation = 4;
