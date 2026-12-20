@@ -38,6 +38,7 @@
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
     <Compile Include="../Laveyana.Audio.Analysis.Loudness.Checks/LoudnessChecks.cs" Link="Checks/LoudnessChecks.cs" />
     <Compile Include="../Laveyana.Audio.Analysis.Tonality.Checks/MusicalKeyChecks.cs" Link="Checks/MusicalKeyChecks.cs" />
+    <Compile Include="../Laveyana.Audio.Analysis.Waveform.Checks/WaveformChecks.cs" Link="Checks/WaveformChecks.cs" />
     <Compile Include="../../samples/LavPulse/Diagnostics/DiagnosticSession*.cs" />
     <Compile Include="../../samples/LavPulse/Pages/Player/WorkspaceBackNavigation.cs" Link="WorkspaceBackNavigation.cs" />
     <Compile Include="../../samples/LavPulse/Pages/Player/PlayerForwardHistory.cs" Link="PlayerForwardHistory.cs" />

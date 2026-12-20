@@ -47,6 +47,28 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Tonality.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.analysis.waveform",
+      "assembly": "Laveyana.Audio.Analysis.Waveform",
+      "roots": [
+        "src/Laveyana.Audio.Analysis.Waveform",
+        "tests/Laveyana.Audio.Analysis.Waveform.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Analysis.Waveform/MODULE.md",
+      "dependencies": [],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "diagnosticTags": [
+        "waveform",
+        "peak",
+        "band filter",
+        "PCM16 detail",
+        "compaction"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Waveform.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }

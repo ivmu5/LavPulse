@@ -106,6 +106,8 @@ jobs:
         run: dotnet run --project tests/Laveyana.Audio.Analysis.Loudness.Checks -c Release
       - name: Standalone tonality module checks
         run: dotnet run --project tests/Laveyana.Audio.Analysis.Tonality.Checks -c Release
+      - name: Standalone waveform module checks
+        run: dotnet run --project tests/Laveyana.Audio.Analysis.Waveform.Checks -c Release
       - run: dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release
       - name: Build the performance benchmarks
         if: github.event_name == 'workflow_dispatch'
