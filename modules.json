@@ -131,6 +131,37 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Decoding.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.caching",
+      "assembly": "Laveyana.Audio.Caching",
+      "roots": [
+        "src/Laveyana.Audio.Caching",
+        "tests/Laveyana.Audio.Caching.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Caching/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj",
+        "src/Laveyana.Audio.Decoding/Laveyana.Audio.Decoding.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "relatedFiles": [
+        "src/Laveyana.Audio/CanonicalPcmFormat.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.PcmPrefetch.cs"
+      ],
+      "diagnosticTags": [
+        "PCM cache",
+        "PCM recording",
+        "prefetch",
+        "read-ahead",
+        "starvation",
+        "seek",
+        "buffering"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Caching.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }

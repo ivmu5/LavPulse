@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using Laveyana.Audio.Caching;
 
 namespace Laveyana.Audio.Playback;
 
@@ -104,7 +104,7 @@ public sealed partial class TrackPreparation
         long frames = 0;
         using (var pcm = new FileStream(pcmPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024))
         {
-            var recording = new RecordingSource(decoder, pcm);
+            var recording = PcmCache.Record(decoder, pcm);
             if (waveform is null) return TrackWaveform.Analyze(recording, token, trace, parallelKey);
 
             var buffer = new float[4096 * PlaybackFormat.Channels];
@@ -124,28 +124,4 @@ public sealed partial class TrackPreparation
         return TrackWaveform.Analyze(recorded, token, trace, parallelKey);
     }
 
-    /// <summary>Writes the same samples used by the waveform analysis to the PCM cache.</summary>
-    private sealed class RecordingSource(Mp3PcmSource source, Stream output) : IPcmSource
-    {
-        private short[] _buffer = [];
-
-        public int SampleRate => source.SampleRate;
-
-        /// <summary>Records the decoded frames while passing them through to waveform analysis.</summary>
-        public int Read(Span<float> destination)
-        {
-            int frames = source.Read(destination);
-            if(frames==0)return 0;
-            int samples = frames * PcmMixer.ChannelCount;
-            if (_buffer.Length < samples)
-            {
-                _buffer = new short[samples];
-            }
-
-            var pcm = _buffer.AsSpan(0, samples);
-            Pcm16.Encode(destination[..samples], pcm);
-            output.Write(MemoryMarshal.AsBytes(pcm));
-            return frames;
-        }
-    }
 }

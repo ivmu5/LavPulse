@@ -1,8 +1,9 @@
 using System.Runtime.InteropServices;
+using Laveyana.Audio.Caching;
 
 namespace Laveyana.Audio.Playback;
 
-internal sealed class CachedPcmSource : IPcmSource, IDisposable
+internal sealed class CachedPcmSource : IPcmCacheReader
 {
     private const int FileWindowBytes = 32 * 1024;
     private readonly DeckCursor _cursor;
@@ -11,7 +12,7 @@ internal sealed class CachedPcmSource : IPcmSource, IDisposable
     private readonly byte[]? _fileWindow;
     private long _windowOffset = -1;
     private int _windowBytes;
-    private readonly short[] _buffer = new short[(PlaybackFormat.BlockFrames * 5 / 4 + 2) * PcmMixer.ChannelCount];
+    private readonly short[] _buffer = new short[(CanonicalPcmFormat.BlockFrames * 5 / 4 + 2) * PcmMixer.ChannelCount];
     private DeckCursor.SeekPoint? _applied;
     private long _position;
     private double _fraction;
@@ -41,9 +42,27 @@ internal sealed class CachedPcmSource : IPcmSource, IDisposable
         }
     }
 
-    public int SampleRate => PlaybackFormat.SampleRate;
+    public int SampleRate => CanonicalPcmFormat.SampleRate;
     public int LastReadFrames { get; private set; }
-    internal bool Starved { get; private set; }
+    public bool Starved { get; private set; }
+    public long Length => _cursor.Length;
+    public long Position => _cursor.Position;
+
+    public void Seek(long frame)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _cursor.Seek(frame);
+    }
+
+    bool IPcmCacheReader.ReadyFor(int frames, double rate)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(frames);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(frames, CanonicalPcmFormat.BlockFrames);
+        // Validate even for the synchronous reader, whose internal readiness
+        // shortcut deliberately avoids work in the existing queue path.
+        _ = RemainingAtRate(rate);
+        return ReadyFor(frames, rate);
+    }
 
     internal bool ReadyFor(int frames, double rate)
     {
@@ -85,10 +104,10 @@ internal sealed class CachedPcmSource : IPcmSource, IDisposable
     {
         LastReadFrames = 0;
         Starved = false;
-        const int channels = PlaybackFormat.Channels;
+        const int channels = CanonicalPcmFormat.Channels;
         if (destination.Length % channels != 0)
             throw new ArgumentException("Cache reads require complete stereo frames.", nameof(destination));
-        int frames = (int)Math.Min(Math.Min(destination.Length / channels, PlaybackFormat.BlockFrames), RemainingAtRate(rate));
+        int frames = (int)Math.Min(Math.Min(destination.Length / channels, CanonicalPcmFormat.BlockFrames), RemainingAtRate(rate));
         if (frames == 0)
         {
             LastReadFrames = 0;
@@ -102,7 +121,7 @@ internal sealed class CachedPcmSource : IPcmSource, IDisposable
         var bytes = MemoryMarshal.AsBytes(samples);
         if (_file is { } file)
         {
-            long byteOffset = checked(_position * PlaybackFormat.Pcm16FrameBytes);
+            long byteOffset = checked(_position * CanonicalPcmFormat.Pcm16FrameBytes);
             ReadFile(file, byteOffset, bytes);
         }
         else if (!_readAhead!.TryCopy(_position, bytes))

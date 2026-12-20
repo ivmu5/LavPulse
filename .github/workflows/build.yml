@@ -102,6 +102,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Check workspace dependency mode validation
         run: python3 .github/scripts/check-workspace-mode.py
+      - name: Standalone caching module checks
+        run: dotnet run --project tests/Laveyana.Audio.Caching.Checks -c Release
       - name: Standalone decoding module checks
         run: dotnet run --project tests/Laveyana.Audio.Decoding.Checks -c Release
       - name: Standalone loudness module checks

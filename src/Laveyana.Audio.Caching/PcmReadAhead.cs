@@ -3,9 +3,9 @@ namespace Laveyana.Audio.Playback;
 /// <summary>A bounded PCM page cache with one file worker and one render reader.</summary>
 internal sealed class PcmReadAhead : IDisposable
 {
-    internal const int PageFrames = PlaybackFormat.BlockFrames;
+    internal const int PageFrames = CanonicalPcmFormat.BlockFrames;
     private const int PageCount = 6; // 128 ms at 48 kHz.
-    private const int FrameBytes = PlaybackFormat.Pcm16FrameBytes;
+    private const int FrameBytes = CanonicalPcmFormat.Pcm16FrameBytes;
     private const int Free = 0, Ready = 1, Reading = 2, Writing = 3;
 
     private sealed class Page
