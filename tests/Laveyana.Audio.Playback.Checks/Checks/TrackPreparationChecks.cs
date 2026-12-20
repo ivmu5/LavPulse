@@ -1,6 +1,6 @@
 using Laveyana.Audio.Playback;
 
-internal static class TrackPreparationChecks
+internal static partial class TrackPreparationChecks
 {
     public static async Task RunAsync(string directory)
     {
@@ -26,7 +26,7 @@ internal static class TrackPreparationChecks
         CheckTempoPathEquivalence();
         CheckMalformedRhythmEnergy();
         CheckPcmSaturation();
-        MusicalKeyChecks.Run();
+        CheckTonalityIntegration();
         await ParallelAnalysisChecks.RunAsync();
         var input = TrackFile.FromStream("fixture.mp3", () => Task.FromResult<Stream>(CreateMp3()));
         var original = await new TrackPreparation(directory).ImportAsync(input, CancellationToken.None);

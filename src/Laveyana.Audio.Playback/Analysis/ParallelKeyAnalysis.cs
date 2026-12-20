@@ -1,4 +1,5 @@
 using Laveyana.Audio.Analysis.Loudness;
+using Laveyana.Audio.Analysis.Tonality;
 using System.Buffers;
 using System.Collections.Concurrent;
 
