@@ -35,6 +35,7 @@ public sealed partial class MainPage
         if (_diagnostics.IsEnabled(DiagnosticCategory.Audio))
             _diagnostics.Record(DiagnosticCategory.Audio, "playback.started", track: DiagnosticTrackKey(_library.Find(current.Track)));
         var output = new PlatformAudioOutput();
+        SetVisualDelayOutput(output);
 #if ANDROID
         _diagnosticPlatformOutput = output;
         _lastAndroidRoute = null;
@@ -72,6 +73,7 @@ public sealed partial class MainPage
 #if ANDROID
             _diagnosticPlatformOutput = null;
 #endif
+            SetVisualDelayOutput(null);
             _diagnostics.Record(DiagnosticCategory.Audio, "playback.stopped");
             _worker = null;
             _stop = null;
@@ -105,6 +107,11 @@ public sealed partial class MainPage
         UpdateSpectrumAnalysis();
         if (!visible)
         {
+            _visualResidual = null;
+#if ANDROID
+            _previousVisualTimestamp = null;
+#endif
+            ApplyVisualDelay();
             _view.ResetAnimations();
             return;
         }
