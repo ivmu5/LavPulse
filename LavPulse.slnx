@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Laveyana.Audio/Laveyana.Audio.csproj" />
+    <Project Path="src/Laveyana.Audio.Decoding/Laveyana.Audio.Decoding.csproj" />
     <Project Path="src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
     <Project Path="src/Laveyana.Audio.Analysis.Loudness/Laveyana.Audio.Analysis.Loudness.csproj" />
     <Project Path="src/Laveyana.Audio.Analysis.Tonality/Laveyana.Audio.Analysis.Tonality.csproj" />
@@ -16,6 +17,7 @@
     </Project>
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Laveyana.Audio.Decoding.Checks/Laveyana.Audio.Decoding.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Analysis.Loudness.Checks/Laveyana.Audio.Analysis.Loudness.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Analysis.Tonality.Checks/Laveyana.Audio.Analysis.Tonality.Checks.csproj" />

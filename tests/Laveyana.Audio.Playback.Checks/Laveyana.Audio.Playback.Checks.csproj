@@ -36,6 +36,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
+    <Compile Include="../Laveyana.Audio.Decoding.Checks/DecodingChecks.cs" Link="Checks/DecodingChecks.cs" />
     <Compile Include="../Laveyana.Audio.Analysis.Loudness.Checks/LoudnessChecks.cs" Link="Checks/LoudnessChecks.cs" />
     <Compile Include="../Laveyana.Audio.Analysis.Tonality.Checks/MusicalKeyChecks.cs" Link="Checks/MusicalKeyChecks.cs" />
     <Compile Include="../Laveyana.Audio.Analysis.Waveform.Checks/WaveformChecks.cs" Link="Checks/WaveformChecks.cs" />

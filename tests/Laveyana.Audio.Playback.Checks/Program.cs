@@ -122,7 +122,10 @@ internal static partial class Program
             await CheckPlaybackSessionFailureCleanup(first);
             CheckMp3ArtworkSelection();
             CheckSingleInputMixer();
-            CheckPcm16Conversion();
+            DecodingChecks.CheckPcm16Conversion();
+            DecodingChecks.CheckPublicEntryPoint();
+            Require(Type.GetType("Laveyana.Audio.Playback.Pcm16, Laveyana.Audio.Playback") == typeof(Pcm16),
+                "Legacy PCM16 type did not resolve through Playback.");
             Console.WriteLine("OK: ID3 artwork and PCM conversion and mixing.");
             CheckAudioPresentationHistory(first, second);
             await CheckAudibleQueueSnapshot(first, second);

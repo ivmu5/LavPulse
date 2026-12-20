@@ -1,4 +1,5 @@
 using NLayer;
+using Laveyana.Audio.Decoding;
 
 namespace Laveyana.Audio.Playback;
 
@@ -12,7 +13,7 @@ internal interface IMp3SampleDecoder : IDisposable
 }
 
 // Used during import to prepare the waveform and PCM cache.
-internal sealed class Mp3PcmSource : IPcmSource, IDisposable
+internal sealed class Mp3PcmSource : IDecodedAudioSource
 {
     private readonly IMp3SampleDecoder _decoder;
     private readonly float[] _samples;
@@ -44,7 +45,7 @@ internal sealed class Mp3PcmSource : IPcmSource, IDisposable
             if (_channels is not (1 or 2) || _sourceRate <= 0 || _sourceRate > 192_000)
                 throw new InvalidDataException("Ожидался аудиофайл с одним или двумя каналами до 192 кГц.");
             _samples = new float[4096 * _channels];
-            if (_sourceRate > PlaybackFormat.SampleRate)
+            if (_sourceRate > CanonicalPcmFormat.SampleRate)
                 _downsample = new DownsampleFilter(_sourceRate);
         }
         catch
@@ -56,9 +57,9 @@ internal sealed class Mp3PcmSource : IPcmSource, IDisposable
         }
     }
 
-    public int SampleRate => PlaybackFormat.SampleRate;
-    internal int NativeRate => _sourceRate;
-    internal int NativeChannels => _channels;
+    public int SampleRate => CanonicalPcmFormat.SampleRate;
+    public int NativeRate => _sourceRate;
+    public int NativeChannels => _channels;
 
     /// <summary>Interpolates decoded frames onto the mixer format with no per-block allocation.</summary>
     public int Read(Span<float> destination)
@@ -78,16 +79,16 @@ internal sealed class Mp3PcmSource : IPcmSource, IDisposable
         int capacity = destination.Length / PcmMixer.ChannelCount;
         while (frames < capacity && _hasCurrent)
         {
-            float fraction = (float)_phase / PlaybackFormat.SampleRate;
+            float fraction = (float)_phase / CanonicalPcmFormat.SampleRate;
             StereoFrame next = _hasNext ? _next : _current;
             destination[frames * 2] = _current.Left + (next.Left - _current.Left) * fraction;
             destination[frames * 2 + 1] = _current.Right + (next.Right - _current.Right) * fraction;
             frames++;
 
             _phase += _sourceRate;
-            while (_phase >= PlaybackFormat.SampleRate && _hasCurrent)
+            while (_phase >= CanonicalPcmFormat.SampleRate && _hasCurrent)
             {
-                _phase -= PlaybackFormat.SampleRate;
+                _phase -= CanonicalPcmFormat.SampleRate;
                 _current = _next;
                 _hasCurrent = _hasNext;
                 _hasNext = _hasCurrent && ReadFrame(out _next);
@@ -179,7 +180,7 @@ internal sealed class Mp3PcmSource : IPcmSource, IDisposable
 
             public Biquad(int rate, double q)
             {
-                double omega = 2 * Math.PI * (PlaybackFormat.SampleRate * .42) / rate;
+                double omega = 2 * Math.PI * (CanonicalPcmFormat.SampleRate * .42) / rate;
                 double c = Math.Cos(omega);
                 double alpha = Math.Sin(omega) / (2 * q);
                 double a0 = 1 + alpha;
