@@ -54,18 +54,7 @@ internal static partial class Program
         try { mixer.Render(new float[3]); throw new Exception("Partial mixer frame accepted."); }
         catch (ArgumentException) { }
 
-        string path = Path.Combine(directory,"truncated-stress.pcm");
-        File.WriteAllBytes(path,[0,0,0,0]);
-        using (var source = new CachedPcmSource(path,new DeckCursor(2,0)))
-        {
-            Require(source.Read(new float[2]) == 1,"First valid cache frame was lost.");
-            try { source.Read(new float[2]); throw new Exception("Truncated PCM silently accepted."); }
-            catch (EndOfStreamException) { }
-            Require(source.LastReadFrames == 0,"Failed cache read retained stale frame count.");
-            source.Dispose();
-            try { source.Read(new float[2]); throw new Exception("Disposed PCM reader accepted a read."); }
-            catch (ObjectDisposedException) { }
-        }
+        CachingChecks.CheckTruncatedRead(directory);
         var invalid = new TrackMusicProfile { LocalKeys = null!, Energy = null! };
         Require(!invalid.TryGetLocalKey(0,out _) && invalid.EnergyAt(0) is null && !invalid.IsValid(100),
             "Malformed optional profile produced valid evidence.");

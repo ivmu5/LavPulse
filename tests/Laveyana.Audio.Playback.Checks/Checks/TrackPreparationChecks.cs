@@ -6,7 +6,7 @@ internal static partial class TrackPreparationChecks
     {
         DecodingChecks.CheckNativeRate();
         DecodingChecks.CheckDecoderContracts();
-        CheckCursorContracts();
+        CachingChecks.CheckCursorContracts();
         await CheckWaveFormatsAsync(directory);
         await CheckCustomCopyContractAsync(directory);
         await CheckMetadataComputeAdmissionAsync(directory);
@@ -409,14 +409,6 @@ internal static partial class TrackPreparationChecks
         Require(grid.Sections.Zip(grid.Sections.Skip(1), (a, b) => a.EndFrame <= b.StartFrame).All(value => value),
             "Recovered tempo regions overlapped.");
         Console.WriteLine("OK: sustained tempo with changing phrase phase and independent rhythmic regions.");
-    }
-
-    private static void CheckCursorContracts()
-    {
-        Require(new DeckCursor(10,-1).Position==0&&new DeckCursor(10,12).Position==10,
-            "Initial cursor position bypassed seek bounds.");
-        try { _=new DeckCursor(-1,0);throw new InvalidOperationException("Negative cursor length accepted."); }
-        catch(ArgumentOutOfRangeException) { }
     }
 
     internal static Stream CreateMp3()

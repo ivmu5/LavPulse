@@ -4,9 +4,9 @@ namespace Laveyana.Audio.Playback;
 public static class PlaybackFormat
 {
     public const int SampleRate = Laveyana.Audio.CanonicalPcmFormat.SampleRate;
-    public const int Channels = PcmMixer.ChannelCount;
-    public const int Pcm16FrameBytes = Channels * sizeof(short);
-    public const int BlockFrames = 1024;
+    public const int Channels = CanonicalPcmFormat.Channels;
+    public const int Pcm16FrameBytes = CanonicalPcmFormat.Pcm16FrameBytes;
+    public const int BlockFrames = CanonicalPcmFormat.BlockFrames;
     public const int SpectrumBars = 56;
 }
 
