@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Laveyana.Audio/Laveyana.Audio.csproj" />
+    <Project Path="src/Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj" />
     <Project Path="src/Laveyana.Audio.Caching/Laveyana.Audio.Caching.csproj" />
     <Project Path="src/Laveyana.Audio.Decoding/Laveyana.Audio.Decoding.csproj" />
     <Project Path="src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
@@ -18,6 +19,7 @@
     </Project>
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Laveyana.Audio.Metadata.Checks/Laveyana.Audio.Metadata.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Caching.Checks/Laveyana.Audio.Caching.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Decoding.Checks/Laveyana.Audio.Decoding.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj" />

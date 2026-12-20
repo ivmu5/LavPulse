@@ -40,11 +40,4 @@ internal sealed class VorbisSampleDecoder : IMp3SampleDecoder
     }
 
     public void Dispose() => _reader.Dispose();
-
-    public static (string? Title, string? Artist, string? Album) ReadTags(Stream source)
-    {
-        using var reader = new VorbisReader(source, closeOnDispose: false);
-        var tags = reader.Tags;
-        return (tags.Title, tags.Artist, tags.Album);
-    }
 }

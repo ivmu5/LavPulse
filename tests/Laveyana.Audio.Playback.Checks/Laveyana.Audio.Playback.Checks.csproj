@@ -38,6 +38,7 @@
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
     <Compile Include="../Laveyana.Audio.Decoding.Checks/DecodingChecks.cs" Link="Checks/DecodingChecks.cs" />
     <Compile Include="../Laveyana.Audio.Caching.Checks/CachingChecks*.cs" Link="Checks/%(Filename)%(Extension)" />
+    <Compile Include="../Laveyana.Audio.Metadata.Checks/MetadataChecks*.cs" Link="Checks/%(Filename)%(Extension)" />
     <Compile Include="../Laveyana.Audio.Analysis.Loudness.Checks/LoudnessChecks.cs" Link="Checks/LoudnessChecks.cs" />
     <Compile Include="../Laveyana.Audio.Analysis.Tonality.Checks/MusicalKeyChecks.cs" Link="Checks/MusicalKeyChecks.cs" />
     <Compile Include="../Laveyana.Audio.Analysis.Waveform.Checks/WaveformChecks.cs" Link="Checks/WaveformChecks.cs" />

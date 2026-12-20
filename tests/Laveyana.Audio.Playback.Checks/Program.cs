@@ -98,7 +98,11 @@ internal static partial class Program
             await CheckInterruptedQueueAnalysis();
             await CheckQueueAnalysisLookahead();
             await CheckCompactAnalysisPassAsync();
-            CheckMp3AudioInfo();
+            MetadataChecks.CheckMp3AudioInfo();
+            MetadataChecks.CheckPublicContract();
+            foreach (var legacy in new[] { typeof(TrackMetadata), typeof(TrackAudioInfo), typeof(TrackChannelMode) })
+                Require(Type.GetType(legacy.FullName + ", Laveyana.Audio.Playback") == legacy,
+                    "Legacy metadata type did not resolve through Playback.");
             MusicProfileChecks.Run();
             CheckRhythmFacade();
             CheckRhythmContinuity();
@@ -120,7 +124,7 @@ internal static partial class Program
             CachedTrack second = MakeTrack(directory, "second", left: 0, right: 8192);
             MusicProfileChecks.CheckNormalization(first, second);
             await CheckPlaybackSessionFailureCleanup(first);
-            CheckMp3ArtworkSelection();
+            MetadataChecks.CheckMp3ArtworkSelection();
             CheckSingleInputMixer();
             DecodingChecks.CheckPcm16Conversion();
             DecodingChecks.CheckPublicEntryPoint();
