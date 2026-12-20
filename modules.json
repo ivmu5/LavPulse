@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "modules": [
+    {
+      "id": "audio.analysis.loudness",
+      "assembly": "Laveyana.Audio.Analysis.Loudness",
+      "roots": ["src/Laveyana.Audio.Analysis.Loudness", "tests/Laveyana.Audio.Analysis.Loudness.Checks"],
+      "contract": "src/Laveyana.Audio.Analysis.Loudness/MODULE.md",
+      "dependencies": [],
+      "consumers": ["src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"],
+      "diagnosticTags": ["loudness", "LUFS", "sample peak", "loudness range", "K-weighting"],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Loudness.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    }
+  ]
+}
