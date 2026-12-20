@@ -48,6 +48,3 @@ internal readonly record struct RhythmBridgeAttempt(long StartFrame, long EndFra
 
 internal readonly record struct RhythmSectionPhaseDecision(long StartFrame, long EndFrame,
     double Bpm, int Candidates, double OriginalScore, double SelectedScore, double ShiftBeats);
-
-internal sealed record TrackDiagnosticSnapshot(TrackWaveform Waveform, TrackAudioInfo? Info,
-    TrackRhythmTrace Trace);

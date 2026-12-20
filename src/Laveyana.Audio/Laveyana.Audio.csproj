@@ -9,6 +9,8 @@
     <InternalsVisibleTo Include="Laveyana.Audio.Playback" />
     <!-- Tonality shares the FFT plan without copying DSP or expanding the public DSP API. -->
     <InternalsVisibleTo Include="Laveyana.Audio.Analysis.Tonality" />
+    <InternalsVisibleTo Include="Laveyana.Audio.Analysis.Rhythm" />
+    <InternalsVisibleTo Include="Laveyana.Audio.Analysis.Rhythm.Checks" />
     <InternalsVisibleTo Include="Laveyana.Audio.Playback.Checks" />
   </ItemGroup>
 </Project>

@@ -1,7 +1,7 @@
 namespace Laveyana.Audio.Playback;
 
 /// <summary>Band energy averaged over a small, fixed PCM window; used only while analyzing a track.</summary>
-internal readonly record struct RhythmEnergy(float Low, float Mid, float High);
+public readonly record struct RhythmEnergy(float Low, float Mid, float High);
 
 /// <summary>An independently evaluated rhythmic region; gaps are deliberately left without grid marks.</summary>
 public sealed record TrackTempoSection(long StartFrame, long EndFrame, double Bpm, float Confidence,

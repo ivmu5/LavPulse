@@ -10,6 +10,7 @@
     <ProjectReference Include="../Laveyana.Audio.Analysis.Loudness/Laveyana.Audio.Analysis.Loudness.csproj" />
     <ProjectReference Include="../Laveyana.Audio.Analysis.Tonality/Laveyana.Audio.Analysis.Tonality.csproj" />
     <ProjectReference Include="../Laveyana.Audio.Analysis.Waveform/Laveyana.Audio.Analysis.Waveform.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj" />
     <PackageReference Include="NLayer" Version="3.0.1" />
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <InternalsVisibleTo Include="Laveyana.Audio.Playback.Checks" />

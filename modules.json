@@ -69,6 +69,39 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Waveform.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.analysis.rhythm",
+      "assembly": "Laveyana.Audio.Analysis.Rhythm",
+      "roots": [
+        "src/Laveyana.Audio.Analysis.Rhythm",
+        "tests/Laveyana.Audio.Analysis.Rhythm.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Analysis.Rhythm/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "relatedFiles": [
+        "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmContinuityChecks.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.RhythmLags.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.PhaseCosts.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/AuditFirChecks.cs"
+      ],
+      "diagnosticTags": [
+        "BPM",
+        "BeatGrid",
+        "variable tempo",
+        "onset",
+        "phase",
+        "rhythm",
+        "metric",
+        "spectral flux"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Rhythm.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }
