@@ -2,7 +2,7 @@ namespace Laveyana.LavPulse.Controls;
 
 public sealed partial class PlayerSettingsPanel
 {
-    private View CreateAnalysisSection()
+    private View CreateComputeBudgetSection()
     {
         int processors = Environment.ProcessorCount;
         int maximum = ComputeBudgetPolicy.MaximumFor(processors);
@@ -13,21 +13,42 @@ public sealed partial class PlayerSettingsPanel
         {
             (int Value, string Label)[] options =
             [
-                (ComputeBudgetPolicy.Automatic, $"Авто ({automatic})"),
                 .. Enumerable.Range(ComputeBudgetPolicy.Minimum, maximum).Select(count => (count, count.ToString()))
             ];
             parallelism = Select("Вычислительный бюджет", options, selected, preview: null,
-                value => _settings = _settings with { ComputeBudget = value }, maxColumns: 4);
+                value => _settings = _settings with { ComputeBudget = value }, maxColumns: 4,
+                trailing: (ComputeBudgetPolicy.Automatic, $"Авто\n({automatic})"));
         }
         else
         {
-            parallelism = Number($"Вычислительный бюджет · Авто: {automatic} (0)", "",
-                new(0, maximum, 0, 1), selected, value => _settings = _settings with { ComputeBudget = value }).Row;
+            var number = Number($"Вычислительный бюджет (1–{maximum}, 0 — Авто)", "",
+                new(0, maximum, 0, 1), selected, value => _settings = _settings with { ComputeBudget = value });
+            var auto = MixerStyle.Button($"Авто\n({automatic})");
+            auto.LineBreakMode = LineBreakMode.WordWrap;
+            auto.VerticalOptions = LayoutOptions.Fill;
+            void UpdateAuto() => MixerStyle.UseColor(auto, BackgroundColorProperty,
+                number.Input.Value == 0 ? MixerColor.Selected : MixerColor.Button);
+            auto.Clicked += (_, _) => { number.Input.SelectPreset(0); UpdateAuto(); };
+            number.Input.ValueChanged += _ => UpdateAuto();
+            SemanticProperties.SetDescription(auto, $"Автоматический вычислительный бюджет, {automatic}");
+            UpdateAuto();
+            var compact = new Grid
+            {
+                ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)], ColumnSpacing = 6
+            };
+            compact.Add(number.Row);
+            compact.Add(auto, 1);
+            parallelism = compact;
         }
         var workerHint = MixerStyle.Label("Общий лимит для анализа, декодирования, тегов и обложек. " +
             "Один слот зарезервирован для подготовки PCM. Авто при воспроизведении освобождает ещё один " +
             "обычный слот, если это возможно. При бюджете 1 подготовка и одна фоновая задача могут " +
             "выполняться одновременно. Это не количество всех потоков процесса.", 11, MixerColor.Muted);
+        return Section("Вычислительные ресурсы", parallelism, workerHint);
+    }
+
+    private View CreateAnalysisSection()
+    {
         var scrollReturn = Number("Возврат к активным трекам", "с",
             new(0, PlayerSettings.MaximumScanReturnSeconds, PlayerSettings.DefaultScanReturnSeconds, 1),
             _settings.ScanReturnSeconds, value => _settings = _settings with { ScanReturnSeconds = value });
@@ -43,8 +64,7 @@ public sealed partial class PlayerSettingsPanel
             "Предзагрузка готовит звук для переходов (минимум 1); она также анализирует ещё не изученные треки. " +
             "PCM вне заданного горизонта удаляется, когда деки его больше не используют.", 11, MixerColor.Muted);
         return new VerticalStackLayout { Spacing = 8, Children =
-            { Section("Вычислительные ресурсы", parallelism, workerHint),
-              Section("Очередь и предзагрузка", analysisAhead.Row, pcmAhead.Row, queueHint),
+            { Section("Очередь и предзагрузка", analysisAhead.Row, pcmAhead.Row, queueHint),
               Section("Прокрутка анализа", scrollReturn.Row, hint) } };
     }
 
@@ -62,10 +82,6 @@ public sealed partial class PlayerSettingsPanel
             value => _settings = _settings with { NormalizeLoudness = value });
         var loudnessHint = MixerStyle.Label("Цель −14 LUFS, усиление не более 6 дБ. " +
             "Треки без измерения остаются без коррекции. Это не лимитер и не гарантия true peak.", 11, MixerColor.Muted);
-        var visualDelay = Number("Задержка визуализации", "мс", new(0, 1500, defaults.VisualDelayMilliseconds, 10),
-            _settings.VisualDelayMilliseconds, value => _settings = _settings with { VisualDelayMilliseconds = value });
-        var delayHint = MixerStyle.Label("Дополнительная задержка волн и спектра для синхронизации со звуком, в том числе через Bluetooth. " +
-            "Не влияет на воспроизведение аудио.", 11, MixerColor.Muted);
         var sections = new VerticalStackLayout
         {
             Spacing = 8,
@@ -73,22 +89,34 @@ public sealed partial class PlayerSettingsPanel
             {
                 Section("Плавное воспроизведение", Pair(fadeIn.Row, fadeOut.Row)),
                 Section("Переход между треками", autoMix, crossfade.Row),
-                Section("Громкость", normalize, loudnessHint),
-                Section("Синхронизация со звуком", visualDelay.Row, delayHint)
+                Section("Громкость", normalize, loudnessHint)
             }
+        };
+        var queueReturn = Number("Возврат к текущему треку", "с",
+            new(0, PlayerSettings.MaximumQueueReturnSeconds, PlayerSettings.DefaultQueueReturnSeconds, 1),
+            _settings.QueueReturnSeconds, value => _settings = _settings with { QueueReturnSeconds = value });
+        sections.Add(Section("Очередь воспроизведения", queueReturn.Row,
+            MixerStyle.Label("После бездействия текущий трек выравнивается по верхнему краю списка. 0 — не возвращаться автоматически.", 11, MixerColor.Muted)));
+        return sections;
+    }
+
+    private View CreateSystemSection()
+    {
+        var defaults = new PlayerSettings();
+        var visualDelay = Number("Задержка визуализации", "мс", new(0, 1500, defaults.VisualDelayMilliseconds, 10),
+            _settings.VisualDelayMilliseconds, value => _settings = _settings with { VisualDelayMilliseconds = value });
+        var delayHint = MixerStyle.Label("Дополнительная задержка волн и спектра для синхронизации со звуком, в том числе через Bluetooth. " +
+            "Не влияет на воспроизведение аудио.", 11, MixerColor.Muted);
+        var sections = new VerticalStackLayout
+        {
+            Spacing = 8,
+            Children = { Section("Синхронизация со звуком", visualDelay.Row, delayHint), CreateFileAssociationSection() }
         };
 #if ANDROID
         var lockScreen = Toggle("Плеер на экране блокировки", _settings.ShowOnLockScreen,
             value => _settings = _settings with { ShowOnLockScreen = value });
         sections.Add(Section("Экран блокировки", lockScreen));
 #endif
-        var queueReturn = Number("Возврат к текущему треку", "с",
-            new(0, PlayerSettings.MaximumQueueReturnSeconds, PlayerSettings.DefaultQueueReturnSeconds, 1),
-            _settings.QueueReturnSeconds, value => _settings = _settings with { QueueReturnSeconds = value });
-        sections.Add(Section("Очередь воспроизведения", queueReturn.Row,
-            MixerStyle.Label("После бездействия текущий трек выравнивается по верхнему краю списка. 0 — не возвращаться автоматически.", 11, MixerColor.Muted)));
-        sections.Add(CreateSwipeSettings());
-        sections.Add(CreateFileAssociationSection());
         return sections;
     }
 
@@ -333,21 +361,33 @@ public sealed partial class PlayerSettingsPanel
 
     private View CreateFrameRateSection()
     {
+        string autoLabel = "Авто\n(дисплей)";
+        try
+        {
+            double refresh = Microsoft.Maui.Devices.DeviceDisplay.Current.MainDisplayInfo.RefreshRate;
+            if (double.IsFinite(refresh) && refresh > 0) autoLabel = $"Авто\n({refresh:0} FPS)";
+        }
+        catch (Exception failure) when (failure is NotSupportedException or InvalidOperationException)
+        {
+            System.Diagnostics.Debug.WriteLine(failure);
+        }
         var frameRate = Select("Частота анимаций (FPS)",
-            [(SpectrumFrameRate.Automatic, "Авто"), (SpectrumFrameRate.Fps30, "30"), (SpectrumFrameRate.Fps60, "60"),
+            [(SpectrumFrameRate.Fps30, "30"), (SpectrumFrameRate.Fps60, "60"),
              (SpectrumFrameRate.Fps90, "90"), (SpectrumFrameRate.Fps120, "120"),
-#if WINDOWS
              (SpectrumFrameRate.Fps144, "144"), (SpectrumFrameRate.Fps165, "165"),
-             (SpectrumFrameRate.Fps240, "240"), (SpectrumFrameRate.Fps360, "360"),
-#endif
+             (SpectrumFrameRate.Fps240, "240"), (SpectrumFrameRate.Fps360, "360")
             ], _settings.SpectrumFrameRate, preview: null, value =>
             {
                 _settings = _settings with { SpectrumFrameRate = value };
                 _previewAppearance?.Invoke(_settings);
-            }, maxColumns: 5);
-        var hint = MixerStyle.Label("Максимальная частота обновления анимаций плеера. Авто — частота дисплея. " +
-            "Фактическая частота зависит от производительности устройства.", 12, MixerColor.Muted);
-        return Section("Интерфейс и FPS", frameRate, hint);
+            }, maxColumns: 4, trailing: (SpectrumFrameRate.Automatic, autoLabel));
+        var hint = MixerStyle.Label("Максимальная частота обновления анимаций. Авто показывает оценку частоты основного дисплея при открытии раздела. " +
+            "Реальная частота зависит от активного дисплея и производительности устройства.", 12, MixerColor.Muted);
+        return new VerticalStackLayout
+        {
+            Spacing = 8,
+            Children = { Section("Частота анимаций", frameRate, hint), CreateComputeBudgetSection() }
+        };
     }
 
     private View CreateSpectrumSection()
