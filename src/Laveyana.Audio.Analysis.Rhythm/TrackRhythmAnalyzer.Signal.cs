@@ -1,6 +1,8 @@
-namespace Laveyana.Audio.Playback;
+using Laveyana.Audio.Playback;
 
-public static partial class TrackRhythmAnalyzer
+namespace Laveyana.Audio.Analysis.Rhythm;
+
+public static partial class RhythmAnalyzer
 {
     private static double LocalPhaseCorrection(IReadOnlyList<Onset> onsets, double position,
         double spacing, double hopsPerSecond, bool useStrong, int missed, double start, double end)
