@@ -119,7 +119,10 @@ internal sealed class TrackListView<TItem, TRow> : Grid where TItem : class wher
 
     public void Refresh(bool force = false)
     {
-        if (!IsVisible) return;
+        // A hidden list may keep its realized rows while temporarily covered,
+        // but an explicit empty replacement must release old bindings even
+        // when the catalog/scan mode or a closing page hides it.
+        if (!IsVisible && (!force || _items.Count != 0)) return;
         if (_refreshing)
         {
             _refreshAgain = true;
