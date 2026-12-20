@@ -26,6 +26,7 @@
     <Compile Include="../../src/LavPulse.Controls/Views/Player/PlayerNotification.cs" Link="PlayerNotification.cs" />
     <Compile Include="../../samples/LavPulse/Settings/PlayerPreferences.cs" Link="PlayerPreferences.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Settings/PlayerSettings.cs" Link="PlayerSettings.cs" />
+    <Compile Include="../../src/LavPulse.Controls/Views/Settings/VisualDelayPolicy.cs" Link="VisualDelayPolicy.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/TrackLists/ListSwipeAction.cs" Link="ListSwipeAction.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Decks/WaveformDrawable.cs" Link="WaveformDrawable.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Theme/MixerTheme.cs" Link="MixerTheme.cs" />
@@ -35,6 +36,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
+    <Compile Include="../Laveyana.Audio.Analysis.Loudness.Checks/LoudnessChecks.cs" Link="Checks/LoudnessChecks.cs" />
+    <Compile Include="../Laveyana.Audio.Analysis.Tonality.Checks/MusicalKeyChecks.cs" Link="Checks/MusicalKeyChecks.cs" />
+    <Compile Include="../Laveyana.Audio.Analysis.Waveform.Checks/WaveformChecks.cs" Link="Checks/WaveformChecks.cs" />
     <Compile Include="../../samples/LavPulse/Diagnostics/DiagnosticSession*.cs" />
     <Compile Include="../../samples/LavPulse/Pages/Player/WorkspaceBackNavigation.cs" Link="WorkspaceBackNavigation.cs" />
     <Compile Include="../../samples/LavPulse/Pages/Player/PlayerForwardHistory.cs" Link="PlayerForwardHistory.cs" />

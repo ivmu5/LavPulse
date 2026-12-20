@@ -265,6 +265,9 @@ public sealed partial class PlayerView : Grid
         remove => _queue.EditingChanged -= value;
     }
 
+#if ANDROID
+    public void ObserveAndroidQueueTouch(Android.Views.MotionEvent motion) => _queue.ObserveAndroidQueueTouch(motion);
+#endif
     public bool IsQueueEditorOpen => _queue.IsEditing;
 #if LAVPULSE_OWNED_WORKSPACE
     /// <summary>Routes the editor's open and Done controls to the window navigation owner.</summary>

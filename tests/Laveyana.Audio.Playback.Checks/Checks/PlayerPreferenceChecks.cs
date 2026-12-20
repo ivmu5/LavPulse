@@ -29,6 +29,7 @@ internal static partial class Program
     {
         CheckComputeBudgetPreferences();
         CheckNotificationTimeoutPreferences();
+        CheckVisualDelayPreferences();
         var store = new RecordingPreferences();
         var settings = new PlayerSettings { StorageDirectory = "Music", NotificationPosition = NotificationCorner.TopRight };
         PlayerPreferences.Save(settings, store);
@@ -103,6 +104,30 @@ internal static partial class Program
         var repaired = PlayerPreferences.Load(store);
         Require(repaired.PinnedNotificationSeconds == 5 && repaired.TransientNotificationSeconds == 8,
             "Malformed notification timeouts did not fall back to defaults.");
+    }
+
+    private static void CheckVisualDelayPreferences()
+    {
+        var store = new RecordingPreferences();
+        store.Set("visual-delay-ms", 180);
+        var legacy = PlayerPreferences.Load(store);
+        Require(legacy.VisualDelayMode == VisualDelayMode.Manual && legacy.VisualDelayMilliseconds == 180,
+            "Legacy manual compensation changed.");
+        var value = legacy with { VisualDelayMode = VisualDelayMode.Automatic, VisualDelayCorrectionMilliseconds = -30 };
+        PlayerPreferences.Save(value, store);
+        Require(PlayerPreferences.Load(store) == value, "Visual delay mode or correction did not round-trip.");
+        Require(VisualDelayPolicy.Resolve(VisualDelayMode.Automatic, 180, -30, null) == 150 &&
+            VisualDelayPolicy.Resolve(VisualDelayMode.Automatic, 180, -30, 100) == 70 &&
+            VisualDelayPolicy.Resolve(VisualDelayMode.Manual, 180, -30, 100) == 180 &&
+            VisualDelayPolicy.Resolve(VisualDelayMode.Off, 180, 400, 100) == 0 &&
+            VisualDelayPolicy.Resolve(VisualDelayMode.Automatic, 180, -500, 100) == 0,
+            "Additional delay modes, fallback or bounds failed.");
+        const long stamp = 10_000_000_000;
+        Require(VisualDelayPolicy.EstimateResidual(48000, 38400, stamp, stamp + 100_000_000, 48000) == 100 &&
+            VisualDelayPolicy.EstimateResidual(48000, 48000, stamp, stamp, 48000) == 0 &&
+            VisualDelayPolicy.EstimateResidual(48000, 38400, stamp, stamp + 2_000_000_000, 48000) is null &&
+            VisualDelayPolicy.EstimateResidual(2400, (long)uint.MaxValue - 2399, stamp, stamp, 48000) == 100,
+            "Timestamp age, residual or head wrap was misinterpreted.");
     }
 
     private static void CheckComputeBudgetPreferences()

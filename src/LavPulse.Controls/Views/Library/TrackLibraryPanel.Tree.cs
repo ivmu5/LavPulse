@@ -55,25 +55,32 @@ public sealed partial class TrackLibraryPanel
     private sealed record RootCandidate(TrackFolderSource Root, bool Local, bool PreservePosition,
         SavedFolders? Restore, PreparedLibraryTree Prepared, List<TreeRow> Rows, TreeRow Selection);
 
-    private async Task<RootCandidate> PrepareRootAsync(TrackFolderSource root, bool local,
+    private Task<RootCandidate> PrepareRootAsync(TrackFolderSource root, bool local,
         bool preservePosition, SavedFolders? restore, System.Threading.CancellationToken token)
     {
         var previous = restore?.Selection ?? (preservePosition ? _selected : null);
         preservePosition |= restore is not null;
-        IEnumerable<string> expanded = restore is not null ? restore.Expanded
-            : preservePosition ? _expanded : new[] { root.Id };
+        // Capture owner data before leaving the UI. The selected row's identity
+        // (folder chain and TrackFile) is immutable; its flags are not read here.
+        string[] expanded = restore is not null ? restore.Expanded.ToArray()
+            : preservePosition ? _expanded.ToArray() : [root.Id];
 
-        // Neither the live rows nor their lookup dictionaries are changed while
-        // reading a provider (including restored expanded descendants).
-        var prepared = await PreparedLibraryTree.ReadAsync(root, expanded, token);
-        var listing = prepared.Listings[root.Id];
-        var row = new TreeRow([root], null) { Expanded = prepared.Expanded.Contains(root.Id) };
-        var rows = new List<TreeRow> { row };
-        if (row.Expanded)
-            rows.AddRange(ExpandedRows(row, listing, prepared.Expanded, prepared.Listings));
-        var selection = RestoreSelection(rows, previous) ?? row;
-        token.ThrowIfCancellationRequested();
-        return new(root, local, preservePosition, restore, prepared, rows, selection);
+        // Folder providers may complete synchronously. Build only detached data
+        // on the worker, including the potentially large flattened row list.
+        // PublishRoot still runs on the visual owner after cancellation checks.
+        return Task.Run(async () =>
+        {
+            var prepared = await PreparedLibraryTree.ReadAsync(root, expanded, token).ConfigureAwait(false);
+            var listing = prepared.Listings[root.Id];
+            var row = new TreeRow([root], null) { Expanded = prepared.Expanded.Contains(root.Id) };
+            var rows = new List<TreeRow> { row };
+            if (row.Expanded)
+                rows.AddRange(ExpandedRows(row, listing, prepared.Expanded, prepared.Listings, token));
+            token.ThrowIfCancellationRequested();
+            var selection = RestoreSelection(rows, previous) ?? row;
+            token.ThrowIfCancellationRequested();
+            return new RootCandidate(root, local, preservePosition, restore, prepared, rows, selection);
+        }, token);
     }
 
     private void PublishRoot(RootCandidate candidate)
@@ -221,20 +228,25 @@ public sealed partial class TrackLibraryPanel
         ExpandedRows(row, listing, _expanded, _listings);
 
     private static IEnumerable<TreeRow> ExpandedRows(TreeRow row, TrackFolder listing,
-        HashSet<string> expanded, Dictionary<string, TrackFolder> listings)
+        HashSet<string> expanded, Dictionary<string, TrackFolder> listings,
+        System.Threading.CancellationToken token = default)
     {
         foreach (var child in listing.Children)
         {
+            token.ThrowIfCancellationRequested();
             if (row.Folders.Any(parent => parent.Id == child.Id)) continue;
             var visible = new TreeRow([.. row.Folders, child], null) { Expanded = expanded.Contains(child.Id) };
             yield return visible;
             if (visible.Expanded && listings.TryGetValue(child.Id, out var contents))
             {
-                foreach (var descendant in ExpandedRows(visible, contents, expanded, listings)) yield return descendant;
+                foreach (var descendant in ExpandedRows(visible, contents, expanded, listings, token)) yield return descendant;
             }
         }
         foreach (var file in listing.Files)
+        {
+            token.ThrowIfCancellationRequested();
             yield return new TreeRow(row.Folders, file);
+        }
     }
 
     private TrackLibrarySelection SelectionFor(TreeRow row) => new(row.Folders, row.File, _local);

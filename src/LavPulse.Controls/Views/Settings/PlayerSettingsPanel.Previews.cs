@@ -46,21 +46,30 @@ public sealed partial class PlayerSettingsPanel
 
     // Each row is one radio group. Star columns keep every preview visible together on phones and desktops.
     private static View Select<T>(string name, (T Value, string Label)[] options, T selected, Func<T, View>? preview,
-        Action<T> update, int maxColumns = int.MaxValue)
+        Action<T> update, int maxColumns = int.MaxValue, (T Value, string Label)? trailing = null)
     {
         var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
-        int columns = Math.Min(maxColumns, options.Length);
+        int columns = Math.Min(maxColumns, trailing is null ? options.Length : Math.Max(1, (options.Length + 1) / 2));
         for (int column = 0; column < columns; column++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         }
-        for (int index = 0; index < options.Length; index++)
+        int rows = (options.Length + columns - 1) / columns;
+        if (trailing is not null)
         {
-            var (value, label) = options[index];
-            int row = index / columns;
-            if (index % columns == 0)
-                grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            rows = Math.Max(2, rows);
+            grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1.7, GridUnitType.Star)));
+        }
+        for (int row = 0; row < rows; row++)
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        for (int index = 0; index < options.Length; index++)
+            AddChoice(options[index], index % columns, index / columns, 1);
+        if (trailing is { } automatic)
+            AddChoice(automatic, columns, 0, rows);
 
+        void AddChoice((T Value, string Label) option, int column, int row, int rowSpan)
+        {
+            var (value, label) = option;
             var caption = MixerStyle.Label(label, MixerStyle.PhoneFont(12, 11));
             caption.HorizontalTextAlignment = TextAlignment.Center;
             caption.VerticalTextAlignment = TextAlignment.Center;
@@ -91,7 +100,8 @@ public sealed partial class PlayerSettingsPanel
                 VerticalOptions = LayoutOptions.Fill
             };
             SemanticProperties.SetDescription(choice, $"{name}. {label}");
-            grid.Add(choice, index % columns, row);
+            grid.Add(choice, column, row);
+            Grid.SetRowSpan(choice, rowSpan);
             choice.IsChecked = EqualityComparer<T>.Default.Equals(selected, value);
             choice.CheckedChanged += (_, args) =>
             {

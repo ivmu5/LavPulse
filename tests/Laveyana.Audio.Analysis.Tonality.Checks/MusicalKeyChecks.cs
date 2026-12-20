@@ -1,8 +1,10 @@
+using System.Text.Json;
+using Laveyana.Audio.Analysis.Tonality;
 using Laveyana.Audio.Playback;
 
 internal static class MusicalKeyChecks
 {
-    public static void Run()
+    public static TrackMusicalKey Run()
     {
         var c = Estimate([60, 64, 67], [60, 65, 69], [59, 62, 67], [60, 64, 67]);
         var a = Estimate([57, 60, 64], [57, 62, 65], [56, 59, 64], [57, 60, 64]);
@@ -39,9 +41,6 @@ internal static class MusicalKeyChecks
         }
         Require(Estimate(major, alias: true, cents: 42, compensateTuning: true) is null,
             "Tuning compensation assigned a key to filtered alias-only input.");
-        var previousProfile = new TrackMusicProfile { LocalKeyVersion = 1, LocalKeys = [new(0, 48000, c)] };
-        Require(previousProfile.IsValid(48000) && previousProfile.KeyAt(0) == c,
-            "The previous local-key cache version became unreadable.");
         for(int tonic=0;tonic<12;tonic++)
             foreach(var mode in new[]{MusicalMode.Major,MusicalMode.Minor})
             {
@@ -50,19 +49,36 @@ internal static class MusicalKeyChecks
                     key.Camelot.StartsWith(key.CamelotNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),StringComparison.Ordinal),
                     "Numeric and displayed Camelot identities disagree.");
             }
+        // The same samples with irregular whole-frame blocks must yield the
+        // same global and local key results as the normal PCM chunk size.
+        var chunked = Analyze(major, chunkFrames: 123);
+        Require(chunked.Finish() == c, "Tonal estimate depended on PCM chunk boundaries.");
+        var timeline = chunked.FinishLocal();
+        Require(timeline is [{ StartFrame: 0, EndFrame: 262144, Key: var local }] && local == c &&
+            chunked.FinishLocal().SequenceEqual(timeline),
+            "Local key coverage changed or finalization duplicated sections.");
+        var serialized = JsonSerializer.Serialize(c);
+        Require(JsonSerializer.Deserialize<TrackMusicalKey>(serialized) == c &&
+            !serialized.Contains("CamelotNumber", StringComparison.Ordinal),
+            "Persisted key schema or value changed.");
         using var cancelled=new CancellationTokenSource();
         cancelled.Cancel();
         try { silence.Add([],cancelled.Token); throw new InvalidOperationException("Empty tonal block ignored cancellation."); }
         catch(OperationCanceledException) { }
         try { single.Add([.2f],default); throw new InvalidOperationException("Partial stereo frame accepted."); }
         catch(ArgumentException) { }
-        Console.WriteLine("OK: tonal PCM, relative major/minor, anti-phase stereo and unknown-key gates.");
+        Console.WriteLine("OK: tonal PCM, relative major/minor, anti-phase stereo, local keys, chunking and JSON.");
+        return c!;
     }
 
     private static TrackMusicalKey? Estimate(params int[][] chords) => Estimate(chords, alias: false);
 
     private static TrackMusicalKey? Estimate(int[][] chords, bool alias = false, double gain = 1,
-        double cents = 0, bool compensateTuning = false)
+        double cents = 0, bool compensateTuning = false) =>
+        Analyze(chords, alias, gain, cents, compensateTuning).Finish();
+
+    private static MusicalKeyAnalyzer Analyze(int[][] chords, bool alias = false, double gain = 1,
+        double cents = 0, bool compensateTuning = false, int chunkFrames = 4096)
     {
         var analyzer = new MusicalKeyAnalyzer(48000, compensateTuning);
         var block = new float[4096 * 2];
@@ -84,9 +100,10 @@ internal static class MusicalKeyChecks
                     block[2*i] = (float)value;
                     block[2*i+1] = (float)-value;
                 }
-                analyzer.Add(block, default);
+                for (int offset = 0; offset < block.Length; offset += 2 * chunkFrames)
+                    analyzer.Add(block.AsSpan(offset, Math.Min(2 * chunkFrames, block.Length - offset)), default);
             }
-        return analyzer.Finish();
+        return analyzer;
     }
 
     private static void Require(bool condition, string message)

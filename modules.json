@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "modules": [
+    {
+      "id": "audio.analysis.loudness",
+      "assembly": "Laveyana.Audio.Analysis.Loudness",
+      "roots": [
+        "src/Laveyana.Audio.Analysis.Loudness",
+        "tests/Laveyana.Audio.Analysis.Loudness.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Analysis.Loudness/MODULE.md",
+      "dependencies": [],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "diagnosticTags": [
+        "loudness",
+        "LUFS",
+        "sample peak",
+        "loudness range",
+        "K-weighting"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Loudness.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.analysis.tonality",
+      "assembly": "Laveyana.Audio.Analysis.Tonality",
+      "roots": [
+        "src/Laveyana.Audio.Analysis.Tonality",
+        "tests/Laveyana.Audio.Analysis.Tonality.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Analysis.Tonality/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "diagnosticTags": [
+        "musical key",
+        "tonality",
+        "chroma",
+        "Camelot",
+        "tuning",
+        "local key"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Tonality.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.analysis.waveform",
+      "assembly": "Laveyana.Audio.Analysis.Waveform",
+      "roots": [
+        "src/Laveyana.Audio.Analysis.Waveform",
+        "tests/Laveyana.Audio.Analysis.Waveform.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Analysis.Waveform/MODULE.md",
+      "dependencies": [],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "diagnosticTags": [
+        "waveform",
+        "peak",
+        "band filter",
+        "PCM16 detail",
+        "compaction"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Waveform.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    }
+  ]
+}
