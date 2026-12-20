@@ -49,6 +49,52 @@ public static partial class RhythmAnalyzer
         return tempi[first] + (tempi[second] - tempi[first]) * Math.Clamp(index - first, 0, 1);
     }
 
+    // Integrate the linear tempo trajectory until one whole beat has elapsed.
+    // Using only the BPM at the current position (Euler stepping) creates a
+    // systematic phase bias during accelerando and ritardando.
+    internal static double NextBeatSpacing(double position, double[] tempi, int stride,
+        int firstWindow, int endWindow, double hopsPerSecond)
+    {
+        double remaining = 60 * hopsPerSecond;
+        double start = position;
+        double first = (double)firstWindow * stride;
+        double last = (double)(endWindow - 1) * stride;
+        while (remaining > 0)
+        {
+            if (position >= last || firstWindow == endWindow - 1)
+                return position - start + remaining / tempi[endWindow - 1];
+
+            double bpm, slope, boundary;
+            if (position < first)
+            {
+                bpm = tempi[firstWindow];
+                slope = 0;
+                boundary = first;
+            }
+            else
+            {
+                int window = Math.Min(endWindow - 2, (int)Math.Floor(position / stride));
+                double left = (double)window * stride;
+                boundary = left + stride;
+                slope = (tempi[window + 1] - tempi[window]) / stride;
+                bpm = tempi[window] + slope * (position - left);
+            }
+            double distance = boundary - position;
+            double endBpm = bpm + slope * distance;
+            double available = (bpm + endBpm) * .5 * distance;
+            if (remaining <= available)
+            {
+                double dt = Math.Abs(slope) < 1e-12
+                    ? remaining / bpm
+                    : 2 * remaining / (bpm + Math.Sqrt(Math.Max(0, bpm * bpm + 2 * slope * remaining)));
+                return position - start + Math.Min(distance, dt);
+            }
+            remaining -= available;
+            position = boundary;
+        }
+        return position - start;
+    }
+
     private static List<Onset> DetectOnsets(IReadOnlyList<RhythmEnergy> energy, double hopsPerSecond,
         CancellationToken token)
     {
