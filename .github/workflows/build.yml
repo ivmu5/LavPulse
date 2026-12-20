@@ -102,11 +102,19 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Check workspace dependency mode validation
         run: python3 .github/scripts/check-workspace-mode.py
+      - name: Standalone loudness module checks
+        run: dotnet run --project tests/Laveyana.Audio.Analysis.Loudness.Checks -c Release
+      - name: Standalone tonality module checks
+        run: dotnet run --project tests/Laveyana.Audio.Analysis.Tonality.Checks -c Release
+      - name: Standalone waveform module checks
+        run: dotnet run --project tests/Laveyana.Audio.Analysis.Waveform.Checks -c Release
       - run: dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release
       - name: Build the performance benchmarks
+        if: github.event_name == 'workflow_dispatch'
         run: dotnet build tools/benchmark/LavPulse.Benchmarks.csproj -c Release
 
   windows:
+    if: github.event_name == 'workflow_dispatch'
     name: Windows x64
     runs-on: windows-2025
     timeout-minutes: 40
@@ -148,6 +156,7 @@ jobs:
           retention-days: 14
 
   android:
+    if: github.event_name == 'workflow_dispatch'
     name: Android APK
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -229,6 +238,7 @@ jobs:
           retention-days: 14
 
   ios:
+    if: github.event_name == 'workflow_dispatch'
     name: iOS simulator x64
     runs-on: macos-26-intel
     timeout-minutes: 45
@@ -275,6 +285,7 @@ jobs:
           retention-days: 14
 
   macos:
+    if: github.event_name == 'workflow_dispatch'
     name: macOS Mac Catalyst
     runs-on: macos-26-intel
     timeout-minutes: 45

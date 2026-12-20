@@ -1,8 +1,11 @@
-namespace Laveyana.Audio.Playback;
+using Laveyana.Audio.Playback;
+
+namespace Laveyana.Audio.Analysis.Loudness;
 
 /// <summary>Two K-weighting biquads per channel, 400ms blocks with 100ms hop.
-/// Short-term profile samples 3s blocks once per second. Only block powers are retained.</summary>
-internal sealed class TrackLoudnessAnalyzer
+/// Short-term profile samples 3s blocks once per second. Only block powers are retained.
+/// Requires interleaved stereo PCM at 48 kHz; instances are single-threaded.</summary>
+public sealed class TrackLoudnessAnalyzer
 {
     private const int Hop = 4800;
     private static readonly double AbsoluteGate = Math.Pow(10, (-70 + .691) / 10);

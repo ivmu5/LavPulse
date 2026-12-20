@@ -1,14 +1,9 @@
+using Laveyana.Audio.Analysis.Loudness;
+using Laveyana.Audio.Analysis.Tonality;
+using Laveyana.Audio.Analysis.Waveform;
 using System.Numerics;
 
 namespace Laveyana.Audio.Playback;
-
-public readonly record struct WaveformPoint(float Peak, float Low, float Mid, float High)
-{
-    /// <summary>Merges the peaks of adjacent analysis intervals.</summary>
-    public WaveformPoint Combine(WaveformPoint other) => new(
-        Math.Max(Peak, other.Peak), Math.Max(Low, other.Low),
-        Math.Max(Mid, other.Mid), Math.Max(High, other.High));
-}
 
 public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, long TotalFrames, int FramesPerPoint)
 {
@@ -53,17 +48,10 @@ public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, 
     private static TrackWaveform AnalyzeCore(IPcmSource source, CancellationToken token,
         TrackRhythmTrace? trace, ParallelKeyAnalysis? pipeline)
     {
-        const int maxPoints = 8192;
         const int channels = PcmMixer.ChannelCount;
-        int framesPerPoint = Math.Max(1, source.SampleRate / 25);
-        float bass = FilterCoefficient(source.SampleRate, 220);
-        float treble = FilterCoefficient(source.SampleRate, 2400);
-        var left = new BandFilter();
-        var right = new BandFilter();
+        var filter = new WaveformBandFilter(source.SampleRate);
+        var envelope = new WaveformEnvelopeBuilder(source.SampleRate);
         var pcm = new float[4096 * channels];
-        var points = new List<WaveformPoint>();
-        Vector4 peak = Vector4.Zero;
-        int framesInPoint = 0;
         // Rhythm uses 10 ms energy windows even when the 25 Hz display waveform is reduced.
         // Keep this envelope only during analysis; the persisted result contains beat/onset positions.
         int rhythmHopFrames = Math.Max(1, source.SampleRate / 100);
@@ -124,13 +112,12 @@ public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, 
             int offset = 0;
             while (offset < frames)
             {
-                int count = Math.Min(frames - offset, framesPerPoint - framesInPoint);
+                int count = Math.Min(frames - offset, envelope.FramesRemaining);
+                Vector4 peak = Vector4.Zero;
                 int end = (offset + count) * channels;
                 for (int sample = offset * channels; sample < end; sample += channels)
                 {
-                    var leftBands = left.Process(pcm[sample], bass, treble);
-                    var rightBands = right.Process(pcm[sample + 1], bass, treble);
-                    var bands = Vector4.Max(leftBands, rightBands);
+                    var bands = filter.Process(pcm[sample], pcm[sample + 1]);
                     peak = Vector4.Max(peak, bands);
                     rhythmSum += bands;
                     if (++framesInRhythmHop == rhythmHopFrames)
@@ -143,28 +130,11 @@ public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, 
                     }
                 }
                 offset += count;
-                framesInPoint += count;
-                if (framesInPoint != framesPerPoint) continue;
-
-                points.Add(ToPoint(peak));
-                peak = Vector4.Zero;
-                framesInPoint = 0;
-                if (points.Count != maxPoints) continue;
-
-                for (int i = 0; i < maxPoints / 2; i++)
-                {
-                    points[i] = points[2 * i].Combine(points[2 * i + 1]);
-                }
-                points.RemoveRange(maxPoints / 2, maxPoints / 2);
-                framesPerPoint = checked(framesPerPoint * 2);
+                envelope.AppendPeak(peak, count);
             }
             if (detailed) waveformTicks += Stamp(true) - stage;
         }
 
-        if (framesInPoint > 0)
-        {
-            points.Add(ToPoint(peak));
-        }
         if (framesInRhythmHop > 0)
         {
             float inverse = 1f / framesInRhythmHop;
@@ -185,7 +155,8 @@ public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, 
             auditTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
         }
         double readMs = watch.Elapsed.TotalMilliseconds;
-        var waveform = new TrackWaveform(points.AsReadOnly(), totalFrames, framesPerPoint);
+        var reduced = envelope.Finish();
+        var waveform = new TrackWaveform(reduced.Points, totalFrames, reduced.FramesPerPoint);
         long legacyStarted = Stamp(detailed);
         var rhythm = TrackRhythmAnalyzer.AnalyzeEnergy(rhythmEnergy, rhythmHopFrames, totalFrames, token, trace);
         long legacyTicks = detailed ? Stamp(true) - legacyStarted : 0;
@@ -248,25 +219,5 @@ public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, 
             };
         return waveform with { MusicProfile = profile, Timing = new(readMs, rhythmMs,
             totalMs - readMs - rhythmMs, totalMs) };
-    }
-
-    private static WaveformPoint ToPoint(Vector4 peak) => new(peak.X, peak.Y, peak.Z, peak.W);
-
-    /// <summary>Computes the smoothing coefficient for a one-pole frequency split.</summary>
-    private static float FilterCoefficient(int sampleRate, int cutoffHz)
-        => 1 - MathF.Exp(-MathF.Tau * cutoffHz / sampleRate);
-
-    private struct BandFilter
-    {
-        private float _low;
-        private float _lowAndMid;
-
-        /// <summary>Updates the filter state and returns the signal and band amplitudes.</summary>
-        public Vector4 Process(float sample, float bass, float treble)
-        {
-            _low += bass * (sample - _low);
-            _lowAndMid += treble * (sample - _lowAndMid);
-            return Vector4.Abs(new Vector4(sample, _low, _lowAndMid - _low, sample - _lowAndMid));
-        }
     }
 }

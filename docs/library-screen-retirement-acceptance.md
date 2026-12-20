@@ -11,3 +11,9 @@ Native acceptance (Windows and Android, shared and fallback configurations):
 - Retire a detached candidate and repeat retirement: no second cleanup or new query. Inject a throwing cancellation callback and verify independent cleanup still runs.
 
 This increment does not change library navigation history or saved preferences, the shared UI package, information page replay retention, or settings animation lifecycle. A provider ignoring cancellation can still retain its local snapshots until it returns. No native test or measured memory improvement is claimed.
+
+## Targeted follow-up: detached root worker and hidden list cleanup
+
+Folder providers and detached row construction now execute off the UI owner even when the provider completes synchronously. Snapshot expanded keys before dispatch; only the completed candidate is published on the owner. Row expansion checks cancellation while flattening large trees. No change to navigation scope, root rollback, hierarchy identity, ordering or saved scroll. The existing list refresh skips hidden non-empty lists, but a forced empty replacement also releases realized bindings while hidden. The queue's existing keep-attached rule remains intact.
+
+Acceptance: compare page.opened timing plus UI frame intervals around player → library and back with 100, 1,000 and 10,000 rows, with scan idle and running. Repeat with a synchronous in-memory root and Android document provider. Close library while catalog or scan view is visible; verify hidden tree rows are unbound, previews cancelled, and no new provider publication. Reopen, verify same order, selection and scroll behavior for import/rollback. This change addresses confirmed code-path work, not a measured improvement; native numbers are pending.

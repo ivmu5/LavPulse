@@ -155,6 +155,7 @@ public sealed class App : Application
             {
                 previous.PlayerVisibilityChanged -= page.SetWindowVisible;
                 previous.DisplayClockRefreshRequested -= page.RefreshDisplayClock;
+                previous.QueueTouchObserved -= page.PlayerSurface.ObserveAndroidQueueTouch;
             }
             inputActivity = null;
             var release = releaseInput;
@@ -178,6 +179,7 @@ public sealed class App : Application
                 inputActivity = activity;
                 activity.PlayerVisibilityChanged += page.SetWindowVisible;
                 activity.DisplayClockRefreshRequested += page.RefreshDisplayClock;
+                activity.QueueTouchObserved += page.PlayerSurface.ObserveAndroidQueueTouch;
                 activity.SetPlayerOnLockScreen(page.ShowOnLockScreen);
             }
             if (releaseInput is null)
@@ -204,6 +206,7 @@ public sealed class App : Application
             {
                 activity.PlayerVisibilityChanged += page.SetWindowVisible;
                 activity.DisplayClockRefreshRequested += page.RefreshDisplayClock;
+                activity.QueueTouchObserved += page.PlayerSurface.ObserveAndroidQueueTouch;
                 activity.OverlayDismissRequested = page.TryDismissOverlay;
                 activity.SetPlayerOnLockScreen(page.ShowOnLockScreen);
                 page.SetWindowVisible(activity.IsPlayerVisible);
@@ -211,6 +214,7 @@ public sealed class App : Application
                 {
                     activity.PlayerVisibilityChanged -= page.SetWindowVisible;
                     activity.DisplayClockRefreshRequested -= page.RefreshDisplayClock;
+                    activity.QueueTouchObserved -= page.PlayerSurface.ObserveAndroidQueueTouch;
                     activity.OverlayDismissRequested = null;
                 };
             }

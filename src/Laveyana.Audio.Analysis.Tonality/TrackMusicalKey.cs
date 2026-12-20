@@ -21,7 +21,8 @@ public sealed record TrackMusicalKey(int Tonic, MusicalMode Mode, float Confiden
 
     [JsonIgnore]
     public string Name => IsValid ? Names[Tonic] + (Mode == MusicalMode.Minor ? "m" : "") : "—";
-    internal int CamelotNumber => IsValid ? (Mode == MusicalMode.Minor ? MinorNumbers[Tonic] : MajorNumbers[Tonic]) : 0;
+    [JsonIgnore]
+    public int CamelotNumber => IsValid ? (Mode == MusicalMode.Minor ? MinorNumbers[Tonic] : MajorNumbers[Tonic]) : 0;
 
     [JsonIgnore]
     public string Camelot => IsValid ? CamelotNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) +
