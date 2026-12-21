@@ -268,6 +268,40 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Diagnostics.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.processing.equalizer",
+      "assembly": "Laveyana.Audio.Processing.Equalizer",
+      "roots": [
+        "src/Laveyana.Audio.Processing.Equalizer",
+        "tests/Laveyana.Audio.Processing.Equalizer.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Processing.Equalizer/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "relatedFiles": [
+        "src/Laveyana.Audio.Playback/Session/Queue/QueuePlaybackSession.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.Playback.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/PlayerPreferenceChecks.cs",
+        "src/LavPulse.Controls/Views/Settings/EqualizerPanel.cs",
+        "samples/LavPulse/Settings/PlayerPreferences.cs"
+      ],
+      "diagnosticTags": [
+        "equalizer",
+        "EQ",
+        "peaking filter",
+        "biquad",
+        "gain",
+        "bypass",
+        "render ramp",
+        "DSP"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Processing.Equalizer.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }

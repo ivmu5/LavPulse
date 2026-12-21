@@ -1,18 +1,30 @@
-namespace Laveyana.Audio.Playback;
+using Laveyana.Audio.Playback;
+
+namespace Laveyana.Audio.Processing.Equalizer;
 
 /// <summary>Filters the mixed stereo signal using a cascade of peaking filters.</summary>
-internal sealed class MasterEqualizerSource(IPcmSource source) : IPcmSource
+public sealed class MasterEqualizerSource : IPcmSource
 {
     private sealed record Profile(Coefficients[] Filters, double Gain);
     private static readonly Profile Bypass = new([], 1);
-    private readonly int _rampFrames = Math.Max(1, source.SampleRate / 100);
+    private readonly IPcmSource _source;
+    private readonly int _rampFrames;
     private readonly FilterBank _first = new();
     private readonly FilterBank _second = new();
     private Profile _requested = Bypass;
     private bool _firstIsActive = true;
     private int _remaining;
 
-    public int SampleRate => source.SampleRate;
+    /// <summary>Wraps a stereo PCM source with fixed positive sample rate.</summary>
+    public MasterEqualizerSource(IPcmSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(source.SampleRate);
+        _source = source;
+        _rampFrames = Math.Max(1, source.SampleRate / 100);
+    }
+
+    public int SampleRate => _source.SampleRate;
 
     /// <summary>Prepares filter coefficients away from the render thread and publishes them as a unit.</summary>
     public void Configure(EqualizerSettings settings)
@@ -50,8 +62,8 @@ internal sealed class MasterEqualizerSource(IPcmSource source) : IPcmSource
     /// <summary>Processes only valid PCM frames and blends filter changes over ten milliseconds.</summary>
     public int Read(Span<float> destination)
     {
-        int frames = source.Read(destination);
-        if((uint)frames>(uint)(destination.Length/PlaybackFormat.Channels))
+        int frames = _source.Read(destination);
+        if((uint)frames>(uint)(destination.Length/CanonicalPcmFormat.Channels))
             throw new InvalidDataException("Invalid PCM frame count before equalizer.");
         if (frames == 0) return 0;
 
@@ -66,7 +78,7 @@ internal sealed class MasterEqualizerSource(IPcmSource source) : IPcmSource
         int frame = 0;
         for (; frame < frames && _remaining > 0; frame++, _remaining--)
         {
-            int sample = frame * PlaybackFormat.Channels;
+            int sample = frame * CanonicalPcmFormat.Channels;
             float left = float.IsFinite(destination[sample]) ? destination[sample] : 0;
             float right = float.IsFinite(destination[sample+1]) ? destination[sample+1] : 0;
             destination[sample]=left;
@@ -85,7 +97,7 @@ internal sealed class MasterEqualizerSource(IPcmSource source) : IPcmSource
 
         if (!ReferenceEquals(active.Settings, Bypass))
         {
-            for (int sample = frame * PlaybackFormat.Channels; sample < frames * PlaybackFormat.Channels; sample += PlaybackFormat.Channels)
+            for (int sample = frame * CanonicalPcmFormat.Channels; sample < frames * CanonicalPcmFormat.Channels; sample += CanonicalPcmFormat.Channels)
             {
                 active.Process(ref destination[sample], ref destination[sample + 1]);
             }

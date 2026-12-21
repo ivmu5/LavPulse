@@ -105,6 +105,9 @@ internal static partial class Program
                     "Legacy metadata type did not resolve through Playback.");
             MusicProfileChecks.Run();
             DiagnosticsChecks.Run();
+            EqualizerChecks.Run();
+            Require(Type.GetType("Laveyana.Audio.Playback.EqualizerSettings, Laveyana.Audio.Playback") == typeof(EqualizerSettings),
+                "Legacy equalizer settings type did not resolve through Playback.");
             CheckRhythmFacade();
             CheckRhythmContinuity();
             CheckLinearLagDots();
