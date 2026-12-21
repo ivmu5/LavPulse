@@ -7,6 +7,9 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Laveyana.Audio;
 using Laveyana.Audio.Playback;
+#if LAVPULSE_SPLIT_EQUALIZER
+using Laveyana.Audio.Processing.Equalizer;
+#endif
 using Laveyana.LavPulse.Tracks;
 
 const int rate = PlaybackFormat.SampleRate;

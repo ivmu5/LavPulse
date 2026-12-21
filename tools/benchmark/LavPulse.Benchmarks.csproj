@@ -8,6 +8,9 @@
     <AssemblyName>Laveyana.Audio.Playback.Checks</AssemblyName>
     <LavPulseSourceRoot Condition="'$(LavPulseSourceRoot)' == ''">$(MSBuildProjectDirectory)/../..</LavPulseSourceRoot>
   </PropertyGroup>
+  <PropertyGroup Condition="Exists('$(LavPulseSourceRoot)/src/Laveyana.Audio.Processing.Equalizer/Laveyana.Audio.Processing.Equalizer.csproj')">
+    <DefineConstants>$(DefineConstants);LAVPULSE_SPLIT_EQUALIZER</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(LavPulseSourceRoot)/src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
     <ProjectReference Include="$(LavPulseSourceRoot)/src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj"
