@@ -1,0 +1,1 @@
+MusicProfileModuleChecks.Run();
