@@ -7,6 +7,6 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/Laveyana.Audio.Playback/Analysis/Diagnostics/BlockTrace.cs" Link="BlockTrace.cs" />
+    <ProjectReference Include="../../src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj" />
   </ItemGroup>
 </Project>

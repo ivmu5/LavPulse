@@ -4,27 +4,43 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace Laveyana.Audio.Playback;
+namespace Laveyana.Audio.Analysis.Diagnostics;
 
-internal static partial class BlockTrace
+public static partial class BlockTrace
 {
     private const int MaximumBytes = 4 * 1024 * 1024;
     private const long MaximumTotal = 16L * 1024 * 1024 * 1024;
     private const int SchemaLimit = 65536;
 
-    internal delegate void FloatRow(long frame, ReadOnlySpan<float> values);
+    public delegate void FloatRow(long frame, ReadOnlySpan<float> values);
 
-    internal static void Restore(Stream input, TextWriter output, CancellationToken token) =>
-        Read(input, output, null, 0, null, int.MaxValue, token);
+    internal static void RestoreVersion2(Stream input, TextWriter output, ReadOnlySpan<byte> prefix, CancellationToken token) =>
+        Read(input, output, null, 0, null, int.MaxValue, token, prefix);
 
-    internal static void ReadRegularFloat32(Stream input, string[] header, long hop, FloatRow row,
-        int maxRows, CancellationToken token) => Read(input, null, header, hop, row, maxRows, token);
+    /// <summary>Reads a regular frame clock plus float32 columns. The callback span is borrowed
+    /// until the callback returns. The footer is validated only after all callbacks complete.</summary>
+    public static void ReadRegularFloat32(Stream input, string[] header, long hop, FloatRow row,
+        int maxRows, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(header);
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hop);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxRows);
+        Read(input, null, header, hop, row, maxRows, token);
+    }
 
     private static void Read(Stream input, TextWriter? output, string[]? expectedHeader, long hop,
-        FloatRow? rowReader, int maxRows, CancellationToken token)
+        FloatRow? rowReader, int maxRows, CancellationToken token, ReadOnlySpan<byte> magic = default)
     {
+        token.ThrowIfCancellationRequested();
         Span<byte> header = stackalloc byte[12];
-        input.ReadExactly(header);
+        if (magic.IsEmpty) input.ReadExactly(header);
+        else
+        {
+            magic.CopyTo(header);
+            input.ReadExactly(header[8..]);
+        }
         int schemaSize = BinaryPrimitives.ReadInt32LittleEndian(header[8..]);
         if (!header[..8].SequenceEqual("LPTR\u0002\0\0\0"u8) || schemaSize is < 1 or > SchemaLimit)
             throw new InvalidDataException("Unsupported LPTR block header.");
@@ -118,6 +134,7 @@ internal static partial class BlockTrace
             digest.AppendData(checksum);
             for (int row = 0; row < count; row++)
             {
+                if ((row & 4095) == 0) token.ThrowIfCancellationRequested();
                 int offset = 0;
                 for (int column = 0; column < widths.Length; column++)
                 {

@@ -102,6 +102,10 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Check workspace dependency mode validation
         run: python3 .github/scripts/check-workspace-mode.py
+      - name: Standalone diagnostics module checks
+        run: dotnet run --project tests/Laveyana.Audio.Analysis.Diagnostics.Checks -c Release
+      - name: Build LPTR CSV converter
+        run: dotnet build tools/rhythm-traces/LavPulse.TraceCsv.csproj -c Release
       - name: Standalone music profile module checks
         run: dotnet run --project tests/Laveyana.Audio.Analysis.MusicProfile.Checks -c Release
       - name: Standalone metadata module checks

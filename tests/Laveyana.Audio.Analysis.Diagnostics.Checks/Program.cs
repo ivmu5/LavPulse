@@ -1,0 +1,1 @@
+DiagnosticsChecks.Run();

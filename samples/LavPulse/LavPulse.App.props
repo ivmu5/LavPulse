@@ -57,6 +57,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
+    <ProjectReference Include="../../src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj" />
     <MauiFont Include="Resources/Fonts/InterVariable.ttf" />
     <MauiIcon Include="Resources/AppIcon/appicon.svg" ForegroundFile="Resources/AppIcon/appicon_mark.png" Color="#0B1020" />
     <MauiSplashScreen Include="Resources/Splash/splash.png" Color="#0B1020" BaseSize="192,192" />

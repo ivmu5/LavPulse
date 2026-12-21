@@ -104,6 +104,7 @@ internal static partial class Program
                 Require(Type.GetType(legacy.FullName + ", Laveyana.Audio.Playback") == legacy,
                     "Legacy metadata type did not resolve through Playback.");
             MusicProfileChecks.Run();
+            DiagnosticsChecks.Run();
             CheckRhythmFacade();
             CheckRhythmContinuity();
             CheckLinearLagDots();

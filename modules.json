@@ -233,6 +233,41 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Analysis.MusicProfile.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.analysis.diagnostics",
+      "assembly": "Laveyana.Audio.Analysis.Diagnostics",
+      "roots": [
+        "src/Laveyana.Audio.Analysis.Diagnostics",
+        "tests/Laveyana.Audio.Analysis.Diagnostics.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Analysis.Diagnostics/MODULE.md",
+      "dependencies": [],
+      "consumers": [
+        "samples/LavPulse/LavPulse.App.props",
+        "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj",
+        "tools/rhythm-traces/LavPulse.TraceCsv.csproj"
+      ],
+      "relatedFiles": [
+        "samples/LavPulse/Tracks/Reports/TrackDiagnosticCsv.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.Report.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmReportReplay.cs",
+        "tools/rhythm-traces/Program.cs",
+        "tools/rhythm-traces/trace_blocks.py",
+        "tools/rhythm-traces/trace_csv.py"
+      ],
+      "diagnosticTags": [
+        "LPTR",
+        "diagnostic trace",
+        "float32",
+        "CSV",
+        "trace checksum",
+        "compact report",
+        "block compression",
+        "legacy LPTR"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Diagnostics.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }
