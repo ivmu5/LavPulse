@@ -1,3 +1,4 @@
+using Laveyana.Audio.Processing.Transitions;
 using Laveyana.Audio.Processing.Equalizer;
 using Laveyana.Audio;
 using Laveyana.Audio.Playback;

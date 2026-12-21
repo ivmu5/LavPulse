@@ -106,6 +106,7 @@ internal static partial class Program
             MusicProfileChecks.Run();
             DiagnosticsChecks.Run();
             EqualizerChecks.Run();
+            TransitionChecks.Run();
             Require(Type.GetType("Laveyana.Audio.Playback.EqualizerSettings, Laveyana.Audio.Playback") == typeof(EqualizerSettings),
                 "Legacy equalizer settings type did not resolve through Playback.");
             CheckRhythmFacade();

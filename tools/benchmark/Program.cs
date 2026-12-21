@@ -7,6 +7,9 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Laveyana.Audio;
 using Laveyana.Audio.Playback;
+#if LAVPULSE_SPLIT_EQUALIZER
+using Laveyana.Audio.Processing.Equalizer;
+#endif
 using Laveyana.LavPulse.Tracks;
 
 const int rate = PlaybackFormat.SampleRate;
@@ -88,8 +91,12 @@ static void RunCrossfade()
     var outgoing = StereoSignal(blockFrames);
     var incoming = StereoSignal(blockFrames + 1)[..outgoing.Length];
     var block = new float[outgoing.Length];
-    // Use the same runner to compare source revisions before Mix was present.
-    var method = typeof(HyperbolicFade).GetMethod("Mix", BindingFlags.NonPublic | BindingFlags.Static);
+    // Resolve the current module or the original Playback type when comparing older checkouts.
+    var fadeType = Type.GetType("Laveyana.Audio.Processing.Transitions.HyperbolicFade, Laveyana.Audio.Processing.Transitions")
+        ?? typeof(PlaybackFormat).Assembly.GetType("Laveyana.Audio.Playback.HyperbolicFade", throwOnError: true)!;
+    const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+    var gains = fadeType.GetMethod("Gains", flags)!.CreateDelegate<Func<float, (float Incoming, float Outgoing)>>();
+    var method = fadeType.GetMethod("Mix", flags);
     CrossfadeMix mix = method is null ? ScalarMix : method.CreateDelegate<CrossfadeMix>();
     const int fadeLength = 12 * rate;
     int position = 0;
@@ -105,11 +112,11 @@ static void RunCrossfade()
         return HashAudio(Render, block, 4096);
     }, inputSeconds: blockFrames / (double)rate);
 
-    static void ScalarMix(Span<float> output, ReadOnlySpan<float> input, int first, int length)
+    void ScalarMix(Span<float> output, ReadOnlySpan<float> input, int first, int length)
     {
         for (int i = 0; i < output.Length / 2; i++)
         {
-            var (enter, leave) = HyperbolicFade.Gains((float)(first + i) / (length - 1));
+            var (enter, leave) = gains((float)(first + i) / (length - 1));
             output[2 * i] = output[2 * i] * leave + input[2 * i] * enter;
             output[2 * i + 1] = output[2 * i + 1] * leave + input[2 * i + 1] * enter;
         }

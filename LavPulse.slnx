@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Laveyana.Audio.Processing.Transitions/Laveyana.Audio.Processing.Transitions.csproj" />
     <Project Path="src/Laveyana.Audio.Processing.Equalizer/Laveyana.Audio.Processing.Equalizer.csproj" />
     <Project Path="src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj" />
     <Project Path="src/Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj" />
@@ -22,6 +23,7 @@
     </Project>
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Laveyana.Audio.Processing.Transitions.Checks/Laveyana.Audio.Processing.Transitions.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Processing.Equalizer.Checks/Laveyana.Audio.Processing.Equalizer.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Analysis.Diagnostics.Checks/Laveyana.Audio.Analysis.Diagnostics.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Analysis.MusicProfile.Checks/Laveyana.Audio.Analysis.MusicProfile.Checks.csproj" />

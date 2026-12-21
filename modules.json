@@ -302,6 +302,41 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Processing.Equalizer.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.processing.transitions",
+      "assembly": "Laveyana.Audio.Processing.Transitions",
+      "roots": [
+        "src/Laveyana.Audio.Processing.Transitions",
+        "tests/Laveyana.Audio.Processing.Transitions.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Processing.Transitions/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "tools/benchmark/LavPulse.Benchmarks.csproj"
+      ],
+      "relatedFiles": [
+        "src/Laveyana.Audio.Playback/Session/Queue/QueueSource.cs",
+        "src/Laveyana.Audio.Playback/Session/MixedPlayback.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.Crossfade.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.Playback.cs",
+        "tools/benchmark/Program.cs"
+      ],
+      "diagnosticTags": [
+        "crossfade",
+        "hyperbolic fade",
+        "equal power",
+        "fade in",
+        "fade out",
+        "pause",
+        "transport envelope",
+        "SIMD"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Processing.Transitions.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }

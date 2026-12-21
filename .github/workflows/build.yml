@@ -102,6 +102,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Check workspace dependency mode validation
         run: python3 .github/scripts/check-workspace-mode.py
+      - name: Standalone transitions module checks
+        run: dotnet run --project tests/Laveyana.Audio.Processing.Transitions.Checks -c Release
       - name: Standalone equalizer module checks
         run: dotnet run --project tests/Laveyana.Audio.Processing.Equalizer.Checks -c Release
       - name: Standalone diagnostics module checks
@@ -125,8 +127,7 @@ jobs:
       - name: Standalone rhythm module checks
         run: dotnet run --project tests/Laveyana.Audio.Analysis.Rhythm.Checks -c Release
       - run: dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release
-      - name: Build the performance benchmarks
-        if: github.event_name == 'workflow_dispatch'
+      - name: Build the performance benchmark harness (no benchmark run)
         run: dotnet build tools/benchmark/LavPulse.Benchmarks.csproj -c Release
 
   windows:

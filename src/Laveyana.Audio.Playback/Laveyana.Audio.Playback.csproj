@@ -16,6 +16,7 @@
     <ProjectReference Include="../Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj" />
     <ProjectReference Include="../Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj" />
     <ProjectReference Include="../Laveyana.Audio.Processing.Equalizer/Laveyana.Audio.Processing.Equalizer.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Processing.Transitions/Laveyana.Audio.Processing.Transitions.csproj" />
     <InternalsVisibleTo Include="Laveyana.Audio.Playback.Checks" />
     <InternalsVisibleTo Include="Laveyana.LavPulse" />
     <InternalsVisibleTo Include="Laveyana.LavPulse.Controls" />
