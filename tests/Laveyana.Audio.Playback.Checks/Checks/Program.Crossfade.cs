@@ -1,3 +1,4 @@
+using Laveyana.Audio.Processing.Transitions;
 using Laveyana.Audio.Playback;
 
 internal static partial class Program

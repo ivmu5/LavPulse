@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(LavPulseSourceRoot)/src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
+    <ProjectReference Include="$(LavPulseSourceRoot)/src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj"
+                      Condition="Exists('$(LavPulseSourceRoot)/src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj')" />
     <Compile Include="$(LavPulseSourceRoot)/samples/LavPulse/Tracks/Reports/TrackDiagnosticCsv.cs" Link="TrackDiagnosticCsv.cs" />
     <Compile Include="$(LavPulseSourceRoot)/samples/LavPulse/Tracks/Reports/TrackIssueReport.cs" Link="TrackIssueReport.cs" />
     <Compile Include="$(LavPulseSourceRoot)/samples/LavPulse/Tracks/Reports/ManualTapPasses.cs" Link="ManualTapPasses.cs" />
