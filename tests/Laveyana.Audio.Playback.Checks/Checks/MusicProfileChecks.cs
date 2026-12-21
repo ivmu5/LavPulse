@@ -27,79 +27,8 @@ internal static class MusicProfileChecks
         Require(Type.GetType("Laveyana.Audio.Playback.TrackLoudness, Laveyana.Audio.Playback") == typeof(TrackLoudness) &&
             Type.GetType("Laveyana.Audio.Playback.LoudnessPoint, Laveyana.Audio.Playback") == typeof(LoudnessPoint),
             "Legacy loudness result types did not resolve through the Playback assembly.");
-        var points=Enumerable.Range(0,400).Select(i=>new WaveformPoint(.6f,i%12==0?.6f:.2f,.2f,.1f)).ToArray();
-        // 125 BPM grid, 4 pulses/bar, exact 40ms peak bins.
-        const int hop=1920, beatHop=12, count=32;
-        long[] beats=Enumerable.Range(0,count).Select(i=>(long)i*beatHop*hop).ToArray();
-        for(int i=0;i<count;i++)points[i*beatHop]=new(.7f,i%4==0?.7f:.18f,.2f,.1f);
-        var rhythm=new TrackBeatGrid(125,0,.8f,beats)
-        {BeatFrames=beats,Sections=[new(0,400L*hop,125,.8f,count,count)]};
-        var waveform=new TrackWaveform(points,400L*hop,hop){Rhythm=rhythm};
-        var profile=TrackMusicProfileAnalyzer.Derive(waveform);
-        Require(profile.IsValid(waveform.TotalFrames)&&profile.Meter.Length==1&&
-            profile.Meter[0].PulsesPerBar==4&&profile.Meter[0].Downbeats.SequenceEqual(beats.Where((_,i)=>i%4==0)),
-            "Distinct repeated accents did not produce the expected meter hypothesis.");
-        var invalidMeter = waveform with { Rhythm = rhythm with { Sections = [rhythm.Sections[0] with { Bpm = double.NaN }] } };
-        Require(TrackMusicProfileAnalyzer.Derive(invalidMeter).Meter.Length == 0,
-            "A nonfinite tempo produced a meter hypothesis.");
-        // Repeated and smaller sections must not read stale accent scratch.
-        var longBeats = Enumerable.Range(0,72).Select(i => (long)i*beatHop*hop).ToArray();
-        var longPoints = Enumerable.Repeat(new WaveformPoint(.6f,.2f,.2f,.1f),880).ToArray();
-        for (int i=0;i<longBeats.Length;i++)
-            longPoints[i*beatHop] = new(.7f,i%4==0?.7f:.18f,.2f,.1f);
-        var longWave = new TrackWaveform(longPoints,880L*hop,hop)
-        {
-            Rhythm = rhythm with { BeatFrames=longBeats, TransientFrames=longBeats, Sections=[
-                new(0,28L*beatHop*hop,125,.8f,28,28),
-                new(28L*beatHop*hop,52L*beatHop*hop,125,.8f,24,24),
-                new(52L*beatHop*hop,880L*hop,125,.8f,20,20)] }
-        };
-        var longProfile = TrackMusicProfileAnalyzer.Derive(longWave);
-        Require(longProfile.IsValid(longWave.TotalFrames) && longProfile.Meter.Length==3 &&
-            longProfile.Meter.SelectMany(m=>m.Downbeats).SequenceEqual(longBeats.Where((_,i)=>i%4==0)),
-            "Reused accent scratch changed section downbeats.");
-        var flat=waveform with{Points=points.Select(_=>new WaveformPoint(.6f,.3f,.2f,.1f)).ToArray()};
-        Require(TrackMusicProfileAnalyzer.Derive(flat).Meter.Length==0,"Uniform accents invented a bar.");
-        var gapBeats=beats.Where((_,i)=>i!=10).ToArray();
-        var gap=waveform with{Rhythm=rhythm with{BeatFrames=gapBeats}};
-        Require(TrackMusicProfileAnalyzer.Derive(gap).Meter.Length==0,
-            "A missing beat rotated the inferred bar phase.");
-        Require(!(profile with{Meter=[profile.Meter[0] with{Downbeats=[0,0]}]}).IsValid(waveform.TotalFrames),
-            "Duplicate downbeat passed profile validation.");
-        Require(!(profile with{LocalKeyVersion=int.MaxValue}).IsValid(waveform.TotalFrames),
-            "Unknown future profile version passed validation.");
-        Require(ReferenceEquals(profile,TrackMusicProfileAnalyzer.Derive(waveform,profile)),
-            "A current derived profile was recomputed.");
-        var key=new TrackMusicalKey(9,MusicalMode.Minor,.8f,.9f,.2f,8,10);
-        var withKey=waveform with{MusicalKey=key,MusicProfile=profile with{LocalKeys=[new(0,10000,key)]}};
-        var match=MixCompatibilityAnalyzer.Compare(withKey,0,withKey,0);
-        Require(match.Score is float score&&score>.99f&&match.Evidence>.99f,"Identical tracks were not compatible.");
-        var halfTempo = new TrackWaveform([], waveform.TotalFrames, hop)
-        {
-            Rhythm = new TrackBeatGrid(62.5,0,.8f,[]) { BeatFrames = [0,46080,92160,138240] }
-        };
-        Require(MixCompatibilityAnalyzer.Compare(withKey,0,halfTempo,0).Tempo is float halfScore && halfScore > .999f &&
-            MixCompatibilityAnalyzer.Compare(halfTempo,0,withKey,0).Tempo is float doubleScore && doubleScore > .999f,
-            "Octave-equivalent tempo compatibility changed.");
-        var uncertain=withKey with{MusicProfile=profile with{LocalKeys=[new(0,10000,null)]}};
-        Require(MixCompatibilityAnalyzer.Compare(withKey,0,uncertain,0).Harmony is null,
-            "An uncertain local key was incorrectly replaced by a global harmony match.");
-        Require(MixCompatibilityAnalyzer.Compare(withKey,-1,withKey,0).Score is null,
-            "An out-of-range transition was scored.");
-        var invalidEnergy=withKey with{MusicProfile=profile with
-        {Energy=[new(0,waveform.TotalFrames,float.NaN,0,0)]}};
-        Require(MixCompatibilityAnalyzer.Compare(withKey,0,invalidEnergy,0).Energy is null,
-            "A nonfinite energy value contaminated compatibility.");
-        var restored=TrackMusicProfileAnalyzer.Derive(waveform,profile with{EnergyVersion=1});
-        Require(restored.EnergyVersion==TrackMusicProfile.CurrentEnergyVersion&&ReferenceEquals(restored.Meter,profile.Meter),
-            "Updating energy forced a redundant meter analysis.");
-        var malformed=TrackMusicProfileAnalyzer.Derive(waveform,profile with{Energy=null!});
-        Require(malformed.IsValid(waveform.TotalFrames),"Invalid current-version profile was reused.");
-        // Two 40ms points, but only one frame represented by the final loud bin.
-        var partial=new TrackWaveform([new(.1f,0,.1f,0),new(1,1,0,0)],1921,1920);
-        var partialProfile=TrackMusicProfileAnalyzer.Derive(partial);
-        Require(partialProfile.Energy.Length==1&&partialProfile.Energy[0].BassShare<.01f,
-            "Partial waveform interval was lost.");
+        MusicProfileModuleChecks.Run();
+        CheckModuleIntegration();
         var malformedPcm=TrackWaveform.Analyze(new MalformedPcm(),default);
         Require(malformedPcm.Points.All(p=>float.IsFinite(p.Peak)&&p.Peak<=1&&
             float.IsFinite(p.Low)&&float.IsFinite(p.Mid)&&float.IsFinite(p.High))&&
@@ -114,6 +43,36 @@ internal static class MusicProfileChecks
         var metrics=RhythmReportReplay.Metrics([0,48000,96000,200000],[0,48000,96000],4800);
         Require(metrics.F1==1&&metrics.MaeMs==0,"Unannotated tail biased regression metrics.");
         Console.WriteLine("OK: loudness, conservative meter, derived cache, compatibility and excerpt metrics.");
+    }
+
+    private static void CheckModuleIntegration()
+    {
+        Type[] forwarded = [typeof(TrackEnergyPoint), typeof(MusicSectionKind), typeof(TrackMusicSection),
+            typeof(TrackMeterSection), typeof(TrackMusicProfile), typeof(MixCompatibility)];
+        foreach (var type in forwarded)
+            Require(Type.GetType(type.FullName + ", Laveyana.Audio.Playback") == type,
+                "Legacy music profile type did not resolve through Playback: " + type.Name);
+        var rhythm = new TrackBeatGrid(120, 0, .8f, [0, 24000, 48000, 72000])
+        { BeatFrames = [0, 24000, 48000, 72000], Sections = [new(0, 96000, 120, .8f, 4, 4)] };
+        var key = new TrackMusicalKey(9, MusicalMode.Minor, .8f, .9f, .2f, 8, 10);
+        var waveform = new TrackWaveform([new(.6f,.2f,.2f,.1f), new(.7f,.5f,.2f,.1f), new(.6f,.2f,.2f,.1f), new(.7f,.5f,.2f,.1f)], 96000, 24000)
+        { Rhythm = rhythm, MusicalKey = key };
+        var input = new Laveyana.Audio.Analysis.MusicProfile.MusicProfileInput(waveform.Points, waveform.TotalFrames, waveform.FramesPerPoint)
+        { Rhythm = rhythm, MusicalKey = key };
+        var legacy = TrackMusicProfileAnalyzer.Derive(waveform);
+        var direct = Laveyana.Audio.Analysis.MusicProfile.TrackMusicProfileAnalyzer.Derive(input);
+        Require(System.Text.Json.JsonSerializer.Serialize(legacy) == System.Text.Json.JsonSerializer.Serialize(direct),
+            "Playback adapter changed the derived profile.");
+        waveform = waveform with { MusicProfile = legacy };
+        input = input with { MusicProfile = direct };
+        var actual = MixCompatibilityAnalyzer.Compare(waveform, 0, waveform, 24000);
+        var expected = Laveyana.Audio.Analysis.MusicProfile.MixCompatibilityAnalyzer.Compare(input, 0, input, 24000);
+        Require(actual == expected && actual.Score.HasValue && actual.Evidence > .99f,
+            "Playback adapter changed the mix compatibility score or evidence.");
+        Require(ReferenceEquals(legacy, TrackMusicProfileAnalyzer.Derive(waveform, legacy)),
+            "Playback adapter rebuilt a current profile.");
+        try { _ = TrackMusicProfileAnalyzer.Derive(null!); throw new InvalidOperationException("Null waveform accepted."); }
+        catch (ArgumentNullException ex) when (ex.ParamName == "waveform") { }
     }
 
     public static void CheckNormalization(CachedTrack track, CachedTrack next)

@@ -1,0 +1,116 @@
+using Laveyana.Audio.Playback;
+using Laveyana.Audio.Analysis.MusicProfile;
+using System.Text.Json;
+using TrackMusicProfileAnalyzer = Laveyana.Audio.Analysis.MusicProfile.TrackMusicProfileAnalyzer;
+using MixCompatibilityAnalyzer = Laveyana.Audio.Analysis.MusicProfile.MixCompatibilityAnalyzer;
+
+internal static class MusicProfileModuleChecks
+{
+    public static void Run()
+    {
+        var points=Enumerable.Range(0,400).Select(i=>new WaveformPoint(.6f,i%12==0?.6f:.2f,.2f,.1f)).ToArray();
+        // 125 BPM grid, 4 pulses/bar, exact 40ms peak bins.
+        const int hop=1920, beatHop=12, count=32;
+        long[] beats=Enumerable.Range(0,count).Select(i=>(long)i*beatHop*hop).ToArray();
+        for(int i=0;i<count;i++)points[i*beatHop]=new(.7f,i%4==0?.7f:.18f,.2f,.1f);
+        var rhythm=new TrackBeatGrid(125,0,.8f,beats)
+        {BeatFrames=beats,Sections=[new(0,400L*hop,125,.8f,count,count)]};
+        var waveform=new MusicProfileInput(points,400L*hop,hop){Rhythm=rhythm};
+        var profile=TrackMusicProfileAnalyzer.Derive(waveform);
+        Require(profile.IsValid(waveform.TotalFrames)&&profile.Meter.Length==1&&
+            profile.Meter[0].PulsesPerBar==4&&profile.Meter[0].Downbeats.SequenceEqual(beats.Where((_,i)=>i%4==0)),
+            "Distinct repeated accents did not produce the expected meter hypothesis.");
+        var invalidMeter = waveform with { Rhythm = rhythm with { Sections = [rhythm.Sections[0] with { Bpm = double.NaN }] } };
+        Require(TrackMusicProfileAnalyzer.Derive(invalidMeter).Meter.Length == 0,
+            "A nonfinite tempo produced a meter hypothesis.");
+        // Repeated and smaller sections must not read stale accent scratch.
+        var longBeats = Enumerable.Range(0,72).Select(i => (long)i*beatHop*hop).ToArray();
+        var longPoints = Enumerable.Repeat(new WaveformPoint(.6f,.2f,.2f,.1f),880).ToArray();
+        for (int i=0;i<longBeats.Length;i++)
+            longPoints[i*beatHop] = new(.7f,i%4==0?.7f:.18f,.2f,.1f);
+        var longWave = new MusicProfileInput(longPoints,880L*hop,hop)
+        {
+            Rhythm = rhythm with { BeatFrames=longBeats, TransientFrames=longBeats, Sections=[
+                new(0,28L*beatHop*hop,125,.8f,28,28),
+                new(28L*beatHop*hop,52L*beatHop*hop,125,.8f,24,24),
+                new(52L*beatHop*hop,880L*hop,125,.8f,20,20)] }
+        };
+        var longProfile = TrackMusicProfileAnalyzer.Derive(longWave);
+        Require(longProfile.IsValid(longWave.TotalFrames) && longProfile.Meter.Length==3 &&
+            longProfile.Meter.SelectMany(m=>m.Downbeats).SequenceEqual(longBeats.Where((_,i)=>i%4==0)),
+            "Reused accent scratch changed section downbeats.");
+        var flat=waveform with{Points=points.Select(_=>new WaveformPoint(.6f,.3f,.2f,.1f)).ToArray()};
+        Require(TrackMusicProfileAnalyzer.Derive(flat).Meter.Length==0,"Uniform accents invented a bar.");
+        var gapBeats=beats.Where((_,i)=>i!=10).ToArray();
+        var gap=waveform with{Rhythm=rhythm with{BeatFrames=gapBeats}};
+        Require(TrackMusicProfileAnalyzer.Derive(gap).Meter.Length==0,
+            "A missing beat rotated the inferred bar phase.");
+        Require(!(profile with{Meter=[profile.Meter[0] with{Downbeats=[0,0]}]}).IsValid(waveform.TotalFrames),
+            "Duplicate downbeat passed profile validation.");
+        Require(!(profile with{LocalKeyVersion=int.MaxValue}).IsValid(waveform.TotalFrames),
+            "Unknown future profile version passed validation.");
+        Require(ReferenceEquals(profile,TrackMusicProfileAnalyzer.Derive(waveform,profile)),
+            "A current derived profile was recomputed.");
+        var key=new TrackMusicalKey(9,MusicalMode.Minor,.8f,.9f,.2f,8,10);
+        var withKey=waveform with{MusicalKey=key,MusicProfile=profile with{LocalKeys=[new(0,10000,key)]}};
+        var match=MixCompatibilityAnalyzer.Compare(withKey,0,withKey,0);
+        Require(match.Score is float score&&score>.99f&&match.Evidence>.99f,"Identical tracks were not compatible.");
+        var halfTempo = new MusicProfileInput([], waveform.TotalFrames, hop)
+        {
+            Rhythm = new TrackBeatGrid(62.5,0,.8f,[]) { BeatFrames = [0,46080,92160,138240] }
+        };
+        Require(MixCompatibilityAnalyzer.Compare(withKey,0,halfTempo,0).Tempo is float halfScore && halfScore > .999f &&
+            MixCompatibilityAnalyzer.Compare(halfTempo,0,withKey,0).Tempo is float doubleScore && doubleScore > .999f,
+            "Octave-equivalent tempo compatibility changed.");
+        var uncertain=withKey with{MusicProfile=profile with{LocalKeys=[new(0,10000,null)]}};
+        Require(MixCompatibilityAnalyzer.Compare(withKey,0,uncertain,0).Harmony is null,
+            "An uncertain local key was incorrectly replaced by a global harmony match.");
+        Require(MixCompatibilityAnalyzer.Compare(withKey,-1,withKey,0).Score is null,
+            "An out-of-range transition was scored.");
+        var invalidEnergy=withKey with{MusicProfile=profile with
+        {Energy=[new(0,waveform.TotalFrames,float.NaN,0,0)]}};
+        Require(MixCompatibilityAnalyzer.Compare(withKey,0,invalidEnergy,0).Energy is null,
+            "A nonfinite energy value contaminated compatibility.");
+        var restored=TrackMusicProfileAnalyzer.Derive(waveform,profile with{EnergyVersion=1});
+        Require(restored.EnergyVersion==TrackMusicProfile.CurrentEnergyVersion&&ReferenceEquals(restored.Meter,profile.Meter),
+            "Updating energy forced a redundant meter analysis.");
+        var malformed=TrackMusicProfileAnalyzer.Derive(waveform,profile with{Energy=null!});
+        Require(malformed.IsValid(waveform.TotalFrames),"Invalid current-version profile was reused.");
+        // Two 40ms points, but only one frame represented by the final loud bin.
+        var partial=new MusicProfileInput([new(.1f,0,.1f,0),new(1,1,0,0)],1921,1920);
+        var partialProfile=TrackMusicProfileAnalyzer.Derive(partial);
+        Require(partialProfile.Energy.Length==1&&partialProfile.Energy[0].BassShare<.01f,
+            "Partial waveform interval was lost.");
+        var empty = new MusicProfileInput([], 0, hop);
+        var emptyProfile = TrackMusicProfileAnalyzer.Derive(empty);
+        Require(emptyProfile.IsValid(0) && emptyProfile.HasCurrentDerived &&
+            emptyProfile.Energy.Length == 0 && emptyProfile.Meter.Length == 0 &&
+            emptyProfile.Structure.Length == 0, "Empty input invented music features.");
+        var unknown = new MusicProfileInput([], 100, hop);
+        Require(MixCompatibilityAnalyzer.Compare(unknown, 0, unknown, 0) == new MixCompatibility(null, 0, null, null, null),
+            "Unknown features produced a compatibility score.");
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        try { _ = TrackMusicProfileAnalyzer.Derive(waveform, profile, cancelled.Token); throw new InvalidOperationException("Cancelled cached derivation succeeded."); }
+        catch (OperationCanceledException) { }
+        var measured = profile with
+        {
+            EnergyVersion = 0,
+            LocalKeyVersion = TrackMusicProfile.CurrentLocalKeyVersion,
+            LocalKeys = [new(0, 10000, key)],
+            LoudnessVersion = TrackLoudness.Version,
+            Loudness = new TrackLoudness(-12, -3, 5, [])
+        };
+        var upgraded = TrackMusicProfileAnalyzer.Derive(waveform, measured);
+        Require(ReferenceEquals(upgraded.LocalKeys, measured.LocalKeys) && ReferenceEquals(upgraded.Loudness, measured.Loudness),
+            "Derived profile regeneration discarded audio-derived features.");
+        string json = JsonSerializer.Serialize(upgraded);
+        var roundTrip = JsonSerializer.Deserialize<TrackMusicProfile>(json)!;
+        Require(roundTrip.IsValid(waveform.TotalFrames) && JsonSerializer.Serialize(roundTrip) == json &&
+            !json.Contains("HasCurrentDerived", StringComparison.Ordinal), "Profile JSON contract changed.");
+        Console.WriteLine("OK: standalone music profile, meter, cache reuse, compatibility and JSON checks.");
+    }
+
+    private static void Require(bool value, string message)
+    { if (!value) throw new InvalidOperationException(message); }
+}

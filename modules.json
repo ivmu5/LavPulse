@@ -196,6 +196,43 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Metadata.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.analysis.music-profile",
+      "assembly": "Laveyana.Audio.Analysis.MusicProfile",
+      "roots": [
+        "src/Laveyana.Audio.Analysis.MusicProfile",
+        "tests/Laveyana.Audio.Analysis.MusicProfile.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Analysis.MusicProfile/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj",
+        "src/Laveyana.Audio.Analysis.Loudness/Laveyana.Audio.Analysis.Loudness.csproj",
+        "src/Laveyana.Audio.Analysis.Tonality/Laveyana.Audio.Analysis.Tonality.csproj",
+        "src/Laveyana.Audio.Analysis.Waveform/Laveyana.Audio.Analysis.Waveform.csproj",
+        "src/Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "relatedFiles": [
+        "src/Laveyana.Audio.Playback/Analysis/MusicProfileAdapter.cs",
+        "src/Laveyana.Audio.Playback/Analysis/TrackMusicProfileAnalyzer.cs",
+        "src/Laveyana.Audio.Playback/Analysis/MixCompatibilityAnalyzer.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/MusicProfileChecks.cs"
+      ],
+      "diagnosticTags": [
+        "music profile",
+        "meter",
+        "downbeat",
+        "energy",
+        "music structure",
+        "mix compatibility",
+        "local key",
+        "derived profile"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.MusicProfile.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }
