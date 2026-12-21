@@ -1,3 +1,4 @@
+using Laveyana.Audio.Processing.Equalizer;
 namespace Laveyana.Audio.Playback;
 
 /// <summary>Keeps the playback queue and deck cursors across repeated starts of the native audio output.</summary>

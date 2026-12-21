@@ -40,6 +40,7 @@
     <Compile Include="../Laveyana.Audio.Decoding.Checks/DecodingChecks.cs" Link="Checks/DecodingChecks.cs" />
     <Compile Include="../Laveyana.Audio.Caching.Checks/CachingChecks*.cs" Link="Checks/%(Filename)%(Extension)" />
     <Compile Include="../Laveyana.Audio.Metadata.Checks/MetadataChecks*.cs" Link="Checks/%(Filename)%(Extension)" />
+    <Compile Include="../Laveyana.Audio.Processing.Equalizer.Checks/EqualizerChecks.cs" Link="Checks/EqualizerChecks.cs" />
     <Compile Include="../Laveyana.Audio.Analysis.Diagnostics.Checks/DiagnosticsChecks.cs" Link="Checks/DiagnosticsChecks.cs" />
     <Compile Include="../Laveyana.Audio.Analysis.MusicProfile.Checks/MusicProfileModuleChecks.cs" Link="Checks/MusicProfileModuleChecks.cs" />
     <Compile Include="../Laveyana.Audio.Analysis.Loudness.Checks/LoudnessChecks.cs" Link="Checks/LoudnessChecks.cs" />
