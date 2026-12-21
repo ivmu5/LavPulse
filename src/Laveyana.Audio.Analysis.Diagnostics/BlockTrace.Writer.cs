@@ -3,14 +3,23 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace Laveyana.Audio.Playback;
+namespace Laveyana.Audio.Analysis.Diagnostics;
 
-internal static partial class BlockTrace
+public static partial class BlockTrace
 {
-    internal static void WriteRegularFloat32(Stream output, string[] names, int rows, long start, long hop,
+    /// <summary>Writes LPTR v2 with a regular implicit i64 frame clock and finite float32 columns.
+    /// Callbacks are invoked by column in bounded blocks; streams remain open.</summary>
+    public static void WriteRegularFloat32(Stream output, string[] names, int rows, long start, long hop,
         Func<int, int, float> sample, CancellationToken token)
     {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(names);
+        ArgumentNullException.ThrowIfNull(sample);
+        token.ThrowIfCancellationRequested();
         if (names.Length is < 2 or > 512 || start < 0 || hop <= 0 || rows < 0 ||
+            names.Any(name => string.IsNullOrEmpty(name) || name.Length > 256) ||
+            names.Distinct(StringComparer.Ordinal).Count() != names.Length ||
+            (long)rows * (names.Length - 1) * sizeof(float) > MaximumTotal ||
             (rows > 1 && hop > (long.MaxValue - start) / (rows - 1)))
             throw new InvalidDataException("Invalid typed trace dimensions.");
 
@@ -33,6 +42,7 @@ internal static partial class BlockTrace
             json.WriteEndObject();
         }
 
+        if (schema.Length > SchemaLimit) throw new InvalidDataException("Typed trace schema exceeds the size limit.");
         var metadata = schema.GetBuffer().AsSpan(0, (int)schema.Length);
         Span<byte> header = stackalloc byte[12];
         "LPTR\u0002\0\0\0"u8.CopyTo(header);
@@ -59,6 +69,7 @@ internal static partial class BlockTrace
                 int begin = column * count * sizeof(float);
                 for (int row = 0; row < count; row++)
                 {
+                    if ((row & 4095) == 0) token.ThrowIfCancellationRequested();
                     float number = sample(offset + row, column);
                     if (!float.IsFinite(number)) throw new InvalidDataException("Non-finite trace sample.");
                     int bits = BitConverter.SingleToInt32Bits(number);

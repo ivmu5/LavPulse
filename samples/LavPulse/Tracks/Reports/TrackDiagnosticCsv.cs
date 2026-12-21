@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Laveyana.Audio.Playback;
+using Laveyana.Audio.Analysis.Diagnostics;
 
 namespace Laveyana.LavPulse.Tracks;
 

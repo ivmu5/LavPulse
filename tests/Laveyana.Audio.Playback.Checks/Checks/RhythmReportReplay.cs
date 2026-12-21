@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using Laveyana.Audio.Playback;
+using Laveyana.Audio.Analysis.Diagnostics;
 using Laveyana.LavPulse.Tracks;
 
 /// <summary>Replays private diagnostic envelopes locally; never uploads audio or reports.</summary>
