@@ -429,6 +429,9 @@
       ],
       "relatedFiles": [
         "samples/LavPulse/Tracks/Library/LocalTrackStore.cs",
+        "samples/LavPulse/Tracks/Library/StoredTrackData.cs",
+        "samples/LavPulse/Tracks/Import/TrackFolderReader.cs",
+        "samples/LavPulse/Pages/Player/MainPage.Library.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Analysis.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Catalog.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Metadata.cs",
@@ -444,7 +447,9 @@
         "atomic JSON",
         "import deduplication",
         "library migration",
-        "transfer recovery"
+        "transfer recovery",
+        "queue manifest",
+        "library membership"
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Storage.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"

@@ -15,6 +15,7 @@ try
     await CheckMediaAsync(Path.Combine(root, "media"));
     await CheckJsonAsync(Path.Combine(root, "manifests", "queue.json"));
     await CheckTransferAsync(Path.Combine(root, "transfer"));
+    await QueueLibraryChecks.RunAsync(Path.Combine(root, "queue-library"));
     Console.WriteLine("OK: independent storage imports, JSON replacement and verified transfers.");
 }
 finally { Directory.Delete(root, recursive: true); }

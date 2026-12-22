@@ -9,6 +9,32 @@ public sealed class ContentAddressedMediaStore(string mediaDirectory)
 {
     private readonly string _directory = Path.GetFullPath(mediaDirectory);
 
+    /// <summary>Returns the canonical key for a path-backed file in this directory, without requiring it to exist.</summary>
+    public string? GetOwnedMediaKey(TrackFile file)
+    {
+        if (file.LocalPath is not { } path || string.IsNullOrEmpty(file.Name) || !TrackFile.IsKnownAudio(file.Name))
+            return null;
+        string id = Path.GetFileNameWithoutExtension(path);
+        if (!ValidId(id)) return null;
+        string key = id + TrackFile.StorageExtension(file.Name);
+        return LibraryStorageTransfer.SamePath(path, Path.Combine(_directory, key)) ? key : null;
+    }
+
+    internal StoredTrack Describe(TrackFile file) =>
+        GetOwnedMediaKey(file) is { } key
+            ? new(key[..64], file.Name)
+            : throw new ArgumentException("Track is not owned by this media directory.", nameof(file));
+
+    internal TrackFile? Restore(StoredTrack track)
+    {
+        if (!ValidId(track.Id) || string.IsNullOrEmpty(track.Name) || !TrackFile.IsKnownAudio(track.Name)) return null;
+        string path = Path.Combine(_directory, track.Id + TrackFile.StorageExtension(track.Name));
+        var info = new FileInfo(path);
+        return info.Exists ? TrackFile.FromPath(path) with { Name = track.Name, SizeBytes = info.Length } : null;
+    }
+
+    private static bool ValidId(string? id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitUpper);
+
     public async Task<TrackFile> CopyAsync(TrackFile file, CancellationToken token,
         Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute = null)
     {
