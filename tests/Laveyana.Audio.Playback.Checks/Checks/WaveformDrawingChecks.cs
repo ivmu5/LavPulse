@@ -1,3 +1,4 @@
+using Laveyana.Audio.Playback.Telemetry;
 #if LAVEYANA_SHARED_UI
 using System.Reflection;
 using Laveyana.Audio.Playback;
@@ -21,7 +22,7 @@ internal static partial class Program
             Rhythm = new TrackBeatGrid(120, 0, .9f, onsets) { BeatFrames = beats }
         };
         var track = new CachedTrack("waveform", "", waveform);
-        var history = new AudioPresentationHistory(new QueueSnapshot(new PlayingTrack(track, anchor - Rate / 10, Deck.A), null));
+        var history = new AudioPresentationHistory<QueueSnapshot>(new QueueSnapshot(new PlayingTrack(track, anchor - Rate / 10, Deck.A), null));
         history.Append(Rate / 10, new QueueSnapshot(new PlayingTrack(track, anchor, Deck.A), null));
         history.Append(Rate / 10, new QueueSnapshot(new PlayingTrack(track, anchor + Rate / 10, Deck.A), null));
         history.ReportOutputPosition(Rate / 5);

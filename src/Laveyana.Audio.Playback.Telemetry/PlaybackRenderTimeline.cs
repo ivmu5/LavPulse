@@ -1,32 +1,38 @@
 using System.Diagnostics;
 
-namespace Laveyana.Audio.Playback;
+namespace Laveyana.Audio.Playback.Telemetry;
 
-internal readonly record struct RenderInterval(long Index, RenderTiming Timing);
+public readonly record struct RenderInterval(long Index, RenderTiming Timing);
 
 // Audio never waits for a snapshot. One writer owns the slot until its
 // even stamp is published. A concurrent writer is counted and skipped.
-internal sealed class PlaybackRenderTimeline
+public sealed class PlaybackRenderTimeline
 {
-    internal const int Capacity = 120;
-    private readonly Slot[] _slots = Enumerable.Range(0, Capacity).Select(_ => new Slot()).ToArray();
+    public const int Capacity = 120;
+    private readonly Slot[] _slots;
     private readonly long _origin, _period;
     private long _latest = -1, _skipped;
     private int _writing;
 
-    public PlaybackRenderTimeline(long origin, int seconds)
+    public PlaybackRenderTimeline(long origin, int seconds, int sampleRate = CanonicalPcmFormat.SampleRate)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(origin);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
         ArgumentOutOfRangeException.ThrowIfLessThan(seconds, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(seconds, 60);
+        SampleRate = sampleRate;
+        _slots = Enumerable.Range(0, Capacity).Select(_ => new Slot(sampleRate)).ToArray();
         _origin = origin;
         _period = seconds * Stopwatch.Frequency;
     }
+
+    public int SampleRate { get; }
 
     public long Skipped => Interlocked.Read(ref _skipped);
 
     public void Record(long completedAt, long elapsedTicks, int frames)
     {
-        if (completedAt < _origin) return;
+        if (completedAt < _origin || elapsedTicks < 0 || frames <= 0) return;
         long index = (completedAt - _origin) / _period;
         if (Interlocked.CompareExchange(ref _writing, 1, 0) != 0)
         {
@@ -56,6 +62,7 @@ internal sealed class PlaybackRenderTimeline
 
     public RenderInterval[] Snapshot(long now)
     {
+        if (now < _origin) return [];
         long latest = (now - _origin) / _period;
         long earliest = Math.Max(0, latest - Capacity + 1);
         var result = new List<RenderInterval>(_slots.Length);
@@ -78,9 +85,9 @@ internal sealed class PlaybackRenderTimeline
         return result.ToArray();
     }
 
-    private sealed class Slot
+    private sealed class Slot(int sampleRate)
     {
-        public readonly PlaybackRenderMetrics Metrics = new();
+        public readonly PlaybackRenderMetrics Metrics = new(sampleRate);
         public long Stamp, Index = -1;
     }
 }

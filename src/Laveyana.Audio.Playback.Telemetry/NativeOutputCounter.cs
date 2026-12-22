@@ -1,8 +1,8 @@
-namespace Laveyana.Audio.Playback;
+namespace Laveyana.Audio.Playback.Telemetry;
 
 /// <summary>Unwraps a native unsigned 32-bit playback counter, ignoring resets
-/// and deltas beyond the data that the caller has submitted.</summary>
-internal struct NativeOutputCounter
+/// and deltas beyond the data that the caller has submitted. Single-owner mutable value type.</summary>
+public struct NativeOutputCounter
 {
     private uint _last;
     public long Position { get; private set; }

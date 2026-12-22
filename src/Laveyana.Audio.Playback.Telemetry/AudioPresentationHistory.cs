@@ -1,14 +1,14 @@
-namespace Laveyana.Audio.Playback;
+namespace Laveyana.Audio.Playback.Telemetry;
 
 /// <summary>
-/// Thread-safe ring of render-block deck states indexed by cumulative output frames. The
+/// Thread-safe ring of render-block immutable value snapshots indexed by cumulative output frames. The
 /// device's playback-head position picks the state actually reaching the output rather
 /// than the state already decoded several blocks ahead. No audio-thread allocations.
 /// </summary>
-internal sealed class AudioPresentationHistory
+public sealed class AudioPresentationHistory<TSnapshot> where TSnapshot : struct
 {
-    private const int Capacity = 512;
-    private readonly (long Frame, QueueSnapshot Snapshot)[] _entries = new (long, QueueSnapshot)[Capacity];
+    public const int Capacity = 512;
+    private readonly (long Frame, TSnapshot Snapshot)[] _entries = new (long, TSnapshot)[Capacity];
     private readonly object _gate = new();
     private int _count = 1;
     private int _next = 1;
@@ -16,7 +16,7 @@ internal sealed class AudioPresentationHistory
     private long _played = long.MaxValue; // In-memory outputs without a device counter use rendered time.
     private long _delay;
 
-    public AudioPresentationHistory(QueueSnapshot initial) => _entries[0] = (0, initial);
+    public AudioPresentationHistory(TSnapshot initial) => _entries[0] = (0, initial);
 
     public void SetDelay(long frames)
     {
@@ -28,7 +28,7 @@ internal sealed class AudioPresentationHistory
         lock (_gate) _played = frames == long.MaxValue ? long.MaxValue : Math.Max(0, frames);
     }
 
-    public void Append(int frames, QueueSnapshot snapshot)
+    public void Append(int frames, TSnapshot snapshot)
     {
         if (frames <= 0) return;
         lock (_gate)
@@ -54,7 +54,7 @@ internal sealed class AudioPresentationHistory
         return Math.Max(0, output - _delay);
     }
 
-    public QueueSnapshot Read()
+    public TSnapshot Read()
     {
         lock (_gate)
         {
