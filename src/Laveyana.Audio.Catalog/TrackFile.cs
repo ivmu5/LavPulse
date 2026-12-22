@@ -6,7 +6,8 @@ public sealed record TrackFile(string Name, Func<Stream, CancellationToken, Task
     public long? SizeBytes { get; init; }
     internal Func<Task<Stream>>? OpenReadAsync { get; init; }
     private Func<Stream, CancellationToken, Task>? StreamingCopy { get; init; }
-    internal Func<Task<Stream>>? OpenCopySource => CopyToAsync == StreamingCopy ? OpenReadAsync : null;
+    /// <summary>Returns the lazy source only when CopyToAsync still uses the original streaming copy.</summary>
+    public Func<Task<Stream>>? OpenCopySource => CopyToAsync == StreamingCopy ? OpenReadAsync : null;
 
     /// <summary>Checks the extension without opening a file or depending on case.</summary>
     public static bool IsMp3(string name)
@@ -27,8 +28,10 @@ public sealed record TrackFile(string Name, Func<Stream, CancellationToken, Task
     public static bool IsKnownAudio(string name) =>
         AllExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase);
 
-    internal static IReadOnlyList<string> StorageExtensions => AllExtensions;
-    internal static string StorageExtension(string name)
+    /// <summary>All recognized storage extensions, including those unsupported by the current runtime.</summary>
+    public static IReadOnlyList<string> StorageExtensions { get; } = Array.AsReadOnly(AllExtensions);
+    /// <summary>Returns the canonical extension for content-addressed storage.</summary>
+    public static string StorageExtension(string name)
     {
         string extension = Path.GetExtension(name).ToLowerInvariant();
         if (!AllExtensions.Contains(extension)) throw new InvalidDataException("Неподдерживаемое расширение аудио.");

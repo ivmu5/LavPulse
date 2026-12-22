@@ -1,9 +1,11 @@
-namespace Laveyana.Audio.Playback;
+using Laveyana.Audio.Playback;
+
+namespace Laveyana.Audio.Catalog;
 
 /// <summary>Normalized local catalog. Mutations build and validate a new snapshot before publication.</summary>
-internal static class TrackCatalog
+public static class TrackCatalog
 {
-    internal static TrackCatalogDraft Draft(CatalogRecording record, IReadOnlyDictionary<Guid, CatalogArtist> artists)
+    public static TrackCatalogDraft Draft(CatalogRecording record, IReadOnlyDictionary<Guid, CatalogArtist> artists)
     {
         ArtistCreditDraft[] Credits(CatalogCredit[] credits) => credits.Select(c =>
             new ArtistCreditDraft(artists[c.ArtistId].Name, c.JoinPhrase, c.Role, c.ArtistId)).ToArray();
@@ -12,7 +14,7 @@ internal static class TrackCatalog
             record.ParentId, record.AutomaticParent);
     }
 
-    internal static TrackCatalogSnapshot Apply(TrackCatalogSnapshot current,
+    public static TrackCatalogSnapshot Apply(TrackCatalogSnapshot current,
         IReadOnlyList<(string Key, TrackCatalogDraft Draft)> edits)
     {
         var artists = current.Artists.ToDictionary(a => a.Id);
@@ -101,7 +103,7 @@ internal static class TrackCatalog
         return snapshot;
     }
 
-    internal static TrackCatalogSnapshot Remove(TrackCatalogSnapshot current, string key)
+    public static TrackCatalogSnapshot Remove(TrackCatalogSnapshot current, string key)
     {
         var removed = current.Recordings.FirstOrDefault(r => r.MediaKey == key);
         if (removed is null) return current;
@@ -120,7 +122,7 @@ internal static class TrackCatalog
     private static string WorkKey(CatalogRecording r) => TrackCatalogText.Normalize(r.Title) + "\0" +
         string.Join(",", r.Artists.Select(a => a.ArtistId.ToString("N")).Distinct().Order(StringComparer.Ordinal));
 
-    internal static void Validate(TrackCatalogSnapshot snapshot)
+    public static void Validate(TrackCatalogSnapshot snapshot)
     {
         if (snapshot.Artists is null || snapshot.Recordings is null ||
             snapshot.Artists.Any(a => a is null || a.Id == Guid.Empty || string.IsNullOrWhiteSpace(a.Name)) ||
@@ -158,7 +160,7 @@ internal static class TrackCatalog
         key[..64].All(char.IsAsciiHexDigitUpper) && key == Path.GetFileName(key) &&
         TrackFile.IsKnownAudio(key) && TrackFile.StorageExtension(key) == key[64..];
 
-    internal static CatalogTreeNode[] Tree(TrackCatalogSnapshot snapshot, IReadOnlyDictionary<string, TrackFile> files)
+    public static CatalogTreeNode[] Tree(TrackCatalogSnapshot snapshot, IReadOnlyDictionary<string, TrackFile> files)
     {
         var artists = snapshot.Artists.ToDictionary(a => a.Id);
         var children = snapshot.Recordings.Where(r => r.ParentId.HasValue).ToLookup(r => r.ParentId!.Value);

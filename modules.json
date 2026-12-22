@@ -375,6 +375,40 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Playback.Telemetry.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.catalog",
+      "assembly": "Laveyana.Audio.Catalog",
+      "roots": [
+        "src/Laveyana.Audio.Catalog",
+        "tests/Laveyana.Audio.Catalog.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Catalog/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "relatedFiles": [
+        "samples/LavPulse/Tracks/Library/LocalTrackStore.Catalog.cs",
+        "samples/LavPulse/Tracks/Library/LocalTrackStore.Metadata.cs",
+        "samples/LavPulse/Tracks/Library/PlayerLibrary.Metadata.cs",
+        "samples/LavPulse/Tracks/Import/TrackFolderReader.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/TrackCatalogChecks.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/ImportMetadataChecks.cs"
+      ],
+      "diagnosticTags": [
+        "catalog",
+        "artist profile",
+        "recording version",
+        "metadata conflict",
+        "track import",
+        "media keys",
+        "catalog hierarchy"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Catalog.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }
