@@ -1,3 +1,4 @@
+using Laveyana.Audio.Playback.Telemetry;
 using Laveyana.Audio.Processing.Transitions;
 using Laveyana.Audio.Processing.Equalizer;
 using Laveyana.Audio;
@@ -79,7 +80,7 @@ internal static partial class Program
     private static void CheckAudioPresentationHistory(CachedTrack first, CachedTrack second)
     {
         var start = new QueueSnapshot(new PlayingTrack(first, 0, Deck.A), null);
-        var timeline = new AudioPresentationHistory(start);
+        var timeline = new AudioPresentationHistory<QueueSnapshot>(start);
         timeline.Append(Rate / 10, new QueueSnapshot(new PlayingTrack(first, Rate / 10, Deck.A), null));
         timeline.Append(Rate / 10, new QueueSnapshot(new PlayingTrack(second, Rate / 10, Deck.B), null));
         Require(timeline.Read().Current?.Track == second,
@@ -99,7 +100,7 @@ internal static partial class Program
         timeline.SetDelay(0);
         Require(timeline.Read().Current?.Track == second,
             "Resetting visual compensation did not restore the latest audible deck.");
-        var wrapped = new AudioPresentationHistory(start);
+        var wrapped = new AudioPresentationHistory<QueueSnapshot>(start);
         for (int block = 1; block <= 750; block++)
             wrapped.Append(100, new QueueSnapshot(new PlayingTrack(first, block * 100, Deck.A), null));
         foreach (long frame in new long[] { 0, 23900, 24001, 36099, 70000, 74999, 75000, 80000 })

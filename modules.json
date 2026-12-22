@@ -337,6 +337,44 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Processing.Transitions.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.playback.telemetry",
+      "assembly": "Laveyana.Audio.Playback.Telemetry",
+      "roots": [
+        "src/Laveyana.Audio.Playback.Telemetry",
+        "tests/Laveyana.Audio.Playback.Telemetry.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Playback.Telemetry/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+      ],
+      "relatedFiles": [
+        "src/Laveyana.Audio.Playback/Session/MixedPlayback.cs",
+        "src/Laveyana.Audio.Playback/Session/Queue/QueuePlaybackSession.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.Playback.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/WaveformDrawingChecks.cs",
+        "samples/LavPulse/Pages/Player/MainPage.Diagnostics.cs",
+        "samples/LavPulse/Pages/Player/MainPage.Performance.cs",
+        "samples/LavPulse/Platforms/Windows/Playback/PlatformAudioOutput.cs",
+        "samples/LavPulse/Platforms/Android/Playback/PlatformAudioOutput.cs"
+      ],
+      "diagnosticTags": [
+        "audio telemetry",
+        "render latency",
+        "histogram",
+        "P99.9",
+        "render deadline",
+        "pressure",
+        "playback counter",
+        "presentation history",
+        "Bluetooth visual delay"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Playback.Telemetry.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }

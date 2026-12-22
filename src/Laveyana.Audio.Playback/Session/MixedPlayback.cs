@@ -1,3 +1,4 @@
+using Laveyana.Audio.Playback.Telemetry;
 using Laveyana.Audio.Processing.Transitions;
 namespace Laveyana.Audio.Playback;
 
@@ -24,7 +25,7 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
     private long _outputPosition = long.MaxValue;
     private long _visualDelayFrames;
     private readonly Func<QueueSnapshot>? _snapshotProvider;
-    private readonly AudioPresentationHistory? _presentation;
+    private readonly AudioPresentationHistory<QueueSnapshot>? _presentation;
     private readonly Func<PlaybackRenderMetrics?>? _metrics;
     private readonly PlaybackPressureCounter? _pressure;
 
@@ -59,7 +60,7 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
         _snapshotProvider = getSnapshot;
         _metrics = metrics;
         _pressure = pressure;
-        _presentation = new AudioPresentationHistory(initialSnapshot);
+        _presentation = new AudioPresentationHistory<QueueSnapshot>(initialSnapshot);
     }
 
     /// <summary>Returns the decks at the audio-output head, not at the next rendered block.</summary>

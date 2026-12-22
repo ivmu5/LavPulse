@@ -1,3 +1,4 @@
+using Laveyana.Audio.Playback.Telemetry;
 using Laveyana.Audio.Processing.Equalizer;
 namespace Laveyana.Audio.Playback;
 

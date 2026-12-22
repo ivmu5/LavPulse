@@ -1,3 +1,4 @@
+using Laveyana.Audio.Playback.Telemetry;
 using System.Diagnostics;
 using Laveyana.LavPulse.Controls;
 using Laveyana.Audio.Playback;
@@ -513,7 +514,7 @@ internal static partial class Program
         policy.Observe(90, false, true);
         Require(policy.Limit == 4, "Discontinuous sample preserved stale pressure evidence.");
 
-        var counter = new Laveyana.Audio.Playback.PlaybackPressureCounter();
+        var counter = new PlaybackPressureCounter();
         long budget = System.Diagnostics.Stopwatch.Frequency * 480L / 48000;
         counter.Record(budget, 480);
         counter.Record(budget + 1, 480);

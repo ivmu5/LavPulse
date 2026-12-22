@@ -1,3 +1,4 @@
+using Laveyana.Audio.Playback.Telemetry;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;

@@ -1,3 +1,4 @@
+using Laveyana.Audio.Playback.Telemetry;
 using Laveyana.Audio.Playback;
 using System.Runtime.InteropServices;
 using NAudio;
