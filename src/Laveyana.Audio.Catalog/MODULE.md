@@ -9,7 +9,7 @@ Normalized artist/recording catalog, import source contracts, display metadata p
 - `TrackCatalogText` retains artist identity normalization, ambiguity-aware credit splitting, version parsing and suggestions. `TrackImportMetadata.Analyze` compares filename candidates with actual tag values and preserves tag provenance (inferred names are not tags).
 - `TrackFile`, `TrackFolder`, and `TrackFolderSource` describe lazy imports, not decoders. `FromStream` opens only at copy time, disposes the source and honors cancellation before opening and throughout copying. `OpenCopySource` enables an optimized direct read only if the original copy delegate is still present. The caller that invokes it owns the returned stream. `StorageExtensions` is read-only and `StorageExtension` normalizes .oga to .ogg. Runtime-specific supported extensions remain unchanged; actual decoder support is verified during preparation.
 - Service APIs are in `Laveyana.Audio.Catalog`. All 19 previously public DTO/utility types retain their `Laveyana.Audio.Playback` namespace and are forwarded from the Playback assembly, preserving their source names and existing serialized model shape. Previously internal services are now public.
-- `catalog-v1.json`, content-addressed file persistence, locking, indexing, user metadata override persistence and platform folder readers remain in the application. No migration of stored data.
+- Laveyana.Audio.Storage owns `catalog-v1.json`, content-addressed files, persisted indexes and user metadata overrides using the existing formats. Platform folder readers and editor integration belong to the application.
 
 ## Development
 

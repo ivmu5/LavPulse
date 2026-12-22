@@ -7,8 +7,7 @@ internal sealed partial class LocalTrackStore
 {
     internal async Task ClearDerivedAsync(TrackFile file,bool removeOriginal,CancellationToken token)
     {
-        if(file.LocalPath is not { } media || !ValidId(Id(file)) ||
-            !LibraryStorageMigration.SamePath(media,MediaPath(Id(file),file.Name)))
+        if(file.LocalPath is not { } media || _media.GetOwnedMediaKey(file) is null)
             throw new ArgumentException("Файл не принадлежит хранилищу LavPulse.",nameof(file));
         await _analysisWrites.WaitAsync(token).ConfigureAwait(false);
         try
@@ -22,13 +21,7 @@ internal sealed partial class LocalTrackStore
             try { File.Delete(manifest); } catch (DirectoryNotFoundException) { }
             _analyzed.TryRemove(media,out _);
             _restoredPcm.TryRemove(media,out _);
-            if(removeOriginal)
-            {
-                File.Delete(media);
-                ForgetDisplayMetadata(file);
-                ForgetMedia(file);
-                await RemoveCatalogRecordingAsync(file, token).ConfigureAwait(false);
-            }
+            if(removeOriginal) await _catalogStore.DeleteTrackAsync(file, token).ConfigureAwait(false);
         }
         finally { _analysisWrites.Release(); }
         NotifyStorageChanged(media);
@@ -116,7 +109,7 @@ internal sealed partial class LocalTrackStore
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (audio, null); }
-        if (DisplayMetadataPath(file) is { } metadata) total += FileSize(metadata) ?? 0;
+        total += _catalogStore.GetDisplayMetadataSize(file) ?? 0;
         return (audio, total);
     }
 

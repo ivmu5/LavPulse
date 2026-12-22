@@ -10,7 +10,7 @@ internal sealed partial class LocalTrackStore
     {
         token.ThrowIfCancellationRequested();
         // Only owned imports authorize looking at associated files.
-        if (DisplayMetadataPath(file) is not { } metadata)
+        if (_media.GetOwnedMediaKey(file) is null)
             return new(file.LocalPath is { } external ? FileSize(external) : file.SizeBytes, 0, 0, 0, [], 0);
         long? audio = FileSize(file.LocalPath!);
         long analysis = 0, pcm = 0;
@@ -71,7 +71,8 @@ internal sealed partial class LocalTrackStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { partial = true; parts.Clear(); }
         token.ThrowIfCancellationRequested();
-        return new(audio, analysis, pcm, FileSize(metadata) ?? 0, parts.ToArray(), FileSize(CatalogPath) ?? 0, Partial: partial) { LastAnalysis = last, DurationSeconds = duration, Bpm = bpm, RhythmConfidence = confidence,
+        return new(audio, analysis, pcm, _catalogStore.GetDisplayMetadataSize(file) ?? 0, parts.ToArray(),
+            _catalogStore.GetCatalogSize() ?? 0, Partial: partial) { LastAnalysis = last, DurationSeconds = duration, Bpm = bpm, RhythmConfidence = confidence,
             BeatCount = beats, TempoSections = sections, WaveformPoints = points, MusicalKey = key, AudioInfo = audioInfo };
 
         static double? Number(JsonElement element, string name) => element.TryGetProperty(name, out var value) &&

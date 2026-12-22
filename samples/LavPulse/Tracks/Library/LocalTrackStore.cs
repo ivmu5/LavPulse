@@ -4,20 +4,29 @@ using Laveyana.Audio.Storage;
 
 namespace Laveyana.LavPulse.Tracks;
 
-/// <summary>Owns the imported MP3 copies, queue manifest and versioned analysis data.</summary>
-internal sealed partial class LocalTrackStore(string root)
+/// <summary>Adapts local library storage to analysis and playback.</summary>
+internal sealed partial class LocalTrackStore
 {
-    private readonly string _root = Path.GetFullPath(root);
-    private readonly ContentAddressedMediaStore _media = new(Path.Combine(Path.GetFullPath(root), "media"));
+    private readonly string _root;
+    private readonly ContentAddressedMediaStore _media;
     private readonly ConcurrentDictionary<string, byte> _analyzed = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (TrackFile File, string Pcm)> _restoredPcm =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-    private readonly QueueLibraryStore _queueStore = new(root);
+    private readonly QueueLibraryStore _queueStore;
+    private readonly TrackCatalogStore _catalogStore;
     private readonly SemaphoreSlim _analysisWrites = new(1);
     private string MediaDirectory => Path.Combine(_root, "media");
     private string AnalysisDirectory => Path.Combine(_root, "analysis-v13");
     public string PcmDirectory => Path.Combine(_root, "pcm-v1");
+
+    public LocalTrackStore(string root)
+    {
+        _root = Path.GetFullPath(root);
+        _media = new(MediaDirectory);
+        _queueStore = new(_root);
+        _catalogStore = new(_queueStore);
+    }
 
     /// <summary>Resolve an imported original MP3, never a decoded PCM cache or arbitrary path.</summary>
     internal string ReportAudioPath(string id)
@@ -99,9 +108,7 @@ internal sealed partial class LocalTrackStore(string root)
 
     public int ForgetLibraryItem(string folderId, TrackFile? file) => _queueStore.ForgetLibraryItem(folderId, file);
 
-    internal void ForgetAllLibraryMemberships(TrackFile file) => ForgetMedia(file);
-
-    private void ForgetMedia(TrackFile file) => _queueStore.ForgetMedia(file);
+    internal void ForgetAllLibraryMemberships(TrackFile file) => _queueStore.ForgetMedia(file);
 
     internal string MediaFolder => MediaDirectory;
 
@@ -136,9 +143,6 @@ internal sealed partial class LocalTrackStore(string root)
 
     public TrackFolderSource OpenLibrary(IReadOnlyList<StoredLibraryTrack> entries) => _queueStore.OpenLibrary(entries);
 
-    private TrackFile? RestoreTrack(StoredTrack track) => _queueStore.RestoreTrack(track);
-
-    private string MediaPath(string id, string name) => Path.Combine(MediaDirectory, id + TrackFile.StorageExtension(name));
     private string AnalysisPath(TrackFile file) => Path.Combine(AnalysisDirectory, Id(file) + ".json");
     private static string Id(TrackFile file) => Path.GetFileNameWithoutExtension(file.LocalPath!);
     private static bool ValidId(string? id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitUpper);

@@ -11,6 +11,9 @@ public sealed class QueueLibraryStore(string root)
     private readonly object _gate = new();
     private readonly Dictionary<(string Id, string Name, string Folder), StoredLibraryTrack> _library = new();
 
+    internal string Root { get; } = Path.GetFullPath(root);
+    internal ContentAddressedMediaStore Media => _media;
+
     public async Task<QueueRestoreResult> RestoreAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -140,6 +143,21 @@ public sealed class QueueLibraryStore(string root)
     }
 
     public TrackFile? RestoreTrack(StoredTrack track) => _media.Restore(track);
+
+    internal Dictionary<string, TrackFile> ReadMediaFiles(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        StoredTrack[] tracks;
+        lock (_gate) tracks = _library.Values.Select(entry => entry.Track).ToArray();
+        var files = new Dictionary<string, TrackFile>(StringComparer.Ordinal);
+        foreach (var track in tracks)
+        {
+            token.ThrowIfCancellationRequested();
+            if (RestoreTrack(track) is { } file)
+                files.TryAdd(Path.GetFileName(file.LocalPath!), file);
+        }
+        return files;
+    }
 
     private static bool ValidFolders(StoredFolder[]? folders) =>
         folders is not null && folders.All(folder => !string.IsNullOrEmpty(folder?.Id) && !string.IsNullOrEmpty(folder.Name));

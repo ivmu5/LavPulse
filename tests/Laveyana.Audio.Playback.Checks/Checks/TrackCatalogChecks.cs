@@ -28,6 +28,13 @@ internal static partial class Program
         var original = await Copy("Band - Song.mp3", 2);
         var variant = await Copy("Band - Song (Radio Edit).mp3", 3);
         var independent = await Copy("Other - Song.mp3", 4);
+        var overrideValue = new TrackDisplayMetadata("Legacy title", "Legacy artist");
+        await store.SaveDisplayMetadataAsync(original, overrideValue, default);
+        var legacyReader = new LocalTrackStore(root);
+        Require(await legacyReader.ReadDisplayMetadataAsync(original, default) == overrideValue &&
+            legacyReader.ApplyDisplayMetadata(original, new("Tags", null, default) { TitleFromFileName = true }) is
+                { Title: "Legacy title", Artist: "Legacy artist", TitleFromFileName: false },
+            "The app did not restore or apply the display override.");
         var remixed = TrackCatalogText.Parse(new("Song (Alice Remix)", "Band feat. Guest"));
         remixed = remixed with { Versions = [new("Remix", "", [new("Alice", Role: "Remixer")])] };
         await store.SaveCatalogBatchAsync([(remix, remixed)], default);

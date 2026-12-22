@@ -32,6 +32,11 @@ Audit the stored queue and catalog state together with ownership and concurrency
 - Serialize disk reads that fill the cache, edits and removals through one store instance per active library. Keep cached display lookup free of I/O. Publish index changes after atomic replacement, and isolate returned snapshot and credit arrays from internal indexes. Resolve files using the canonical library membership, with the original alias ordering. Validate the catalog before deleting an original, and complete related cleanup once original deletion has started. The filesystem operations span multiple files and can be retried if catalog persistence fails.
 - Keep existing application method signatures and persisted shapes. Rolling back to 14B1 requires no conversion. Verify byte-compatible fixtures, index isolation, concurrent edits, ownership, failed replacement, corrupt-file recovery, and integrated editor, tree, artist and library-removal behavior.
 
+### Next stages
+
+- 14B3 — analysis results. Define the `analysis-v13` persistence boundary using the specific analysis DTOs it needs. Keep waveform reconstruction, profile derivation and playback preparation with their current owners. Verify old manifests, invalid optional fields, analysis-only rescans, and the lightweight PCM reference read.
+- 14B4 — PCM files and lifecycle. Extract owned paths, length checks and eviction/pin coordination around the existing `pcm-v1` files. Keep the queue lookahead and active playback admission policies with the host. Exercise startup recovery, pending eviction racing a restore, and shutdown. Preserve the existing PCM byte format.
+
 ## Acceptance
 
 Verify module dependency graph, standalone and integrated checks, cancellation and failure cleanup, format/byte identity, duplicate and resumed import, and source survival during offline transfers. Native Windows/Android acceptance is separate from the fast runner. Do not publish a release or change version/license.
