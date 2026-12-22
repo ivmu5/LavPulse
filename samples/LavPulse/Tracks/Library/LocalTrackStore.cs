@@ -15,9 +15,9 @@ internal sealed partial class LocalTrackStore
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly QueueLibraryStore _queueStore;
     private readonly TrackCatalogStore _catalogStore;
+    private readonly TrackAnalysisStore _analysisStore;
     private readonly SemaphoreSlim _analysisWrites = new(1);
     private string MediaDirectory => Path.Combine(_root, "media");
-    private string AnalysisDirectory => Path.Combine(_root, "analysis-v13");
     public string PcmDirectory => Path.Combine(_root, "pcm-v1");
 
     public LocalTrackStore(string root)
@@ -26,6 +26,7 @@ internal sealed partial class LocalTrackStore
         _media = new(MediaDirectory);
         _queueStore = new(_root);
         _catalogStore = new(_queueStore);
+        _analysisStore = new(_queueStore);
     }
 
     /// <summary>Resolve an imported original MP3, never a decoded PCM cache or arbitrary path.</summary>
@@ -48,21 +49,12 @@ internal sealed partial class LocalTrackStore
     public async Task<(TrackFile[] Tracks, TrackFile? Current)> ReadQueueAsync(CancellationToken token, int pcmLookahead = 1)
     {
         token.ThrowIfCancellationRequested();
-        // Version 13 includes a global musical key estimate.
-        // MP3s, queue and PCM cache remain intact; only previous analysis manifests are removed.
-        foreach (string version in new[] { "analysis-v1", "analysis-v2", "analysis-v3", "analysis-v4", "analysis-v5", "analysis-v6", "analysis-v7", "analysis-v8", "analysis-v9", "analysis-v10", "analysis-v11", "analysis-v12" })
-        {
-            token.ThrowIfCancellationRequested();
-            try { Directory.Delete(Path.Combine(_root, version), recursive: true); }
-            catch (DirectoryNotFoundException) { }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+        _analysisStore.DeleteObsoleteVersions(token);
         var restored = await _queueStore.RestoreAsync(token).ConfigureAwait(false);
         foreach (var file in restored.LibraryFiles.Concat(restored.Tracks))
         {
             token.ThrowIfCancellationRequested();
-            if (File.Exists(AnalysisPath(file))) _analyzed[file.LocalPath!] = 0;
+            if (_analysisStore.Exists(file)) _analyzed[file.LocalPath!] = 0;
         }
         var result = restored.Tracks;
         var current = restored.Current;
@@ -102,7 +94,7 @@ internal sealed partial class LocalTrackStore
     public bool Remember(TrackFile file, StoredFolder[] folders)
     {
         bool added = _queueStore.Remember(file, folders);
-        if (File.Exists(AnalysisPath(file))) _analyzed.TryAdd(file.LocalPath!, 0);
+        if (_analysisStore.Exists(file)) _analyzed.TryAdd(file.LocalPath!, 0);
         return added;
     }
 
@@ -123,7 +115,7 @@ internal sealed partial class LocalTrackStore
     {
         const int fileLimit = 20000;
         int remaining = fileLimit;
-        long pcm = Measure(PcmDirectory), analysis = Measure(AnalysisDirectory), media = Measure(MediaDirectory);
+        long pcm = Measure(PcmDirectory), analysis = Measure(_analysisStore.DirectoryPath), media = Measure(MediaDirectory);
         return (media, analysis, pcm, remaining == 0);
 
         long Measure(string path)
@@ -143,15 +135,5 @@ internal sealed partial class LocalTrackStore
 
     public TrackFolderSource OpenLibrary(IReadOnlyList<StoredLibraryTrack> entries) => _queueStore.OpenLibrary(entries);
 
-    private string AnalysisPath(TrackFile file) => Path.Combine(AnalysisDirectory, Id(file) + ".json");
-    private static string Id(TrackFile file) => Path.GetFileNameWithoutExtension(file.LocalPath!);
     private static bool ValidId(string? id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitUpper);
-
-    private static Task<T?> ReadAsync<T>(string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type,
-        CancellationToken token) where T : class => AtomicJsonFile.ReadAsync(path, type, token);
-
-    private static Task WriteAsync<T>(string path, T value,
-        System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken token) =>
-        AtomicJsonFile.WriteAsync(path, value, type, token);
-
 }

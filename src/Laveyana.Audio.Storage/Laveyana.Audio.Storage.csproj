@@ -7,5 +7,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj" />
+    <ProjectReference Include="../Laveyana.Audio/Laveyana.Audio.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.Tonality/Laveyana.Audio.Analysis.Tonality.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.Waveform/Laveyana.Audio.Analysis.Waveform.csproj" />
   </ItemGroup>
 </Project>

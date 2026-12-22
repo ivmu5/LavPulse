@@ -306,7 +306,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 _analysisSlots.ReleaseHelper();
                 helper = false;
             }
-            var run = TrackAnalysisRun.Capture(analysis.Waveform, replaceAnalysis ? "Rescan" : "Scan", usedHelper,
+            var run = TrackAnalysisRunCapture.Capture(analysis.Waveform, replaceAnalysis ? "Rescan" : "Scan", usedHelper,
                 System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
             await store.SaveAnalysisAsync(file, analysis.Waveform, analysis.Info, null, token, replaceAnalysis, run)
                 .ConfigureAwait(false);
@@ -379,7 +379,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 }
                 if (store.FindPcm(analysis) is not { } pcm) break;
                 tags ??= await preparation.ReadMetadataAsync(file, token).ConfigureAwait(false);
-                var cached = new CachedTrack(file.Name, pcm, analysis.Waveform, tags, analysis.AudioInfo);
+                var cached = new CachedTrack(file.Name, pcm, analysis.ToWaveform(), tags, analysis.AudioInfo);
                 PublishDecodedMetadata(cached, file);
                 store.ClaimRestoredPcm(file);
                 AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, true);
@@ -395,7 +395,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, false);
             helper = analysis is null && _analysisSlots.TryAcquireHelper(Environment.ProcessorCount);
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var savedWaveform = analysis?.Waveform;
+            var savedWaveform = analysis?.ToWaveform();
             var track = await preparation.ImportAsync(file, tags,
                 savedWaveform is null ? null : (savedWaveform, analysis!.AudioInfo), token, parallelKey: helper).ConfigureAwait(false);
             bool usedHelper = helper;
@@ -407,7 +407,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             try
             {
                 bool reused = savedWaveform is not null && ReferenceEquals(track.Waveform, savedWaveform);
-                var run = reused ? null : TrackAnalysisRun.Capture(track.Waveform, "Playback preparation", usedHelper,
+                var run = reused ? null : TrackAnalysisRunCapture.Capture(track.Waveform, "Playback preparation", usedHelper,
                     System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
                 await store.SaveAnalysisAsync(file, track.Waveform, track.AudioInfo, track.Path, token,
                     run: run, reuseAnalysis: reused).ConfigureAwait(false);

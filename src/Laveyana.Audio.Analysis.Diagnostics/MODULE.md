@@ -1,6 +1,6 @@
 # Laveyana.Audio.Analysis.Diagnostics
 
-Portable numerical trace codec with no project or external package dependencies. The existing LavPulse source license applies. The LPTR v1/v2 binary layouts, numeric representations and checksums remain unchanged.
+Portable numerical trace codec and analysis measurement records. The project is dependency-free and uses the existing LavPulse source license. It supports the existing LPTR v1/v2 binary layouts, numeric representations and checksums.
 
 ## Contract
 
@@ -8,7 +8,7 @@ Portable numerical trace codec with no project or external package dependencies.
 - `BlockTrace.WriteRegularFloat32(output, names, rows, start, hop, sample, token)`: LPTR v2 writer with implicit i64 frame coordinate and finite float32 columns. Sample callback receives row and zero-based numeric column (excluding the clock); reads by column within each block. Rejects invalid dimensions, names, clock overflow and schemas exceeding the reader's limits before writing.
 - `BlockTrace.ReadRegularFloat32(input, header, hop, row, maxRows, token)`: typed streaming v2 reader; exact expected columns and clock step; the callback's span is borrowed only during the call. Callbacks receive provisional rows before the final footer is checked; callers must stage state or files until the method returns successfully.
 - Streams remain owned by the caller. Partial output is possible after an exception or cancellation. The CLI continues publishing a file only after complete successful conversion. Checksums detect corruption, not authenticity.
-- The module has no ZIP archive/report-manifest, track/audio, UI or filesystem responsibilities.
+- `TrackAnalysisRun` and `TrackAnalysisTiming` carry analysis measurements with the existing names, constructors and serialized fields. Playback forwards both types and records the measurements. Storage persists them with the analysis result.
 
 ## Local development
 

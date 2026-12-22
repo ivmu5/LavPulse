@@ -35,6 +35,7 @@
         "src/Laveyana.Audio/Laveyana.Audio.csproj"
       ],
       "consumers": [
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
       ],
       "diagnosticTags": [
@@ -58,6 +59,7 @@
       "contract": "src/Laveyana.Audio.Analysis.Waveform/MODULE.md",
       "dependencies": [],
       "consumers": [
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
       ],
       "diagnosticTags": [
@@ -82,6 +84,7 @@
         "src/Laveyana.Audio/Laveyana.Audio.csproj"
       ],
       "consumers": [
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
       ],
       "relatedFiles": [
@@ -177,6 +180,7 @@
       "contract": "src/Laveyana.Audio.Metadata/MODULE.md",
       "dependencies": [],
       "consumers": [
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
       ],
       "relatedFiles": [
@@ -213,6 +217,7 @@
         "src/Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj"
       ],
       "consumers": [
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
       ],
       "relatedFiles": [
@@ -244,11 +249,15 @@
       "contract": "src/Laveyana.Audio.Analysis.Diagnostics/MODULE.md",
       "dependencies": [],
       "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
         "samples/LavPulse/LavPulse.App.props",
         "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj",
         "tools/rhythm-traces/LavPulse.TraceCsv.csproj"
       ],
       "relatedFiles": [
+        "src/Laveyana.Audio.Playback/Analysis/TrackAnalysisRunCapture.cs",
+        "src/Laveyana.Audio.Playback/Analysis/AnalysisDiagnosticsTypeForwards.cs",
         "samples/LavPulse/Tracks/Reports/TrackDiagnosticCsv.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/Program.Report.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmReportReplay.cs",
@@ -421,7 +430,14 @@
       ],
       "contract": "src/Laveyana.Audio.Storage/MODULE.md",
       "dependencies": [
-        "src/Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj"
+        "src/Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj",
+        "src/Laveyana.Audio/Laveyana.Audio.csproj",
+        "src/Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj",
+        "src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj",
+        "src/Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj",
+        "src/Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj",
+        "src/Laveyana.Audio.Analysis.Tonality/Laveyana.Audio.Analysis.Tonality.csproj",
+        "src/Laveyana.Audio.Analysis.Waveform/Laveyana.Audio.Analysis.Waveform.csproj"
       ],
       "consumers": [
         "samples/LavPulse/LavPulse.csproj",
@@ -430,10 +446,11 @@
       ],
       "relatedFiles": [
         "samples/LavPulse/Tracks/Library/LocalTrackStore.cs",
-        "samples/LavPulse/Tracks/Library/StoredTrackData.cs",
+        "samples/LavPulse/Tracks/Library/TrackAnalysisManifestExtensions.cs",
         "samples/LavPulse/Tracks/Import/TrackFolderReader.cs",
         "samples/LavPulse/Pages/Player/MainPage.Library.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Analysis.cs",
+        "samples/LavPulse/Tracks/Library/LocalTrackStore.StorageReport.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Catalog.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Metadata.cs",
         "samples/LavPulse/Tracks/Library/LibraryStorageMigration.cs",
@@ -454,7 +471,9 @@
         "library membership",
         "catalog snapshots",
         "display metadata overrides",
-        "catalog recovery"
+        "catalog recovery",
+        "analysis manifests",
+        "PCM references"
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Storage.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"

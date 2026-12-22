@@ -12,8 +12,7 @@ public static class AtomicJsonFile
         token.ThrowIfCancellationRequested();
         try
         {
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                16 * 1024, FileOptions.Asynchronous);
+            await using var stream = OpenRead(path);
             var value = await JsonSerializer.DeserializeAsync(stream, type, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return value;
@@ -24,6 +23,9 @@ public static class AtomicJsonFile
             return null;
         }
     }
+
+    internal static FileStream OpenRead(string path) => new(path, FileMode.Open, FileAccess.Read,
+        FileShare.Read | FileShare.Delete, 16 * 1024, FileOptions.Asynchronous);
 
     public static async Task WriteAsync<T>(string path, T value,
         System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken token)
