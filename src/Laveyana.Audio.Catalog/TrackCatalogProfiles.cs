@@ -1,14 +1,10 @@
-namespace Laveyana.Audio.Playback;
+using Laveyana.Audio.Playback;
 
-public sealed record ArtistProfileRecording(Guid Id, string Title, string? Artist, string[] Roles, TrackFile File)
-{
-    public bool IsCollaboration { get; init; }
-}
-public sealed record ArtistProfile(Guid? Id, string Name, CatalogTreeNode[] Compositions, ArtistProfileRecording[] Recordings);
+namespace Laveyana.Audio.Catalog;
 
-internal static class TrackCatalogProfiles
+public static class TrackCatalogProfiles
 {
-    internal static ArtistProfile Build(TrackCatalogSnapshot snapshot, CatalogArtist artist, IReadOnlyDictionary<string, TrackFile> files)
+    public static ArtistProfile Build(TrackCatalogSnapshot snapshot, CatalogArtist artist, IReadOnlyDictionary<string, TrackFile> files)
     {
         var artists = snapshot.Artists.ToDictionary(a => a.Id);
         var matched = new Dictionary<string, TrackFile>(StringComparer.Ordinal);

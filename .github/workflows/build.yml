@@ -102,6 +102,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Check workspace dependency mode validation
         run: python3 .github/scripts/check-workspace-mode.py
+      - name: Standalone catalog module checks
+        run: dotnet run --project tests/Laveyana.Audio.Catalog.Checks -c Release
       - name: Standalone telemetry module checks
         run: dotnet run --project tests/Laveyana.Audio.Playback.Telemetry.Checks -c Release
       - name: Standalone transitions module checks

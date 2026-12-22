@@ -1,3 +1,4 @@
+using Laveyana.Audio.Catalog;
 using Laveyana.Audio.Playback;
 using Laveyana.LavPulse.Tracks;
 

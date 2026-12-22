@@ -48,6 +48,10 @@ internal static partial class Program
             CheckSystemAudioFileNames();
             await CheckImportMetadataAsync(directory);
             await CheckTrackCatalogAsync(directory);
+            await CatalogChecks.RunAsync();
+            foreach (var legacy in CatalogChecks.LegacyTypes)
+                Require(Type.GetType(legacy.FullName + ", Laveyana.Audio.Playback") == legacy,
+                    "Legacy catalog type did not resolve through Playback: " + legacy.Name);
             await CheckContinuousDiagnosticsAsync(directory);
             CheckOperationNotifications();
             CheckQueuePreservesOrderOnDirectSelection();
