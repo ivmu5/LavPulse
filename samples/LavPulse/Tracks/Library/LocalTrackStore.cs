@@ -1,8 +1,6 @@
-using System.Buffers;
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Text.Json;
 using Laveyana.Audio.Playback;
+using Laveyana.Audio.Storage;
 
 namespace Laveyana.LavPulse.Tracks;
 
@@ -10,6 +8,7 @@ namespace Laveyana.LavPulse.Tracks;
 internal sealed partial class LocalTrackStore(string root)
 {
     private readonly string _root = Path.GetFullPath(root);
+    private readonly ContentAddressedMediaStore _media = new(Path.Combine(Path.GetFullPath(root), "media"));
     private readonly ConcurrentDictionary<string, byte> _analyzed = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (TrackFile File, string Pcm)> _restoredPcm =
@@ -35,95 +34,9 @@ internal sealed partial class LocalTrackStore(string root)
     }
     public event Action<string>? TrackStorageChanged;
 
-    public async Task<TrackFile> CopyAsync(TrackFile file, CancellationToken token,
-        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute = null)
-    {
-        ArgumentNullException.ThrowIfNull(file);
-        token.ThrowIfCancellationRequested();
-        if (!TrackFile.IsSupportedAudio(file.Name)) throw new NotSupportedException("Формат аудио не поддерживается на этой платформе.");
-        Directory.CreateDirectory(MediaDirectory);
-        string temp = Path.Combine(MediaDirectory, $"{Guid.NewGuid():N}.tmp");
-        try
-        {
-            string id;
-            await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite,
-                FileShare.None, 64 * 1024, FileOptions.Asynchronous))
-            {
-                id = Convert.ToHexString(await CopyAndHashAsync(file, stream, token, acquireCompute).ConfigureAwait(false));
-                await stream.FlushAsync(token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                stream.Flush(flushToDisk: true);
-            }
-
-            token.ThrowIfCancellationRequested();
-            string path = MediaPath(id, file.Name);
-            long size = new FileInfo(temp).Length;
-            if (!File.Exists(path))
-            {
-                try { File.Move(temp, path); }
-                catch (IOException) when (File.Exists(path)) { }
-            }
-            // The new copy is content-addressed. Repair an existing truncated
-            // copy without replacing healthy same-length duplicates on every import.
-            if (File.Exists(temp) && new FileInfo(path).Length != size)
-                File.Move(temp, path, overwrite: true);
-            return TrackFile.FromPath(path) with { Name = file.Name, SizeBytes = size };
-        }
-        finally
-        {
-            CachedTrack.DeleteCacheFile(temp);
-        }
-    }
-
-    private static async Task<byte[]> CopyAndHashAsync(TrackFile file, FileStream output, CancellationToken token,
-        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute)
-    {
-        // Custom copy delegates still get a seekable destination and are hashed after writing.
-        if (file.OpenCopySource is not { } open)
-        {
-            await file.CopyToAsync(output, token).ConfigureAwait(false);
-            output.Position = 0;
-            return await HashStreamAsync(output, null, token, acquireCompute).ConfigureAwait(false);
-        }
-
-        await using var source = await open().ConfigureAwait(false);
-        return await HashStreamAsync(source, output, token, acquireCompute).ConfigureAwait(false);
-    }
-
-    private static async Task<byte[]> HashStreamAsync(Stream source, Stream? output, CancellationToken token,
-        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        // Accumulate up to 128 KiB per admission even for short provider reads.
-        // No compute lease covers provider reads, destination writes or flush.
-        const int blockBytes = 128 * 1024;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(blockBytes);
-        try
-        {
-            while (true)
-            {
-                int count = 0;
-                while (count < blockBytes)
-                {
-                    int read = await source.ReadAsync(buffer.AsMemory(count, blockBytes - count), token).ConfigureAwait(false);
-                    if (read == 0) break;
-                    count += read;
-                }
-                if (count == 0) break;
-                using (acquireCompute is null ? null : await acquireCompute(token).ConfigureAwait(false))
-                {
-                    token.ThrowIfCancellationRequested();
-                    hash.AppendData(buffer, 0, count);
-                }
-                if (output is not null)
-                    await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
-                if (count < blockBytes) break;
-            }
-            token.ThrowIfCancellationRequested();
-            return hash.GetHashAndReset();
-        }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
-    }
+    public Task<TrackFile> CopyAsync(TrackFile file, CancellationToken token,
+        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute = null) =>
+        _media.CopyAsync(file, token, acquireCompute);
 
     public async Task<(TrackFile[] Tracks, TrackFile? Current)> ReadQueueAsync(CancellationToken token, int pcmLookahead = 1)
     {
@@ -357,42 +270,11 @@ internal sealed partial class LocalTrackStore(string root)
     private static string Id(TrackFile file) => Path.GetFileNameWithoutExtension(file.LocalPath!);
     private static bool ValidId(string? id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitUpper);
 
-    private static async Task<T?> ReadAsync<T>(string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type,
-        CancellationToken token) where T : class
-    {
-        token.ThrowIfCancellationRequested();
-        try
-        {
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                16 * 1024, FileOptions.Asynchronous);
-            var value = await JsonSerializer.DeserializeAsync(stream, type, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            return value;
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
-        {
-            token.ThrowIfCancellationRequested();
-            return null;
-        }
-    }
+    private static Task<T?> ReadAsync<T>(string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type,
+        CancellationToken token) where T : class => AtomicJsonFile.ReadAsync(path, type, token);
 
-    private static async Task WriteAsync<T>(string path, T value,
-        System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken token)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                16 * 1024, FileOptions.Asynchronous))
-            {
-                await JsonSerializer.SerializeAsync(stream, value, type, token).ConfigureAwait(false);
-                await stream.FlushAsync(token).ConfigureAwait(false);
-                stream.Flush(flushToDisk: true);
-            }
-            token.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally { CachedTrack.DeleteCacheFile(temporary); }
-    }
+    private static Task WriteAsync<T>(string path, T value,
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken token) =>
+        AtomicJsonFile.WriteAsync(path, value, type, token);
+
 }

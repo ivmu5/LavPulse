@@ -388,7 +388,8 @@
         "src/Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj"
       ],
       "consumers": [
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj"
       ],
       "relatedFiles": [
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Catalog.cs",
@@ -408,6 +409,44 @@
         "catalog hierarchy"
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Catalog.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.storage",
+      "assembly": "Laveyana.Audio.Storage",
+      "roots": [
+        "src/Laveyana.Audio.Storage",
+        "tests/Laveyana.Audio.Storage.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Storage/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj"
+      ],
+      "consumers": [
+        "samples/LavPulse/LavPulse.csproj",
+        "samples/LavPulse/LavPulse.Android.csproj",
+        "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj"
+      ],
+      "relatedFiles": [
+        "samples/LavPulse/Tracks/Library/LocalTrackStore.cs",
+        "samples/LavPulse/Tracks/Library/LocalTrackStore.Analysis.cs",
+        "samples/LavPulse/Tracks/Library/LocalTrackStore.Catalog.cs",
+        "samples/LavPulse/Tracks/Library/LocalTrackStore.Metadata.cs",
+        "samples/LavPulse/Tracks/Library/LibraryStorageMigration.cs",
+        "samples/LavPulse/Settings/AppLibraryStorage.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/LocalTrackStoreChecks.cs",
+        "docs/architecture/audio-storage-extraction.md"
+      ],
+      "diagnosticTags": [
+        "storage",
+        "local library",
+        "content hash",
+        "atomic JSON",
+        "import deduplication",
+        "library migration",
+        "transfer recovery"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Storage.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
