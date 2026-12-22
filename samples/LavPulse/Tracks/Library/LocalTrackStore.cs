@@ -13,12 +13,10 @@ internal sealed partial class LocalTrackStore(string root)
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (TrackFile File, string Pcm)> _restoredPcm =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-    private readonly object _libraryGate = new();
-    private readonly Dictionary<(string Id, string Name, string Folder), StoredLibraryTrack> _library = new();
+    private readonly QueueLibraryStore _queueStore = new(root);
     private readonly SemaphoreSlim _analysisWrites = new(1);
     private string MediaDirectory => Path.Combine(_root, "media");
     private string AnalysisDirectory => Path.Combine(_root, "analysis-v13");
-    private string QueuePath => Path.Combine(_root, "queue.json");
     public string PcmDirectory => Path.Combine(_root, "pcm-v1");
 
     /// <summary>Resolve an imported original MP3, never a decoded PCM cache or arbitrary path.</summary>
@@ -51,45 +49,22 @@ internal sealed partial class LocalTrackStore(string root)
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
-        var manifest = await ReadAsync(QueuePath, TrackStoreJson.Default.StoredQueue, token).ConfigureAwait(false);
-        foreach (var entry in manifest?.Library ?? manifest?.Tracks?.Select(track => new StoredLibraryTrack(track, [])).ToArray() ?? [])
+        var restored = await _queueStore.RestoreAsync(token).ConfigureAwait(false);
+        foreach (var file in restored.LibraryFiles.Concat(restored.Tracks))
         {
             token.ThrowIfCancellationRequested();
-            if (entry?.Track is not { } track || RestoreTrack(track) is not { } file ||
-                entry.Folders is null || entry.Folders.Any(folder => string.IsNullOrEmpty(folder?.Id) || string.IsNullOrEmpty(folder.Name)))
-                continue;
-            lock (_libraryGate)
-                _library.TryAdd((track.Id, track.Name, FolderKey(entry.Folders)), entry);
             if (File.Exists(AnalysisPath(file))) _analyzed[file.LocalPath!] = 0;
         }
-
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var result = new List<TrackFile>();
-        TrackFile? current = null;
-        bool completeQueue = manifest?.Tracks is not null;
-        foreach (var entry in manifest?.Tracks ?? [])
-        {
-            token.ThrowIfCancellationRequested();
-            if (entry is null || RestoreTrack(entry) is not { } file)
-            {
-                // A partially recoverable manifest cannot authorize destructive
-                // pruning: an original may be temporarily unavailable.
-                completeQueue = false;
-                continue;
-            }
-            if (!seen.Add(entry.Id)) continue;
-            result.Add(file);
-            if (entry.Id == manifest!.Current) current = file;
-            if (File.Exists(AnalysisPath(file))) _analyzed[file.LocalPath!] = 0;
-        }
+        var result = restored.Tracks;
+        var current = restored.Current;
         // The previous process may have exited before its asynchronous eviction.
         // Keep only the saved current track and its configured successors.
-        int start = current is null ? 0 : result.IndexOf(current);
+        int start = current is null ? 0 : Array.IndexOf(result, current);
         var retained = new HashSet<string>(OperatingSystem.IsWindows()
             ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         // A missing/unreadable manifest is not evidence that every PCM is
         // unwanted. Keep it until a valid queue can establish the horizon.
-        if (completeQueue && (manifest!.Current is null || current is not null) &&
+        if (restored.CanPruneQueueCache &&
             Directory.Exists(PcmDirectory))
         {
             foreach (var file in result.Skip(Math.Max(0, start)).Take(1 + Math.Clamp(pcmLookahead, 1, 20)))
@@ -104,86 +79,38 @@ internal sealed partial class LocalTrackStore(string root)
             }
             PrunePcm(retained, token);
         }
-        return (result.ToArray(), current);
+        return (result, current);
     }
 
-    public Task SaveQueueAsync(StoredQueue queue) => WriteAsync(QueuePath, queue,
-        TrackStoreJson.Default.StoredQueue, CancellationToken.None);
+    public Task SaveQueueAsync(StoredQueue queue) => _queueStore.SaveAsync(queue);
 
     public StoredQueue Snapshot(IReadOnlyList<TrackFile> tracks, TrackFile? current) =>
-        BuildQueueSnapshot(tracks, current, LibrarySnapshot());
+        _queueStore.Snapshot(tracks, current);
 
-    internal Func<Task> CaptureQueueWrite(TrackFile[] tracks, TrackFile? current)
-    {
-        // The caller replaces the queue array on edits. Library records own
-        // their folder arrays and are replaced or removed rather than mutated.
-        StoredLibraryTrack[] library;
-        lock (_libraryGate) library = _library.Values.ToArray();
-        return () => SaveQueueAsync(BuildQueueSnapshot(tracks, current, library));
-    }
-
-    private StoredQueue BuildQueueSnapshot(IReadOnlyList<TrackFile> tracks, TrackFile? current, StoredLibraryTrack[] library) =>
-        new(tracks.Select(file => new StoredTrack(Id(file), file.Name)).ToArray(),
-            current is null ? null : Id(current), library);
+    internal Func<Task> CaptureQueueWrite(TrackFile[] tracks, TrackFile? current) =>
+        _queueStore.CaptureWrite(tracks, current);
 
     public bool Remember(TrackFile file, StoredFolder[] folders)
     {
-        var track = new StoredTrack(Id(file), file.Name);
+        bool added = _queueStore.Remember(file, folders);
         if (File.Exists(AnalysisPath(file))) _analyzed.TryAdd(file.LocalPath!, 0);
-        var owned = (StoredFolder[])folders.Clone();
-        lock (_libraryGate)
-            return _library.TryAdd((track.Id, track.Name, FolderKey(owned)), new(track, owned));
+        return added;
     }
 
-    public int ForgetLibraryItem(string folderId, TrackFile? file)
-    {
-        lock (_libraryGate)
-        {
-            if (file is not null)
-                return _library.Remove((Id(file), file.Name, folderId)) ? 1 : 0;
-            if (folderId.Length == 0) return 0;
-
-            var entries = _library.Keys.Where(key => key.Folder.StartsWith(folderId, StringComparison.Ordinal)).ToArray();
-            foreach (var entry in entries) _library.Remove(entry);
-            return entries.Length;
-        }
-    }
+    public int ForgetLibraryItem(string folderId, TrackFile? file) => _queueStore.ForgetLibraryItem(folderId, file);
 
     internal void ForgetAllLibraryMemberships(TrackFile file) => ForgetMedia(file);
 
-    private void ForgetMedia(TrackFile file)
-    {
-        string id=Id(file);
-        lock(_libraryGate)
-        {
-            foreach(var key in _library.Keys.Where(k=>k.Id==id &&
-                LibraryStorageMigration.SamePath(MediaPath(k.Id,k.Name),file.LocalPath!)).ToArray())
-                _library.Remove(key);
-        }
-    }
+    private void ForgetMedia(TrackFile file) => _queueStore.ForgetMedia(file);
 
     internal string MediaFolder => MediaDirectory;
 
-    public StoredLibraryTrack[] LibrarySnapshot()
-    {
-        lock (_libraryGate)
-            return _library.Values.Select(entry => entry with { Folders = (StoredFolder[])entry.Folders.Clone() }).ToArray();
-    }
+    public StoredLibraryTrack[] LibrarySnapshot() => _queueStore.LibrarySnapshot();
 
-    internal (int Tracks, int KnownAnalyses, int RestoredPcm) DiagnosticCounts()
-    {
-        lock (_libraryGate)
-            return (_library.Count, _analyzed.Count, _restoredPcm.Count);
-    }
+    internal (int Tracks, int KnownAnalyses, int RestoredPcm) DiagnosticCounts() =>
+        (_queueStore.MembershipCount, _analyzed.Count, _restoredPcm.Count);
 
-    internal StoredTrack[] DiagnosticTracks(string query, int limit)
-    {
-        lock (_libraryGate)
-            return _library.Values.Select(entry => entry.Track)
-                .Where(track => query.Length == 0 || track.Id.Equals(query, StringComparison.OrdinalIgnoreCase) ||
-                    track.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase))
-                .DistinctBy(track => track.Id).Take(limit).ToArray();
-    }
+    internal StoredTrack[] DiagnosticTracks(string query, int limit) => _queueStore.DiagnosticTracks(query, limit);
 
     internal (long Media, long Analysis, long Pcm, bool Partial) DiagnosticStorageBytes(CancellationToken token)
     {
@@ -207,63 +134,9 @@ internal sealed partial class LocalTrackStore(string root)
         }
     }
 
-    public TrackFolderSource OpenLibrary(IReadOnlyList<StoredLibraryTrack> entries)
-    {
-        var root = new LibraryFolder("", "Локальная медиатека");
-        foreach (var entry in entries)
-        {
-            if (RestoreTrack(entry.Track) is not { } file) continue;
-            var folder = root;
-            foreach (var segment in entry.Folders)
-            {
-                if (!folder.Children.TryGetValue(segment.Id, out var child))
-                    folder.Children.Add(segment.Id, child = new(folder.Id + FolderPart(segment.Id), segment.Name));
-                folder = child;
-            }
-            folder.Files.Add(file);
-        }
-        return root.AsSource();
-    }
+    public TrackFolderSource OpenLibrary(IReadOnlyList<StoredLibraryTrack> entries) => _queueStore.OpenLibrary(entries);
 
-    private TrackFile? RestoreTrack(StoredTrack track)
-    {
-        if (!ValidId(track.Id) || string.IsNullOrEmpty(track.Name) || !TrackFile.IsKnownAudio(track.Name)) return null;
-        string path = MediaPath(track.Id, track.Name);
-        var info = new FileInfo(path);
-        return info.Exists ? TrackFile.FromPath(path) with { Name = track.Name, SizeBytes = info.Length } : null;
-    }
-
-    private static string FolderKey(IEnumerable<StoredFolder> folders) =>
-        string.Concat(folders.Select(folder => FolderPart(folder.Id)));
-
-    private static string FolderPart(string id) => $"{id.Length}:{id}";
-
-    private sealed class LibraryFolder(string id, string name)
-    {
-        private Task<TrackFolder>? _listing;
-        public string Id { get; } = id;
-        private string Name { get; } = name;
-        public List<TrackFile> Files { get; } = [];
-        public Dictionary<string, LibraryFolder> Children { get; } = new(StringComparer.Ordinal);
-
-        public TrackFolderSource AsSource() => new(Id, Name, ReadAsync);
-
-        private Task<TrackFolder> ReadAsync(CancellationToken token)
-        {
-            token.ThrowIfCancellationRequested();
-            // The catalog snapshot is complete before AsSource is called. Size refreshes
-            // and folder expansion can share the same sorted listing.
-            return Volatile.Read(ref _listing) ?? LazyInitializer.EnsureInitialized(ref _listing, CreateListing);
-        }
-
-        private Task<TrackFolder> CreateListing() =>
-            Task.FromResult(new TrackFolder(Name, Array.AsReadOnly(
-                Files.OrderBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase).ToArray()))
-            {
-                Children = Array.AsReadOnly(Children.Values.OrderBy(folder => folder.Name, StringComparer.CurrentCultureIgnoreCase)
-                    .Select(folder => folder.AsSource()).ToArray())
-            });
-    }
+    private TrackFile? RestoreTrack(StoredTrack track) => _queueStore.RestoreTrack(track);
 
     private string MediaPath(string id, string name) => Path.Combine(MediaDirectory, id + TrackFile.StorageExtension(name));
     private string AnalysisPath(TrackFile file) => Path.Combine(AnalysisDirectory, Id(file) + ".json");
