@@ -11,7 +11,8 @@
       "contract": "src/Laveyana.Audio.Analysis.Loudness/MODULE.md",
       "dependencies": [],
       "consumers": [
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
       ],
       "diagnosticTags": [
         "loudness",
@@ -36,7 +37,8 @@
       ],
       "consumers": [
         "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
       ],
       "diagnosticTags": [
         "musical key",
@@ -60,7 +62,8 @@
       "dependencies": [],
       "consumers": [
         "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
       ],
       "diagnosticTags": [
         "waveform",
@@ -85,7 +88,8 @@
       ],
       "consumers": [
         "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
       ],
       "relatedFiles": [
         "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmContinuityChecks.cs",
@@ -136,7 +140,8 @@
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release",
       "relatedFiles": [
         "src/Laveyana.Audio/Pcm/Pcm16.cs",
-        "src/Laveyana.Audio/CanonicalPcmFormat.cs"
+        "src/Laveyana.Audio/CanonicalPcmFormat.cs",
+        "src/Laveyana.Audio/Mixing/PcmNormalization.cs"
       ]
     },
     {
@@ -218,12 +223,13 @@
       ],
       "consumers": [
         "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
       ],
       "relatedFiles": [
-        "src/Laveyana.Audio.Playback/Analysis/MusicProfileAdapter.cs",
-        "src/Laveyana.Audio.Playback/Analysis/TrackMusicProfileAnalyzer.cs",
-        "src/Laveyana.Audio.Playback/Analysis/MixCompatibilityAnalyzer.cs",
+        "src/Laveyana.Audio.Analysis.Pipeline/MusicProfileAdapter.cs",
+        "src/Laveyana.Audio.Analysis.Pipeline/TrackMusicProfileAnalyzer.cs",
+        "src/Laveyana.Audio.Analysis.Pipeline/MixCompatibilityAnalyzer.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/MusicProfileChecks.cs"
       ],
       "diagnosticTags": [
@@ -253,7 +259,8 @@
         "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
         "samples/LavPulse/LavPulse.App.props",
         "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj",
-        "tools/rhythm-traces/LavPulse.TraceCsv.csproj"
+        "tools/rhythm-traces/LavPulse.TraceCsv.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
       ],
       "relatedFiles": [
         "src/Laveyana.Audio.Playback/Analysis/TrackAnalysisRunCapture.cs",
@@ -527,6 +534,53 @@
         "worker acknowledgment"
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Scheduling.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.analysis.pipeline",
+      "assembly": "Laveyana.Audio.Analysis.Pipeline",
+      "roots": [
+        "src/Laveyana.Audio.Analysis.Pipeline",
+        "tests/Laveyana.Audio.Analysis.Pipeline.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Analysis.Pipeline/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj",
+        "src/Laveyana.Audio.Analysis.Loudness/Laveyana.Audio.Analysis.Loudness.csproj",
+        "src/Laveyana.Audio.Analysis.Tonality/Laveyana.Audio.Analysis.Tonality.csproj",
+        "src/Laveyana.Audio.Analysis.Waveform/Laveyana.Audio.Analysis.Waveform.csproj",
+        "src/Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj",
+        "src/Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj",
+        "src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj"
+      ],
+      "consumers": [
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj",
+        "tools/benchmark/LavPulse.Benchmarks.csproj"
+      ],
+      "relatedFiles": [
+        "src/Laveyana.Audio/Mixing/PcmNormalization.cs",
+        "src/Laveyana.Audio.Playback/Analysis/AnalysisPipelineTypeForwards.cs",
+        "src/Laveyana.Audio.Playback/Analysis/WaveformDetailReader.cs",
+        "src/Laveyana.Audio.Playback/Tracks/TrackPreparation.cs",
+        "src/Laveyana.Audio.Playback/Tracks/TrackPreparation.Decoding.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/WaveformIntegrationChecks.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmFacadeChecks.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/TrackPreparationChecks.cs",
+        "docs/architecture/audio-analysis-pipeline.md"
+      ],
+      "diagnosticTags": [
+        "PCM analysis",
+        "analysis pipeline",
+        "parallel analysis",
+        "waveform",
+        "normalization",
+        "tonality",
+        "loudness",
+        "rhythm",
+        "music profile"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Pipeline.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]

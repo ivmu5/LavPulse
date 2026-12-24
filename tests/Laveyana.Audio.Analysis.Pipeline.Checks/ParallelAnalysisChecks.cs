@@ -1,6 +1,5 @@
 using Laveyana.Audio;
 using Laveyana.Audio.Playback;
-using Laveyana.LavPulse.Tracks;
 
 internal static class ParallelAnalysisChecks
 {
@@ -16,7 +15,7 @@ internal static class ParallelAnalysisChecks
         await Task.Run(() =>
         {
             var serial = TrackWaveform.Analyze(new ToneSource(), timeout.Token);
-            var parallel = TrackWaveform.Analyze(new ToneSource(), timeout.Token, null, parallelKey: true);
+            var parallel = TrackWaveform.Analyze(new ToneSource(), timeout.Token, parallelKey: true);
             Require(serial.TotalFrames == parallel.TotalFrames &&
                 serial.FramesPerPoint == parallel.FramesPerPoint && serial.Points.SequenceEqual(parallel.Points) &&
                 serial.MusicalKey == parallel.MusicalKey &&
@@ -84,7 +83,7 @@ internal static class ParallelAnalysisChecks
         {
             try
             {
-                TrackWaveform.Analyze(new ToneSource(fail: true), timeout.Token, null, parallelKey: true);
+                TrackWaveform.Analyze(new ToneSource(fail: true), timeout.Token, parallelKey: true);
                 throw new InvalidOperationException("Decoder fault was hidden.");
             }
             catch (IOException ex) when (ex.Message == "decoder fault") { }

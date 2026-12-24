@@ -59,7 +59,7 @@ internal sealed class WaveformDetailCache(Action notifyReady)
     {
         _cancellation = new();
         var token = _cancellation.Token;
-        _load = Task.Run(() => TrackWaveform.ReadDetailPage(track, start, token), token);
+        _load = Task.Run(() => WaveformDetailReader.ReadDetailPage(track, start, token), token);
         _ = _load.ContinueWith(NotifyCompleted, CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }

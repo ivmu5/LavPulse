@@ -1,6 +1,6 @@
 using System.Numerics;
 
-namespace Laveyana.Audio.Playback;
+namespace Laveyana.Audio;
 
 /// <summary>Normalizes decoder and custom PCM identically. Input may alias output exactly.</summary>
 internal static class PcmNormalization

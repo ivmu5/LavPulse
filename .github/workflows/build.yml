@@ -102,6 +102,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Check workspace dependency mode validation
         run: python3 .github/scripts/check-workspace-mode.py
+      - name: Standalone analysis pipeline checks
+        run: dotnet run --project tests/Laveyana.Audio.Analysis.Pipeline.Checks -c Release
       - name: Standalone scheduling module checks
         run: dotnet run --project tests/Laveyana.Audio.Analysis.Scheduling.Checks -c Release
       - name: Standalone storage module checks
