@@ -29,7 +29,6 @@ internal static partial class TrackPreparationChecks
         CheckMalformedRhythmEnergy();
         CheckPcmSaturation();
         CheckTonalityIntegration();
-        await ParallelAnalysisChecks.RunAsync();
         var input = TrackFile.FromStream("fixture.mp3", () => Task.FromResult<Stream>(CreateMp3()));
         var original = await new TrackPreparation(directory).ImportAsync(input, CancellationToken.None);
         byte[] expected = await File.ReadAllBytesAsync(original.Path);

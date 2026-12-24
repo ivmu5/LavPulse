@@ -5,7 +5,7 @@ using System.Numerics;
 
 namespace Laveyana.Audio.Playback;
 
-public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, long TotalFrames, int FramesPerPoint)
+public sealed record TrackWaveform(IReadOnlyList<WaveformPoint> Points, long TotalFrames, int FramesPerPoint)
 {
     /// <summary>Estimated musical rhythm and detected transients, produced by the analysis pass.</summary>
     public TrackBeatGrid? Rhythm { get; init; }
@@ -21,6 +21,11 @@ public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, 
     public static TrackWaveform Analyze(IPcmSource source, CancellationToken token) =>
         Analyze(source, token, null);
 
+    /// <summary>Analyze offline PCM using an optional independent key/loudness worker.
+    /// The caller must own any extra compute budget; the source remains caller-owned.</summary>
+    public static TrackWaveform Analyze(IPcmSource source, CancellationToken token, bool parallelKey) =>
+        Analyze(source, token, null, parallelKey);
+
     internal static TrackWaveform Analyze(IPcmSource source, CancellationToken token, TrackRhythmTrace? trace,
         bool parallelKey = false)
     {
@@ -29,7 +34,7 @@ public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, 
         // All cached frame coordinates and rhythm/profile calculations use the
         // playback rate. Reject an incompatible custom source instead of
         // producing silently mis-scaled BPM and timestamps.
-        if (source.SampleRate != PlaybackFormat.SampleRate)
+        if (source.SampleRate != CanonicalPcmFormat.SampleRate)
             throw new ArgumentException("Analysis requires 48 kHz stereo PCM.", nameof(source));
         using var pipeline = parallelKey ? new ParallelKeyAnalysis(source.SampleRate, token) : null;
         try
@@ -48,7 +53,7 @@ public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, 
     private static TrackWaveform AnalyzeCore(IPcmSource source, CancellationToken token,
         TrackRhythmTrace? trace, ParallelKeyAnalysis? pipeline)
     {
-        const int channels = PcmMixer.ChannelCount;
+        const int channels = CanonicalPcmFormat.Channels;
         var filter = new WaveformBandFilter(source.SampleRate);
         var envelope = new WaveformEnvelopeBuilder(source.SampleRate);
         var pcm = new float[4096 * channels];
@@ -67,7 +72,7 @@ public sealed partial record TrackWaveform(IReadOnlyList<WaveformPoint> Points, 
         static double Milliseconds(long ticks) => ticks * 1000d / System.Diagnostics.Stopwatch.Frequency;
         long totalFrames = 0;
         var key = pipeline is null ? new MusicalKeyAnalyzer(source.SampleRate) : null;
-        var loudness = pipeline is null && source.SampleRate == PlaybackFormat.SampleRate
+        var loudness = pipeline is null && source.SampleRate == CanonicalPcmFormat.SampleRate
             ? new TrackLoudnessAnalyzer() : null;
         var watch = System.Diagnostics.Stopwatch.StartNew();
 

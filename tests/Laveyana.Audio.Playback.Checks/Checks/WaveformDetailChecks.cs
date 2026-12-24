@@ -30,21 +30,21 @@ internal static partial class Program
             Enumerable.Repeat(new WaveformPoint(1, .6f, .4f, .2f), (int)(total / storedInterval) + 1).ToArray(),
             total, storedInterval);
         var track = new CachedTrack("detail", path, original);
-        var fine = TrackWaveform.ReadDetailPage(track, 0, CancellationToken.None);
+        var fine = WaveformDetailReader.ReadDetailPage(track, 0, CancellationToken.None);
         Require(firstHit / storedInterval == secondHit / storedInterval &&
             fine.Points[firstHit / interval].Peak == 1 && fine.Points[secondHit / interval].Peak == .75f &&
             fine.Points[firstHit / interval + 1].Peak == 0,
             "The fine PCM envelope merged two attacks in a single legacy bucket or missed one channel.");
         Require(fine.Points.Length == 2000 && fine.EndFrame == 10 * Rate,
             "A fine PCM envelope exceeded the page budget.");
-        var tail = TrackWaveform.ReadDetailPage(track, 16 * Rate, CancellationToken.None);
+        var tail = WaveformDetailReader.ReadDetailPage(track, 16 * Rate, CancellationToken.None);
         Require(tail.EndFrame == total && tail.Points.Length == 201 && tail.Points[^1].Peak == .5f,
             "The detail page dropped a partial final point.");
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         try
         {
-            TrackWaveform.ReadDetailPage(track, 0, cancellation.Token);
+            WaveformDetailReader.ReadDetailPage(track, 0, cancellation.Token);
             throw new InvalidOperationException("The detail reader ignored cancellation.");
         }
         catch (OperationCanceledException) { }

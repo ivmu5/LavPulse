@@ -4,11 +4,11 @@ BPM, confirmed and predicted beat positions, onset detection, local tempo/phase,
 
 ## Contract
 
-- `RhythmAnalyzer.AnalyzeEnergy(IReadOnlyList<RhythmEnergy>, framesPerHop, totalFrames, CancellationToken)`: accepts averaged low/mid/high band energy in canonical 48 kHz PCM coordinates (100 Hz / 480 frames per hop recommended). Positional length must match ceil(totalFrames / framesPerHop). Does not decode PCM or calculate spectral hypotheses by itself; that orchestration stays in Playback during migration.
+- `RhythmAnalyzer.AnalyzeEnergy(IReadOnlyList<RhythmEnergy>, framesPerHop, totalFrames, CancellationToken)`: accepts averaged low/mid/high band energy in canonical 48 kHz PCM coordinates (100 Hz / 480 frames per hop recommended). Positional length must match ceil(totalFrames / framesPerHop). Does not decode PCM or calculate spectral hypotheses by itself; that orchestration lives in Analysis.Pipeline.
 - `RhythmAnalyzer.IsValid`: validates result coordinates, limits, confidence and section/prediction consistency. Confirmed beats and unverified predictions are distinct. Do not treat predicted beats or metric hypotheses as confirmed mixing beats.
-- Legacy result types retain their `Laveyana.Audio.Playback` namespace; six public types are forwarded by Playback. `RhythmEnergy` is now public for independent callers. Legacy `TrackRhythmAnalyzer` remains a facade (including saved waveform conversion). Report schema/version and cache representation are unchanged.
+- Legacy result types retain their `Laveyana.Audio.Playback` namespace; six public types are forwarded by Playback. `RhythmEnergy` is now public for independent callers. Legacy `TrackRhythmAnalyzer` remains a facade (including saved waveform conversion), now owned by Analysis.Pipeline and forwarded by Playback. Report schema/version and cache representation are unchanged.
 - `GlobalUsings.cs` maps the former sample rate name to the canonical core PCM format while preserving source compatibility with pending BeatGrid work. Remove the alias only after reconciling pending changes.
-- Diagnostics remain opt-in. TrackDiagnosticSnapshot (ties together waveform, media info and trace) stays in Playback.
+- Diagnostics remain opt-in. The PCM pipeline can populate the internal trace; TrackDiagnosticSnapshot (ties together waveform, media info and trace) stays in Playback for the encoded-file boundary.
 
 ## Local development
 

@@ -9,7 +9,7 @@ internal sealed record WaveformDetailPage(long StartFrame, long EndFrame, Wavefo
     internal const int MaximumFrames = 10 * PlaybackFormat.SampleRate;
 }
 
-public sealed partial record TrackWaveform
+internal static class WaveformDetailReader
 {
     /// <summary>Builds a small display-only envelope from prepared stereo PCM16.</summary>
     internal static WaveformDetailPage ReadDetailPage(CachedTrack track, long start, CancellationToken token)

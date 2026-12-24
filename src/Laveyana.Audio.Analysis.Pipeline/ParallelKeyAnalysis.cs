@@ -25,7 +25,7 @@ internal sealed class ParallelKeyAnalysis : IDisposable
 
     public ParallelKeyAnalysis(int sampleRate, CancellationToken token)
         : this(new MusicalKeyAnalyzer(sampleRate),
-            sampleRate == PlaybackFormat.SampleRate ? new TrackLoudnessAnalyzer() : null, token) { }
+            sampleRate == CanonicalPcmFormat.SampleRate ? new TrackLoudnessAnalyzer() : null, token) { }
 
     private ParallelKeyAnalysis(MusicalKeyAnalyzer analyzer, TrackLoudnessAnalyzer? loudness, CancellationToken token)
         : this((samples, count, cancellation) =>

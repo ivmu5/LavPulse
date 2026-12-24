@@ -6,10 +6,11 @@ internal static partial class Program
     private static void CheckRhythmFacade()
     {
         Type[] legacy = [typeof(TrackBeatGrid), typeof(TrackTempoSection), typeof(TrackTempoWindow),
-            typeof(TrackOnsetDiagnostic), typeof(TrackBeatEstimate), typeof(TrackRhythmHypothesis)];
+            typeof(TrackOnsetDiagnostic), typeof(TrackBeatEstimate), typeof(TrackRhythmHypothesis),
+            typeof(TrackWaveform), typeof(TrackRhythmAnalyzer), typeof(TrackMusicProfileAnalyzer), typeof(MixCompatibilityAnalyzer)];
         foreach (var type in legacy)
             Require(Type.GetType(type.FullName + ", Laveyana.Audio.Playback") == type,
-                "The legacy rhythm result type did not resolve through Playback: " + type.Name);
+                "The legacy analysis type did not resolve through Playback: " + type.Name);
         var energy = Enumerable.Repeat(new RhythmEnergy(.15f, .15f, .15f), 32).ToArray();
         const int hop = PlaybackFormat.SampleRate / 100;
         long total = (long)energy.Length * hop;

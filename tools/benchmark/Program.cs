@@ -25,7 +25,7 @@ if (args.Length > 1 || target is not ("all" or "tempo" or "equalizer" or "queue"
     Console.Error.WriteLine("Usage — LavPulse.Benchmarks [all|tempo|equalizer|queue|analysis|archive|fft|audit|crossfade|mixer|stress|analysis-memory]");
     return 2;
 }
-var version = typeof(TrackWaveform).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+var version = typeof(TrackPreparation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 Console.Error.WriteLine($"{RuntimeInformation.FrameworkDescription} {RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture}");
 Console.Error.WriteLine($"LavPulse {version}");
 Console.WriteLine("scenario,repeats,mean_ms,p50_ms,p95_ms,p99_ms,mean_allocated_bytes,gen0,gen1,gen2,peak_process_mib,median_rtf,operations_per_sec,zip_bytes,sha256,max_ms");

@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Laveyana.Audio/Laveyana.Audio.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj" />
     <ProjectReference Include="../Laveyana.Audio.Analysis.Loudness/Laveyana.Audio.Analysis.Loudness.csproj" />
     <ProjectReference Include="../Laveyana.Audio.Analysis.Tonality/Laveyana.Audio.Analysis.Tonality.csproj" />
     <ProjectReference Include="../Laveyana.Audio.Analysis.Waveform/Laveyana.Audio.Analysis.Waveform.csproj" />

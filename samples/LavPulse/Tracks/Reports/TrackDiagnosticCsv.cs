@@ -20,7 +20,7 @@ internal static class TrackDiagnosticCsv
         var waveform = snapshot.Waveform;
         var trace = snapshot.Trace;
         var grid = waveform.Rhythm;
-        string version = typeof(TrackWaveform).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+        string version = typeof(TrackPreparation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         await Write(zip, prefix + "metadata.txt", (string[])[
             "Trace schema: " + TrackRhythmTrace.SchemaVersion,
             "Origin: fresh analysis at export, not the saved report analysis.txt",
