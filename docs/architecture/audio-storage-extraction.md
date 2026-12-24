@@ -41,7 +41,10 @@ Audit the stored queue and catalog state together with ownership and concurrency
 
 ### 14B4 — PCM files and lifecycle
 
-- Extract owned paths, length checks and eviction/pin coordination around the existing `pcm-v1` files. Keep the queue lookahead and active playback admission policies with the host. Exercise startup recovery, pending eviction racing a restore, and shutdown. Preserve the existing PCM byte format.
+- Introduce `PcmFileStore(QueueLibraryStore)`: own the existing pcm-v1 directory, lexical basename/path validation, overflow-safe canonical PCM byte-length checks, reference-size inspection, strict explicit deletion and best-effort eviction. Startup accepts only the caller's validated retained media/PCM pairs, validates the whole batch before deletion, prunes managed files only, and replaces the unclaimed cache index after successful recovery. Call startup recovery only before playback/preparation starts.
+- Move the path-keyed `PcmCleanupQueue` to Storage. Keep per-path pins, deduplication, asynchronous serialized removal, failure completion and shutdown draining. Normalize the entire enqueue batch before publishing pending entries so an invalid path cannot strand a previous entry. The queue performs no disk I/O itself; its callback must enforce ownership, and its caller must exclude active/presented decks and pending preparations.
+- LavPulse retains lookahead selection, analysis-derived waveform construction, scheduling under the player cache gate and storage-change notifications. Keep the existing local adapter signatures; the standalone PCM reader/recorder and TrackPreparation remain unchanged. No new dependency on Playback, Caching or MAUI, no PCM/schema/version change; rollback to 14B3 reads the same files.
+- Test exact PCM length, overflow, invalid/external names, cancellation before pruning, shared keys and startup replacement, strict versus best-effort deletion, pin/eviction ordering, invalid batch rollback, shutdown drain, and the integrated restore/trim behavior.
 
 ## Acceptance
 
