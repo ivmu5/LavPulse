@@ -466,17 +466,19 @@ internal static class LocalTrackStoreChecks
         }
 
         var lookahead = new QueueTrackAnalysis(prepared.Contains, Prepare, () => { }, default, analyzed.Contains, Analyze);
-        await lookahead.Update(files, allowed: true, pcmLookahead: 1, analysisLookahead: 2)!;
-        lookahead.Finish();
+        async Task ObserveLookaheadAsync(Task work)
+        {
+            await work;
+            Require(lookahead.TryAcknowledgeCompletion(work), "Completed lookahead was not acknowledged.");
+        }
+        await ObserveLookaheadAsync(lookahead.Update(files, allowed: true, pcmLookahead: 1, analysisLookahead: 2)!);
         Require(order.SequenceEqual(["pcm:second.mp3", "scan:first.mp3"]) &&
             lookahead.Update(files, true, 1, 2) is null,
             "The worker exceeded its configured horizon or repeated completed analysis.");
-        await lookahead.Update(files, true, 2, 3)!;
-        lookahead.Finish();
+        await ObserveLookaheadAsync(lookahead.Update(files, true, 2, 3)!);
         Require(order.SequenceEqual(["pcm:second.mp3", "scan:first.mp3", "pcm:first.mp3", "scan:third.mp3"]),
             "Changed horizons were not applied or PCM did not take precedence.");
-        await lookahead.Update(files[2..], true, 1, 0)!;
-        lookahead.Finish();
+        await ObserveLookaheadAsync(lookahead.Update(files[2..], true, 1, 0)!);
         Require(order.Last() == "pcm:third.mp3" && !analyzed.Contains(files[3]) &&
             lookahead.Update(files[2..], true, 1, 0) is null,
             "Disabling compact scan prevented necessary PCM or scanned beyond it.");

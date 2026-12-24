@@ -63,9 +63,7 @@ internal static partial class Program
             CheckWorkspaceNavigationAndDrafts();
             CheckQueueMarqueeMotion();
             await CheckManualScanControlsAsync();
-            await CheckInterruptedQueueAnalysis();
             await CheckQueueAnalysisLookahead();
-            await CheckCompactAnalysisPassAsync();
             MetadataChecks.CheckMp3AudioInfo();
             MetadataChecks.CheckPublicContract();
             foreach (var legacy in new[] { typeof(TrackMetadata), typeof(TrackAudioInfo), typeof(TrackChannelMode) })

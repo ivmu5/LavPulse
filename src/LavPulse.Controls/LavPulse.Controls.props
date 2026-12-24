@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.Scheduling/Laveyana.Audio.Analysis.Scheduling.csproj" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
     <PackageReference Include="Laveyana.Maui.UI" Version="[$(LaveyanaMauiUiVersion)]"
                       Condition="'$(LaveyanaMauiUiSource)' == ''" />

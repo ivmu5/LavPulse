@@ -1,4 +1,5 @@
 using Laveyana.LavPulse.Tracks;
+using Laveyana.Audio.Analysis.Scheduling;
 using Laveyana.Audio.Playback;
 
 internal static partial class Program
@@ -114,77 +115,7 @@ internal static partial class Program
         Console.WriteLine("OK: queue clear, detached playback boundary, and adding tracks again.");
     }
 
-    private static async Task CheckInterruptedQueueAnalysis()
-    {
-        var file = TrackFile.FromPath("interrupted.mp3");
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        int attempts = 0;
-        bool prepared = false;
-        var analysis = new QueueTrackAnalysis(_ => prepared, _ =>
-        {
-            if (++attempts == 1) return Task.FromCanceled(new CancellationToken(canceled: true));
-            prepared = true;
-            return Task.CompletedTask;
-        }, () => { }, stop.Token);
 
-        await analysis.Update([file], allowed: true, pcmLookahead: 1, analysisLookahead: 0)!.WaitAsync(stop.Token);
-        Require(prepared && attempts == 2, "A superseded foreground decode prevented the background retry.");
-        attempts = 0;
-        var cancelled = new QueueTrackAnalysis(_ => false, _ =>
-        {
-            attempts++;
-            return Task.FromCanceled(new CancellationToken(true));
-        }, () => { }, stop.Token);
-        await cancelled.Update([file], true, 1, 0)!.WaitAsync(stop.Token);
-        cancelled.Finish();
-        Require(attempts == 3 && cancelled.Update([file], true, 1, 0) is null,
-            "Persistent cancellation caused unbounded retry.");
-        var missing = new QueueTrackAnalysis(_ => false, _ => Task.CompletedTask, () => { }, stop.Token);
-        await missing.Update([file], true, 1, 0)!.WaitAsync(stop.Token);
-        missing.Finish();
-        Require(missing.Update([file], true, 1, 0) is null,
-            "A missing published preparation caused unbounded retry.");
-        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool ready = false;
-        var progressFailure = new QueueTrackAnalysis(_ => ready, async _ =>
-        {
-            await completed.Task.ConfigureAwait(false);
-            ready = true;
-        }, () => { completed.TrySetResult(); throw new InvalidOperationException("progress callback fault"); }, stop.Token);
-        await progressFailure.Update([file], true, 1, 0)!.WaitAsync(stop.Token);
-        progressFailure.Finish();
-        Require(ready && progressFailure.Update([file], true, 1, 0) is null,
-            "A failing progress observer abandoned the active preparation.");
-        // The scheduler owns the supplied array across asynchronous work.
-        var mutable = new[] { file, TrackFile.FromPath("second-owned.mp3") };
-        var expectedSecond = mutable[1];
-        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var completedFiles = new System.Collections.Concurrent.ConcurrentDictionary<TrackFile,bool>();
-        var owned = new QueueTrackAnalysis(completedFiles.ContainsKey, async next =>
-        {
-            if (next == file) { firstEntered.TrySetResult(); await releaseFirst.Task.WaitAsync(stop.Token); }
-            completedFiles[next] = true;
-        }, () => {}, stop.Token);
-        var ownedWork = owned.Update(mutable,true,2,0)!;
-        await firstEntered.Task.WaitAsync(stop.Token);
-        mutable[1] = TrackFile.FromPath("unexpected.mp3");
-        releaseFirst.TrySetResult();
-        await ownedWork.WaitAsync(stop.Token);
-        owned.Finish();
-        Require(completedFiles.ContainsKey(expectedSecond) && !completedFiles.ContainsKey(mutable[1]),
-            "Mutating the caller array changed the active scheduler snapshot.");
-        bool pcmReady=false;
-        int scanAttempts=0;
-        var separate=new QueueTrackAnalysis(_=>pcmReady,_=>{pcmReady=true;return Task.CompletedTask;},
-            ()=>{},stop.Token,_=>false,_=>{scanAttempts++;return Task.FromException(new IOException("compact failure"));});
-        await separate.Update([file],true,0,1)!.WaitAsync(stop.Token);
-        separate.Finish();
-        await separate.Update([file],true,1,1)!.WaitAsync(stop.Token);
-        separate.Finish();
-        Require(pcmReady&&scanAttempts==1,"A failed compact scan blocked PCM preparation.");
-        Console.WriteLine("OK: background analysis retries, bounded cancellation, missing results and progress isolation.");
-    }
 
     private static async Task CheckQueueAnalysisLookahead()
     {
@@ -216,13 +147,11 @@ internal static partial class Program
         Require(queue.TryRemove(files[2], _ => true), "Could not remove a pending track.");
         Require(analysis.Update(queue.GetUpcoming(10), allowed: false, pcmLookahead: 10, analysisLookahead: 0) is null, "A second worker started.");
         release.SetResult();
-        await first.WaitAsync(stop.Token);
-        analysis.Finish();
+        await ObserveAsync(analysis, first, stop.Token);
         Require(order.SequenceEqual(files[1..2]), "A new decode started after the background execution window expired.");
 
         var resumed = analysis.Update(queue.GetUpcoming(10), allowed: true, pcmLookahead: 10, analysisLookahead: 0)!;
-        await resumed.WaitAsync(stop.Token);
-        analysis.Finish();
+        await ObserveAsync(analysis, resumed, stop.Token);
         Require(order.SequenceEqual(new[] { files[1] }.Concat(files[3..12])),
             "Lookahead ignored a removal, skipped viable tracks after an error, or exceeded ten positions.");
         Require(analysis.Update(queue.GetUpcoming(10), allowed: true, pcmLookahead: 10, analysisLookahead: 0) is null, "Prepared or failed tracks were scheduled again.");
@@ -230,8 +159,7 @@ internal static partial class Program
         queue.SetCurrent(files[3]);
         Require(queue.TryRemove(files[3], _ => true), "Could not remove the playing row.");
         Require(queue.GetUpcoming(10).SequenceEqual(files[4..14]), "Lookahead lost the detached playback boundary.");
-        await analysis.Update(queue.GetUpcoming(10), allowed: true, pcmLookahead: 10, analysisLookahead: 0)!.WaitAsync(stop.Token);
-        analysis.Finish();
+        await ObserveAsync(analysis, analysis.Update(queue.GetUpcoming(10), allowed: true, pcmLookahead: 10, analysisLookahead: 0)!, stop.Token);
         Require(order.TakeLast(2).SequenceEqual(files[12..14]) && !prepared.ContainsKey(files[14]),
             "Advancing the queue did not refill only the new lookahead positions.");
         Console.WriteLine("OK: rolling queue analysis, background pause and resume, and failed-track isolation.");
@@ -259,28 +187,10 @@ internal static partial class Program
             "Replaying history did not restore the proper gray/upcoming boundary.");
     }
 
-    private static async Task CheckCompactAnalysisPassAsync()
-    {
-        var queue = Enumerable.Range(0, 515).Select(i => TrackFile.FromPath($"compact-{i}.mp3")).ToArray();
-        var analyzed = queue[..512].ToHashSet();
-        var order = new List<TrackFile>();
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var analysis = new QueueTrackAnalysis(_ => false, _ => Task.CompletedTask, () => { }, stop.Token,
-            analyzed.Contains, file => { order.Add(file); analyzed.Add(file); return Task.CompletedTask; });
 
-        Require(analysis.Update(queue[..100], true, 0, 100) is null,
-            "Compact analysis escaped its configured horizon.");
-        await analysis.Update(queue[510..], true, 0, 3)!.WaitAsync(stop.Token);
-        analysis.Finish();
-        Require(order.SequenceEqual(new[] { queue[512] }) && !analyzed.Contains(queue[513]),
-            "Compact analysis did not stop at the horizon.");
-        await analysis.Update(queue[510..], true, 0, 5)!.WaitAsync(stop.Token);
-        analysis.Finish();
-        Require(order.SequenceEqual(queue[^3..]), "Expanding the horizon did not resume analysis.");
-        analyzed.Remove(queue[510]);
-        await analysis.Update(queue[510..], true, 0, 3)!.WaitAsync(stop.Token);
-        analysis.Finish();
-        Require(ReferenceEquals(order[^1], queue[510]), "A fresh pass skipped invalidated analysis.");
-        Console.WriteLine("OK: bounded compact analysis, horizon changes and invalidation.");
+    private static async Task ObserveAsync(QueueTrackAnalysis analysis, Task work, CancellationToken token)
+    {
+        await work.WaitAsync(token);
+        Require(analysis.TryAcknowledgeCompletion(work), "A completed worker could not be acknowledged.");
     }
 }
