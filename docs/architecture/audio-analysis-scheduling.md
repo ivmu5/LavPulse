@@ -38,3 +38,40 @@ budget, live resizing, cancellation, idempotent lease releases, track aliases,
 resource ordering, adaptive pressure and stale sample rejection. Existing
 integrated checks must continue verifying import hashing, tags, report export,
 analysis and scan-batch consumers. Native acceptance remains separate.
+
+## 15B — batch and queue orchestration
+
+Audit: the queue worker uses an unqualified Finish handshake, which can clear a
+newer or still-running worker. The observer may also finish synchronously before
+the host publishes its observation task. TrackScanBatch lives in Controls but
+does not use UI types; its mutable active list and cancellation-source disposal
+are not safe against concurrent Skip/Stop/Run/Dispose.
+
+- Move the two orchestration engines into the existing Scheduling assembly
+  (no new dependency). The queue's public contract owns a copied snapshot,
+  returns the exact worker task on admission, and requires acknowledgment of
+  that completed task before another worker can be admitted. Reject premature
+  and stale acknowledgments. Keep platform background ownership in MainPage,
+  including its current pause/resume behavior; publish the observer before it
+  can acknowledge or start a replacement worker.
+- Preserve sequential PCM-first lookahead, distinct compact-analysis failures,
+  bounded cancellation retries, isolated progress errors and the 100 ms
+  inter-work gap. Require each worker callback to publish readiness before it
+  completes. Host retains cancellation of its actual I/O and lifetime management.
+- Extract the batch as AnalysisScanBatch, with typed result/outcome and the same
+  callback semantics, including captured synchronization context for presentation
+  callbacks. Snapshot input; reject overlapping runs. Serialize active-registry
+  mutation; cancel outside locks and protect each CTS from concurrent retirement.
+  Dispose requests cancellation and defers source retirement until the active
+  run drains; callers still await RunAsync for completion. Keep dynamic budget
+  wakeups, no cancellation on limit reduction, skip vs stop vs failure, timing
+  and best-effort storage measurement.
+- Retain the public Controls TrackScanBatch, TrackScanResult and TrackScanOutcome
+  signatures through a thin compatibility facade, so existing UI and consumers
+  need no API migration. MainPage binds the queue engine with an explicit
+  completion handshake; storage, decoding, UI and platform background services
+  stay outside the module. No persisted data, versions, license or release changes.
+- Standalone scheduling tests cover both engines, task ownership, reentrancy,
+  queue pause/resume and batch concurrency/cancellation/drain. Keep consumer
+  checks for the Controls facade, real queue lookahead and storage integration.
+  Native acceptance is separate.

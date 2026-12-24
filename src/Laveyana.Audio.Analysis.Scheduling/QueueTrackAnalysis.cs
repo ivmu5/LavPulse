@@ -1,24 +1,27 @@
 using Laveyana.Audio.Playback;
 
-namespace Laveyana.LavPulse.Tracks;
+namespace Laveyana.Audio.Analysis.Scheduling;
 
 /// <summary>Prepares the current lookahead one track at a time, independently of the UI dispatcher.</summary>
-internal sealed class QueueTrackAnalysis(Func<TrackFile, bool> isPrepared, Func<TrackFile, Task> prepare,
+public sealed class QueueTrackAnalysis(Func<TrackFile, bool> isPrepared, Func<TrackFile, Task> prepare,
     Action progress, CancellationToken lifetime,
     Func<TrackFile, bool>? isAnalyzed = null, Func<TrackFile, Task>? analyze = null)
 {
     private readonly object _gate = new();
+    private readonly Func<TrackFile, bool> _isPrepared = isPrepared ?? throw new ArgumentNullException(nameof(isPrepared));
+    private readonly Func<TrackFile, Task> _prepare = prepare ?? throw new ArgumentNullException(nameof(prepare));
+    private readonly Action _progress = progress ?? throw new ArgumentNullException(nameof(progress));
     private readonly HashSet<(TrackFile File, bool PreparePcm)> _failed = [];
     private readonly Dictionary<(TrackFile File, bool PreparePcm), int> _cancelled = [];
     private TrackFile[] _upcoming = [];
     private int _pcmLookahead;
     private int _analysisLookahead;
     private bool _allowed;
-    private bool _running;
+    private Task? _worker;
 
     public bool IsRunning
     {
-        get { lock (_gate) return _running; }
+        get { lock (_gate) return _worker is not null; }
     }
 
     public Task? Update(TrackFile[] upcoming, bool allowed, int pcmLookahead, int analysisLookahead)
@@ -41,16 +44,24 @@ internal sealed class QueueTrackAnalysis(Func<TrackFile, bool> isPrepared, Func<
                     _cancelled.Remove(key);
             }
             _allowed = allowed;
-            if (_running || lifetime.IsCancellationRequested || FindNext().File is null) return null;
+            if (_worker is not null || lifetime.IsCancellationRequested || FindNext().File is null) return null;
 
-            _running = true;
-            return Task.Run(RunAsync);
+            return _worker = Task.Run(RunAsync);
         }
     }
 
-    public void Finish()
+    /// <summary>Release the completed worker after its owner has observed the result.
+    /// A stale or incomplete task cannot release another worker. Call Update again
+    /// after acknowledgment to catch queue changes during the worker's exit.</summary>
+    public bool TryAcknowledgeCompletion(Task work)
     {
-        lock (_gate) _running = false;
+        ArgumentNullException.ThrowIfNull(work);
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_worker, work) || !work.IsCompleted) return false;
+            _worker = null;
+            return true;
+        }
     }
 
     private (TrackFile? File, bool PreparePcm) FindNext()
@@ -59,14 +70,14 @@ internal sealed class QueueTrackAnalysis(Func<TrackFile, bool> isPrepared, Func<
         for (int i=0; i<Math.Min(_pcmLookahead,_upcoming.Length);i++)
         {
             var file=_upcoming[i];
-            if (!_failed.Contains((file,true)) && !isPrepared(file)) return (file, true);
+            if (!_failed.Contains((file,true)) && !_isPrepared(file)) return (file, true);
         }
         // A failed compact scan must not block a later playable preparation, or vice versa.
         if (isAnalyzed is not null && analyze is not null)
             for (int i=0;i<Math.Min(_analysisLookahead,_upcoming.Length);i++)
             {
                 var file=_upcoming[i];
-                if (!_failed.Contains((file,false)) && !isPrepared(file) && !isAnalyzed(file))
+                if (!_failed.Contains((file,false)) && !_isPrepared(file) && !isAnalyzed(file))
                     return (file, false);
             }
         return default;
@@ -74,8 +85,8 @@ internal sealed class QueueTrackAnalysis(Func<TrackFile, bool> isPrepared, Func<
 
     private void NotifyProgress()
     {
-        try { progress(); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"LavPulse analysis progress: {ex}"); }
+        try { _progress(); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Queue analysis progress: {ex}"); }
     }
 
     private async Task RunAsync()
@@ -89,7 +100,7 @@ internal sealed class QueueTrackAnalysis(Func<TrackFile, bool> isPrepared, Func<
 
             try
             {
-                var work = next.PreparePcm ? prepare(file) : analyze!(file);
+                var work = next.PreparePcm ? _prepare(file) : analyze!(file);
                 if (!work.IsCompleted) NotifyProgress();
                 await work.ConfigureAwait(false);
                 lock (_gate)
@@ -98,7 +109,7 @@ internal sealed class QueueTrackAnalysis(Func<TrackFile, bool> isPrepared, Func<
                     // A completed task must publish its result before returning.
                     // Otherwise the same queue item would spin forever.
                     if (_upcoming.Take(next.PreparePcm ? _pcmLookahead : _analysisLookahead).Contains(file) &&
-                        !(next.PreparePcm ? isPrepared(file) : isAnalyzed!(file)))
+                        !(next.PreparePcm ? _isPrepared(file) : isAnalyzed!(file)))
                         _failed.Add(key);
                 }
             }
@@ -126,7 +137,7 @@ internal sealed class QueueTrackAnalysis(Func<TrackFile, bool> isPrepared, Func<
                 {
                     if (_upcoming.Contains(file)) _failed.Add(key);
                 }
-                System.Diagnostics.Debug.WriteLine($"LavPulse background analysis: {file.Name}: {ex}");
+                System.Diagnostics.Debug.WriteLine($"Queue background analysis: {file.Name}: {ex}");
             }
             NotifyProgress();
             try

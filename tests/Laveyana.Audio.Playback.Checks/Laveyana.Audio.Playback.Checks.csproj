@@ -78,7 +78,6 @@
     <Compile Include="../../samples/LavPulse/Tracks/Reports/ManualTapPasses.cs" Link="ManualTapPasses.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Library/LocalTrackStore.Analysis.cs" Link="LocalTrackStore.Analysis.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Library/TrackAnalysisManifestExtensions.cs" Link="TrackAnalysisManifestExtensions.cs" />
-    <Compile Include="../../samples/LavPulse/Tracks/Queue/QueueTrackAnalysis.cs" Link="QueueTrackAnalysis.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Library/TrackScanBatch.cs" Link="TrackScanBatch.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Library/TrackScanHistory.cs" Link="TrackScanHistory.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Library/TrackFolderSizes.cs" Link="TrackFolderSizes.cs" />

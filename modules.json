@@ -497,6 +497,7 @@
       "consumers": [
         "samples/LavPulse/LavPulse.csproj",
         "samples/LavPulse/LavPulse.Android.csproj",
+        "src/LavPulse.Controls/LavPulse.Controls.csproj",
         "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj"
       ],
       "relatedFiles": [
@@ -507,7 +508,12 @@
         "tests/Laveyana.Audio.Playback.Checks/Checks/LocalTrackStoreChecks.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/TrackPreparationChecks.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/Program.Report.cs",
-        "docs/architecture/audio-analysis-scheduling.md"
+        "docs/architecture/audio-analysis-scheduling.md",
+        "samples/LavPulse/Pages/Player/MainPage.Analysis.cs",
+        "samples/LavPulse/Pages/Player/MainPage.cs",
+        "src/LavPulse.Controls/Views/Library/TrackScanBatch.cs",
+        "src/LavPulse.Controls/LavPulse.Controls.props",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.Queue.cs"
       ],
       "diagnosticTags": [
         "compute budget",
@@ -515,7 +521,10 @@
         "analysis admission",
         "preparation reserve",
         "track gates",
-        "work leases"
+        "work leases",
+        "scan batch",
+        "queue lookahead",
+        "worker acknowledgment"
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Scheduling.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"

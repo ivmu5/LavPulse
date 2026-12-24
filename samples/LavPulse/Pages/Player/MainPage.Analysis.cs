@@ -28,6 +28,7 @@ public sealed partial class MainPage
         allowed &= !_analysisBackgroundExpired || _worker is not null;
 #endif
         var work = _queueAnalysis.Update(upcoming, allowed, pcmLookahead, analysisLookahead);
+        if (work is not null) _analysisWorker = ObserveQueueAnalysisAsync(work);
         var snapshot = _playback.Snapshot;
         if (!IsLoadingFirst && (_queue.Current is not null || snapshot.Current is not null))
         {
@@ -48,7 +49,6 @@ public sealed partial class MainPage
                 "LavPulse track analysis", OnAnalysisBackgroundExpiration);
         }
 #endif
-        if (work is not null) _analysisWorker = ObserveQueueAnalysisAsync(work);
     }
 
 #if IOS
@@ -69,6 +69,9 @@ public sealed partial class MainPage
 
     private async Task ObserveQueueAnalysisAsync(Task work)
     {
+        // Publish the observer task before it can acknowledge an already completed
+        // worker and synchronously admit a replacement on the UI context.
+        await Task.Yield();
         try { await work; }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
@@ -77,7 +80,7 @@ public sealed partial class MainPage
         }
         finally
         {
-            _queueAnalysis.Finish();
+            _queueAnalysis.TryAcknowledgeCompletion(work);
             try
             {
                 // Keep the platform's background execution if the queue changed as the worker was exiting.
