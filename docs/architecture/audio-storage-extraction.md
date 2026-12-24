@@ -32,10 +32,16 @@ Audit the stored queue and catalog state together with ownership and concurrency
 - Serialize disk reads that fill the cache, edits and removals through one store instance per active library. Keep cached display lookup free of I/O. Publish index changes after atomic replacement, and isolate returned snapshot and credit arrays from internal indexes. Resolve files using the canonical library membership, with the original alias ordering. Validate the catalog before deleting an original, and complete related cleanup once original deletion has started. The filesystem operations span multiple files and can be retried if catalog persistence fails.
 - Keep existing application method signatures and persisted shapes. Rolling back to 14B1 requires no conversion. Verify byte-compatible fixtures, index isolation, concurrent edits, ownership, failed replacement, corrupt-file recovery, and integrated editor, tree, artist and library-removal behavior.
 
-### Next stages
+### 14B3 — analysis results
 
-- 14B3 — analysis results. Define the `analysis-v13` persistence boundary using the specific analysis DTOs it needs. Keep waveform reconstruction, profile derivation and playback preparation with their current owners. Verify old manifests, invalid optional fields, analysis-only rescans, and the lightweight PCM reference read.
-- 14B4 — PCM files and lifecycle. Extract owned paths, length checks and eviction/pin coordination around the existing `pcm-v1` files. Keep the queue lookahead and active playback admission policies with the host. Exercise startup recovery, pending eviction racing a restore, and shutdown. Preserve the existing PCM byte format.
+- Move the `analysis-v13/<id>.json` contract, semantic read validation, obsolete-version cleanup, and lightweight inspection to `TrackAnalysisStore`. Use the queue library's canonical media resolver. Keep the existing content-ID filenames, PCM basename references and JSON property layout. A rollback to 14B2 reads the same files.
+- Use the existing independent waveform, rhythm, tonality, metadata, and music-profile DTOs. Move the two value records `TrackAnalysisRun` and `TrackAnalysisTiming` to Analysis.Diagnostics. Keep their public names and constructors and add Playback type forwards. Capture stays in Playback and continues to report its assembly version. Storage uses the canonical PCM frame-size constant to reject frame-count overflow.
+- LavPulse reconstructs Playback waveforms and derives a profile when it is missing, invalid or outdated. LavPulse keeps its fast index for preparation decisions, sequences analysis and PCM updates under its existing gate, and turns typed analysis inspection into UI reports. A single physical manifest read supplies its PCM reference and length from the same file version.
+- Standalone checks cover existing JSON, rejected foreign paths, optional data, malformed manifests, cancellation and atomic replacement. Consumer checks cover legacy profile reconstruction, a compatible rescan preserving PCM, storage report accounting and the forwarded diagnostics types.
+
+### 14B4 — PCM files and lifecycle
+
+- Extract owned paths, length checks and eviction/pin coordination around the existing `pcm-v1` files. Keep the queue lookahead and active playback admission policies with the host. Exercise startup recovery, pending eviction racing a restore, and shutdown. Preserve the existing PCM byte format.
 
 ## Acceptance
 

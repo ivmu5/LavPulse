@@ -7,6 +7,9 @@ internal static class LocalTrackStoreChecks
 {
     public static async Task RunAsync(string directory)
     {
+        Require(Type.GetType("Laveyana.Audio.Playback.TrackAnalysisRun, Laveyana.Audio.Playback") == typeof(TrackAnalysisRun) &&
+            Type.GetType("Laveyana.Audio.Playback.TrackAnalysisTiming, Laveyana.Audio.Playback") == typeof(TrackAnalysisTiming),
+            "Playback lost the public analysis measurement type forwards.");
         string root = Path.Combine(directory, "persistent-library");
         var store = new LocalTrackStore(root);
         var first = await store.CopyAsync(Source("first.mp3", 1), default);
@@ -42,7 +45,7 @@ internal static class LocalTrackStoreChecks
         await store.SaveAnalysisAsync(second, scanned.Waveform, scanned.Info, null, default);
         Require(!Directory.Exists(store.PcmDirectory), "Compact analysis allocated a PCM directory.");
         var ready = await preparation.ImportAsync(first, default);
-        var measured = TrackAnalysisRun.Capture(ready.Waveform, "Test", false, 123.45, "test-build");
+        var measured = TrackAnalysisRunCapture.Capture(ready.Waveform, "Test", false, 123.45, "test-build");
         await store.SaveAnalysisAsync(first, ready.Waveform, ready.AudioInfo, ready.Path, default, run: measured);
         await store.SaveAnalysisAsync(first, scanned.Waveform, scanned.Info, null, default);
 
@@ -80,8 +83,13 @@ internal static class LocalTrackStoreChecks
             await reopened.ReadTrackStorageSizeAsync(tracks[1], default) ==
                 mediaBytes + AnalysisBytes(tracks[1]) + new FileInfo(ready.Path).Length,
             "Track storage did not include exactly the cache files that exist after reopening.");
+        var foreign = tracks[1] with { LocalPath = Path.Combine(root, Path.GetFileName(tracks[1].LocalPath!)) };
+        File.Copy(tracks[1].LocalPath!, foreign.LocalPath!);
+        Require(await reopened.ReadAnalysisAsync(foreign, default) is null &&
+            await reopened.ReadTrackStorageSizeAsync(foreign, default) == mediaBytes,
+            "An external file with a canonical-looking name was associated with library analysis or PCM.");
 
-        Require(cached!.LastAnalysis == measured && cached.Waveform.Timing == measured.Timing &&
+        Require(cached!.LastAnalysis == measured && cached.ToWaveform().Timing == measured.Timing &&
             cached.LastAnalysis?.DecoderBackend == ready.Waveform.DecoderBackend,
             "Measured analysis metadata was not preserved after reopening.");
         var detailed = await reopened.ReadStorageReportAsync(tracks[1], default);
@@ -100,7 +108,7 @@ internal static class LocalTrackStoreChecks
             TrackStorageChart.Hit(chartArcs, 1) == 0, "Chart angle partition or hit testing failed.");
         var emptyChart = TrackStorageChart.Arcs(TrackStorageChart.Build(new(null, 0, 0, 0, [], 500, 300)));
         Require(emptyChart.Length == 0 && TrackStorageChart.Hit(emptyChart, 0) == -1, "Unknown audio or shared storage fabricated a slice.");
-        await reopened.SaveAnalysisAsync(tracks[1], cached.Waveform, cached.AudioInfo, ready.Path, default, reuseAnalysis: true);
+        await reopened.SaveAnalysisAsync(tracks[1], cached.ToWaveform(), cached.AudioInfo, ready.Path, default, reuseAnalysis: true);
         Require((await reopened.ReadAnalysisAsync(tracks[1], default))?.LastAnalysis == measured,
             "PCM reuse overwrote the original analysis measurement.");
 
@@ -129,8 +137,8 @@ internal static class LocalTrackStoreChecks
         await reopened.SaveAnalysisAsync(tracks[1], rescanned, ready.AudioInfo, null, default, replaceAnalysis: true);
         cached = await reopened.ReadAnalysisAsync(tracks[1], default);
         Require(cached is not null && cached.Points[0] == points[0] && reopened.FindPcm(cached) == ready.Path &&
-            cached.Waveform.MusicalKey == rescanned.MusicalKey &&
-            ReferenceEquals(cached.Waveform.MusicProfile, cached.Waveform.MusicProfile),
+            cached.ToWaveform().MusicalKey == rescanned.MusicalKey &&
+            ReferenceEquals(cached.ToWaveform().MusicProfile, cached.ToWaveform().MusicProfile),
             "Forced analysis did not replace the waveform while keeping compatible PCM.");
 
         // After PCM eviction the saved waveform remains usable when rebuilding the playback cache.
@@ -150,7 +158,7 @@ internal static class LocalTrackStoreChecks
         Require(await reopened.ReadTrackStorageSizeAsync(tracks[1], default) == mediaBytes + AnalysisBytes(tracks[1]) &&
             changes.SequenceEqual([tracks[1].LocalPath, tracks[1].LocalPath]),
             "Cache changes did not update the media and analysis total or notify the library.");
-        var waveform = cached!.Waveform;
+        var waveform = cached!.ToWaveform();
         var rebuilt = await preparation.ImportAsync(tracks[1], null, (waveform, cached.AudioInfo), default);
         Require(ReferenceEquals(rebuilt.Waveform, waveform), "Rebuilding PCM recomputed a valid waveform.");
         rebuilt.Delete();

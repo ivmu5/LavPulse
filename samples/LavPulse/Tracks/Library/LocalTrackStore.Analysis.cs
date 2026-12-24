@@ -1,5 +1,5 @@
-using System.Text.Json;
 using Laveyana.Audio.Playback;
+using Laveyana.Audio.Storage;
 
 namespace Laveyana.LavPulse.Tracks;
 
@@ -12,13 +12,12 @@ internal sealed partial class LocalTrackStore
         await _analysisWrites.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            string manifest=AnalysisPath(file);
-            var reference=await ReadAsync(manifest,TrackStoreJson.Default.StoredPcmReference,token).ConfigureAwait(false);
+            var reference = await _analysisStore.ReadPcmReferenceAsync(file, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             // Delete only managed PCM. A malformed manifest never authorizes arbitrary paths.
-            if(PcmPath(reference?.PcmFile) is { } pcm)
+            if(PcmPath(reference.PcmFile) is { } pcm)
                 try { File.Delete(pcm); } catch (DirectoryNotFoundException) { }
-            try { File.Delete(manifest); } catch (DirectoryNotFoundException) { }
+            _analysisStore.Delete(file);
             _analyzed.TryRemove(media,out _);
             _restoredPcm.TryRemove(media,out _);
             if(removeOriginal) await _catalogStore.DeleteTrackAsync(file, token).ConfigureAwait(false);
@@ -30,41 +29,31 @@ internal sealed partial class LocalTrackStore
     public bool HasAnalysis(TrackFile file) =>
         file.LocalPath is { } path && _analyzed.ContainsKey(path);
 
-    public async Task<StoredAnalysis?> ReadAnalysisAsync(TrackFile file, CancellationToken token)
+    public async Task<TrackAnalysisManifest?> ReadAnalysisAsync(TrackFile file, CancellationToken token)
     {
-        var analysis = await ReadAsync(AnalysisPath(file), TrackStoreJson.Default.StoredAnalysis, token).ConfigureAwait(false);
-        if (analysis is { TotalFrames: > 0, FramesPerPoint: > 0, Points.Length: > 0 and <= 8192 } &&
-            analysis.TotalFrames <= long.MaxValue / PlaybackFormat.Pcm16FrameBytes &&
-            (analysis.TotalFrames - 1) / analysis.FramesPerPoint + 1 == analysis.Points.LongLength &&
-            analysis.Points.All(p => float.IsFinite(p.Peak) && p.Peak >= 0 &&
-                float.IsFinite(p.Low) && p.Low >= 0 && float.IsFinite(p.Mid) && p.Mid >= 0 &&
-                float.IsFinite(p.High) && p.High >= 0) &&
-            analysis.Rhythm is { } rhythm && TrackRhythmAnalyzer.IsValid(rhythm, analysis.TotalFrames) &&
-            (analysis.MusicalKey is null || analysis.MusicalKey.IsValid))
+        var analysis = await _analysisStore.ReadAsync(file, token).ConfigureAwait(false);
+        if (analysis is not null)
         {
-            // An invalid optional profile must not invalidate a usable beat grid or PCM.
-            if (analysis.MusicProfile is { } profile && !profile.IsValid(analysis.TotalFrames))
-                analysis = analysis with { MusicProfile = null };
             // Derive once on the asynchronous cache-read path, not every
             // time a caller requests the waveform. Preserve the original PCM.
             if (analysis.MusicProfile is not { HasCurrentDerived: true })
                 analysis = analysis with { MusicProfile = TrackMusicProfileAnalyzer.Derive(
-                    analysis.Waveform, analysis.MusicProfile, token) };
+                    analysis.ToWaveform(), analysis.MusicProfile, token) };
             _analyzed[file.LocalPath!] = 0;
             return analysis;
         }
 
-        _analyzed.TryRemove(file.LocalPath!, out _);
+        if (file.LocalPath is { } path) _analyzed.TryRemove(path, out _);
         return null;
     }
 
     // Resolve the owned path before probing disk so restoration can reserve
     // that exact path against the asynchronous eviction queue.
-    internal string? PcmCandidate(StoredAnalysis analysis) =>
+    internal string? PcmCandidate(TrackAnalysisManifest analysis) =>
         analysis.TotalFrames > 0 && analysis.TotalFrames <= long.MaxValue / PlaybackFormat.Pcm16FrameBytes
             ? PcmPath(analysis.PcmFile) : null;
 
-    public string? FindPcm(StoredAnalysis analysis)
+    public string? FindPcm(TrackAnalysisManifest analysis)
     {
         if (PcmCandidate(analysis) is not { } path) return null;
         // Eviction or an external storage change may race a cache lookup.
@@ -96,18 +85,12 @@ internal sealed partial class LocalTrackStore
         if (file.LocalPath is not { } media) return (file.SizeBytes, null);
         if (FileSize(media) is not { } audio) return (null, null);
         long total = audio;
-        string analysisPath = AnalysisPath(file);
         try
         {
-            // Read only the cache reference. The waveform array is skipped by the deserializer.
-            await using var stream = new FileStream(analysisPath, FileMode.Open, FileAccess.Read,
-                FileShare.Read | FileShare.Delete, 16 * 1024, FileOptions.Asynchronous);
-            total += stream.Length;
-            var reference = await JsonSerializer.DeserializeAsync(stream, TrackStoreJson.Default.StoredPcmReference, token)
-                .ConfigureAwait(false);
-            if (PcmPath(reference?.PcmFile) is { } pcm) total += FileSize(pcm) ?? 0;
+            var reference = await _analysisStore.ReadPcmReferenceAsync(file, token).ConfigureAwait(false);
+            total += reference.ManifestBytes;
+            if (PcmPath(reference.PcmFile) is { } pcm) total += FileSize(pcm) ?? 0;
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (audio, null); }
         total += _catalogStore.GetDisplayMetadataSize(file) ?? 0;
         return (audio, total);
@@ -167,17 +150,17 @@ internal sealed partial class LocalTrackStore
                     previous.TotalFrames == waveform.TotalFrames)
                     pcm = FindPcm(previous);
             }
-            var analysis = new StoredAnalysis(waveform.TotalFrames, waveform.FramesPerPoint, waveform.Points.ToArray(),
+            var analysis = new TrackAnalysisManifest(waveform.TotalFrames, waveform.FramesPerPoint, waveform.Points.ToArray(),
                 info, Path.GetFileName(pcm))
             {
                 Rhythm = rhythm,
                 MusicalKey = waveform.MusicalKey,
                 MusicProfile = profile,
                 LastAnalysis = reuseAnalysis
-                    ? (await ReadAsync(AnalysisPath(file), TrackStoreJson.Default.StoredAnalysis, token).ConfigureAwait(false))?.LastAnalysis
-                    : run ?? (waveform.Timing is null ? null : TrackAnalysisRun.Capture(waveform, "Analysis", false, null))
+                    ? await _analysisStore.ReadLastRunAsync(file, token).ConfigureAwait(false)
+                    : run ?? (waveform.Timing is null ? null : TrackAnalysisRunCapture.Capture(waveform, "Analysis", false, null))
             };
-            await WriteAsync(AnalysisPath(file), analysis, TrackStoreJson.Default.StoredAnalysis, token).ConfigureAwait(false);
+            await _analysisStore.WriteAsync(file, analysis, token).ConfigureAwait(false);
             _analyzed[file.LocalPath!] = 0;
         }
         finally { _analysisWrites.Release(); }
