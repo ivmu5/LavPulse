@@ -15,11 +15,10 @@ internal sealed partial class LocalTrackStore
             var reference = await _analysisStore.ReadPcmReferenceAsync(file, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             // Delete only managed PCM. A malformed manifest never authorizes arbitrary paths.
-            if(PcmPath(reference.PcmFile) is { } pcm)
-                try { File.Delete(pcm); } catch (DirectoryNotFoundException) { }
+            _pcmStore.DeleteReference(reference.PcmFile);
             _analysisStore.Delete(file);
             _analyzed.TryRemove(media,out _);
-            _restoredPcm.TryRemove(media,out _);
+            _pcmStore.ClaimRestored(file);
             if(removeOriginal) await _catalogStore.DeleteTrackAsync(file, token).ConfigureAwait(false);
         }
         finally { _analysisWrites.Release(); }
@@ -50,30 +49,10 @@ internal sealed partial class LocalTrackStore
     // Resolve the owned path before probing disk so restoration can reserve
     // that exact path against the asynchronous eviction queue.
     internal string? PcmCandidate(TrackAnalysisManifest analysis) =>
-        analysis.TotalFrames > 0 && analysis.TotalFrames <= long.MaxValue / PlaybackFormat.Pcm16FrameBytes
-            ? PcmPath(analysis.PcmFile) : null;
+        _pcmStore.Candidate(analysis.PcmFile, analysis.TotalFrames);
 
-    public string? FindPcm(TrackAnalysisManifest analysis)
-    {
-        if (PcmCandidate(analysis) is not { } path) return null;
-        // Eviction or an external storage change may race a cache lookup.
-        // A disappearing/inaccessible file is a cache miss, not a fatal decode error.
-        return FileSize(path) == analysis.TotalFrames * PlaybackFormat.Pcm16FrameBytes ? path : null;
-    }
-
-    private string? PcmPath(string? name) => name is not null && name == Path.GetFileName(name) &&
-        name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Contains('\\') && !name.Contains('/') &&
-        name.StartsWith("lavpulse-", StringComparison.Ordinal) && name.EndsWith(".pcm", StringComparison.Ordinal)
-        ? Path.Combine(PcmDirectory, name) : null;
-
-    private string RequireOwnedPcm(string pcm)
-    {
-        string full = Path.GetFullPath(pcm);
-        string? owned = PcmPath(Path.GetFileName(full));
-        if (owned is null || !LibraryStorageMigration.SamePath(full, owned))
-            throw new ArgumentException("PCM path is outside the managed cache.", nameof(pcm));
-        return owned;
-    }
+    public string? FindPcm(TrackAnalysisManifest analysis) =>
+        _pcmStore.Find(analysis.PcmFile, analysis.TotalFrames);
 
     /// <summary>Measures the saved MP3, analysis manifest and any associated PCM on disk.</summary>
     public async ValueTask<long?> ReadTrackStorageSizeAsync(TrackFile file, CancellationToken token) =>
@@ -89,7 +68,7 @@ internal sealed partial class LocalTrackStore
         {
             var reference = await _analysisStore.ReadPcmReferenceAsync(file, token).ConfigureAwait(false);
             total += reference.ManifestBytes;
-            if (PcmPath(reference.PcmFile) is { } pcm) total += FileSize(pcm) ?? 0;
+            total += _pcmStore.GetReferenceSize(reference.PcmFile) ?? 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (audio, null); }
         total += _catalogStore.GetDisplayMetadataSize(file) ?? 0;
@@ -106,35 +85,23 @@ internal sealed partial class LocalTrackStore
 
     internal void EvictPcm(TrackFile file, string pcm)
     {
-        CachedTrack.DeleteCacheFile(RequireOwnedPcm(pcm));
+        _pcmStore.Evict(pcm);
         NotifyStorageChanged(file.LocalPath!);
     }
 
     // Called after a prepared entry takes responsibility for the persisted PCM.
-    internal void ClaimRestoredPcm(TrackFile file)
-    {
-        if (file.LocalPath is { } path) _restoredPcm.TryRemove(path, out _);
-    }
+    internal void ClaimRestoredPcm(TrackFile file) => _pcmStore.ClaimRestored(file);
 
     // Called under the player's cache gate. The owner registers the returned
     // PCM paths for eviction; restoration pins or awaits the matching path.
-    internal List<(TrackFile File, string Pcm)> TakeUnclaimedPcm(IReadOnlyCollection<TrackFile> retained)
-    {
-        var removed = new List<(TrackFile File, string Pcm)>();
-        if (_restoredPcm.IsEmpty) return removed;
-        var paths = new HashSet<string>(retained.Where(file => file.LocalPath is not null)
-            .Select(file => file.LocalPath!), _restoredPcm.Comparer);
-        foreach (var item in _restoredPcm)
-            if (!paths.Contains(item.Key) && _restoredPcm.TryRemove(item.Key, out var cache))
-                removed.Add(cache);
-        return removed;
-    }
+    internal List<(TrackFile File, string Pcm)> TakeUnclaimedPcm(IReadOnlyCollection<TrackFile> retained) =>
+        _pcmStore.TakeUnclaimed(retained);
 
     public async Task SaveAnalysisAsync(TrackFile file, TrackWaveform waveform, TrackAudioInfo? info,
         string? pcm, CancellationToken token, bool replaceAnalysis = false, TrackAnalysisRun? run = null, bool reuseAnalysis = false)
     {
         token.ThrowIfCancellationRequested();
-        if (pcm is not null) pcm = RequireOwnedPcm(pcm);
+        if (pcm is not null) pcm = _pcmStore.RequireOwnedPath(pcm);
         if (pcm is null && !replaceAnalysis && HasAnalysis(file)) return;
         var rhythm = waveform.Rhythm ?? TrackRhythmAnalyzer.Analyze(waveform, token);
         var profile = TrackMusicProfileAnalyzer.Derive(waveform with { Rhythm = rhythm }, waveform.MusicProfile, token);
@@ -179,13 +146,4 @@ internal sealed partial class LocalTrackStore
         }
     }
 
-    private void PrunePcm(IReadOnlySet<string> retained, CancellationToken token)
-    {
-        if (!Directory.Exists(PcmDirectory)) return;
-        foreach (var pcm in Directory.EnumerateFiles(PcmDirectory, "lavpulse-*.pcm"))
-        {
-            token.ThrowIfCancellationRequested();
-            if (!retained.Contains(pcm)) CachedTrack.DeleteCacheFile(pcm);
-        }
-    }
 }

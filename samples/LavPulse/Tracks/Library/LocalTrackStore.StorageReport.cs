@@ -11,7 +11,7 @@ internal sealed partial class LocalTrackStore
             return new(file.LocalPath is { } external ? FileSize(external) : file.SizeBytes, 0, 0, 0, [], 0);
         long? audio = FileSize(file.LocalPath!);
         var details = await _analysisStore.ReadStorageDetailsAsync(file, token).ConfigureAwait(false);
-        long pcm = PcmPath(details.PcmFile) is { } path ? FileSize(path) ?? 0 : 0;
+        long pcm = _pcmStore.GetReferenceSize(details.PcmFile) ?? 0;
         var parts = details.Parts.Select(part => new TrackStoragePart(AnalysisPartLabel(part.Name), part.Bytes)).ToList();
         if (!details.Partial && details.ManifestBytes > 0) parts.Add(new("Служебная структура JSON", details.StructureBytes));
         return new(audio, details.ManifestBytes, pcm, _catalogStore.GetDisplayMetadataSize(file) ?? 0, parts.ToArray(),

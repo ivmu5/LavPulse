@@ -18,7 +18,8 @@ try
     await QueueLibraryChecks.RunAsync(Path.Combine(root, "queue-library"));
     await TrackCatalogStoreChecks.RunAsync(Path.Combine(root, "catalog"));
     await TrackAnalysisStoreChecks.RunAsync(Path.Combine(root, "analysis"));
-    Console.WriteLine("OK: independent storage imports, atomic JSON, transfers, queue, catalog, display metadata and analysis manifests.");
+    await PcmStorageChecks.RunAsync(Path.Combine(root, "pcm"));
+    Console.WriteLine("OK: independent storage imports, atomic JSON, transfers, queue, catalog, display metadata, analysis manifests and PCM lifecycle.");
 }
 finally { Directory.Delete(root, recursive: true); }
 
