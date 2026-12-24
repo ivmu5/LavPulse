@@ -2,6 +2,7 @@ using System.IO.Compression;
 using Laveyana.LavPulse.Tracks;
 using Laveyana.Audio.Playback;
 using Laveyana.Audio.Analysis.Diagnostics;
+using Laveyana.Audio.Analysis.Scheduling;
 using Laveyana.LavPulse.Controls;
 using System.Text.Json;
 
@@ -187,7 +188,7 @@ internal static partial class Program
         }
 
         // Export must not hold its packing lane when invoking a nested analysis.
-        var exportSlots = new Laveyana.LavPulse.Tracks.TrackAnalysisSlots(1);
+        var exportSlots = new TrackAnalysisSlots(1);
         using (var exportTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
         {
             int analyses = 0;
@@ -197,19 +198,15 @@ internal static partial class Program
                 {
                     Require(exportSlots.UsageSnapshot().OrdinaryActive == 0,
                         "Export held a compute lease across fresh analysis.");
-                    await exportSlots.AcquireAsync(true, token);
-                    try
-                    {
-                        analyses++;
-                        throw new IOException("Synthetic diagnostic failure");
-                    }
-                    finally { exportSlots.Release(true); }
+                    using var lease = await exportSlots.AcquireScanAsync(token);
+                    analyses++;
+                    throw new IOException("Synthetic diagnostic failure");
                 }, acquireCompute: token => exportSlots.AcquireAuxiliaryAsync(token));
             Require(analyses == 1 && errors == 1 && File.Exists(coordinated) &&
                 exportSlots.UsageSnapshot().OrdinaryActive == 0,
                 "Coordinated export lost its fallback archive or leaked a compute slot.");
 
-            await exportSlots.AcquireAsync(true, exportTimeout.Token);
+            using var scan = await exportSlots.AcquireScanAsync(exportTimeout.Token);
             using var cancelPacking = CancellationTokenSource.CreateLinkedTokenSource(exportTimeout.Token);
             var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             string cancelledPath = Path.Combine(root, "cancelled-packing.zip");
@@ -235,7 +232,7 @@ internal static partial class Program
             finally
             {
                 cancelPacking.Cancel();
-                exportSlots.Release(true);
+                scan.Dispose();
                 try { await pendingExport; }
                 catch (OperationCanceledException) when (cancelPacking.IsCancellationRequested) { }
             }

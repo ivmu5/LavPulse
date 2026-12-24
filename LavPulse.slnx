@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Laveyana.Audio.Analysis.Scheduling/Laveyana.Audio.Analysis.Scheduling.csproj" />
     <Project Path="src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj" />
     <Project Path="src/Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj" />
     <Project Path="src/Laveyana.Audio.Playback.Telemetry/Laveyana.Audio.Playback.Telemetry.csproj" />
@@ -26,6 +27,7 @@
     </Project>
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Laveyana.Audio.Analysis.Scheduling.Checks/Laveyana.Audio.Analysis.Scheduling.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Storage.Checks/Laveyana.Audio.Storage.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Catalog.Checks/Laveyana.Audio.Catalog.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Playback.Telemetry.Checks/Laveyana.Audio.Playback.Telemetry.Checks.csproj" />

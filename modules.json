@@ -482,6 +482,43 @@
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Storage.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.analysis.scheduling",
+      "assembly": "Laveyana.Audio.Analysis.Scheduling",
+      "roots": [
+        "src/Laveyana.Audio.Analysis.Scheduling",
+        "tests/Laveyana.Audio.Analysis.Scheduling.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Analysis.Scheduling/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj"
+      ],
+      "consumers": [
+        "samples/LavPulse/LavPulse.csproj",
+        "samples/LavPulse/LavPulse.Android.csproj",
+        "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj"
+      ],
+      "relatedFiles": [
+        "samples/LavPulse/Tracks/Library/PlayerLibrary.cs",
+        "samples/LavPulse/Tracks/Library/PlayerLibrary.Metadata.cs",
+        "samples/LavPulse/Pages/Player/MainPage.ComputePressure.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.TrackLists.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/LocalTrackStoreChecks.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/TrackPreparationChecks.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/Program.Report.cs",
+        "docs/architecture/audio-analysis-scheduling.md"
+      ],
+      "diagnosticTags": [
+        "compute budget",
+        "adaptive pressure",
+        "analysis admission",
+        "preparation reserve",
+        "track gates",
+        "work leases"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Scheduling.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]
 }

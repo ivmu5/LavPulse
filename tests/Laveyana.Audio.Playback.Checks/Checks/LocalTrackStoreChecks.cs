@@ -2,6 +2,7 @@ using Laveyana.LavPulse.Controls;
 using Laveyana.LavPulse.Tracks;
 using Laveyana.Audio.Playback;
 using Laveyana.Audio.Storage;
+using Laveyana.Audio.Analysis.Scheduling;
 
 internal static class LocalTrackStoreChecks
 {
@@ -615,8 +616,7 @@ internal static class LocalTrackStoreChecks
             await releaseCopy.Task.WaitAsync(token);
             await destination.WriteAsync(bytes, token);
         });
-        await slots.AcquireAsync(true, timeout.Token);
-        bool held = true;
+        using var firstScan = await slots.AcquireScanAsync(timeout.Token);
         var pending = store.CopyAsync(file, timeout.Token, token =>
         {
             var lease = slots.AcquireAuxiliaryAsync(token);
@@ -632,10 +632,8 @@ internal static class LocalTrackStoreChecks
             await hashing.Task.WaitAsync(timeout.Token);
             Require(!pending.IsCompleted && slots.UsageSnapshot().WaitingOrdinary == 1,
                 "Import hashing escaped the shared budget.");
-            await slots.AcquireAsync(false, timeout.Token);
-            slots.Release(false);
-            slots.Release(true);
-            held = false;
+            using (await slots.AcquirePreparationAsync(timeout.Token)) { }
+            firstScan.Dispose();
             var saved = await pending.WaitAsync(timeout.Token);
             Require(Path.GetFileNameWithoutExtension(saved.LocalPath) ==
                 Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) &&
@@ -645,13 +643,13 @@ internal static class LocalTrackStoreChecks
         finally
         {
             releaseCopy.TrySetResult();
-            if (held) slots.Release(true);
+            firstScan.Dispose();
             try { await pending.WaitAsync(timeout.Token); }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
         }
 
         var streamed = TrackFile.FromStream("streamed.mp3", () => Task.FromResult<Stream>(new MemoryStream(bytes)));
-        await slots.AcquireAsync(true, timeout.Token);
+        using var secondScan = await slots.AcquireScanAsync(timeout.Token);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var blocked = store.CopyAsync(streamed, cancel.Token, token =>
@@ -673,7 +671,7 @@ internal static class LocalTrackStoreChecks
         finally
         {
             cancel.Cancel();
-            slots.Release(true);
+            secondScan.Dispose();
             try { await blocked; }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         }
