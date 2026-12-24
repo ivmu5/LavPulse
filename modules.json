@@ -451,6 +451,8 @@
         "samples/LavPulse/Pages/Player/MainPage.Library.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Analysis.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.StorageReport.cs",
+        "samples/LavPulse/Tracks/Library/PlayerLibrary.cs",
+        "samples/LavPulse/Tracks/Library/PlayerLibrary.Cache.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Catalog.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Metadata.cs",
         "samples/LavPulse/Tracks/Library/LibraryStorageMigration.cs",
@@ -473,7 +475,10 @@
         "display metadata overrides",
         "catalog recovery",
         "analysis manifests",
-        "PCM references"
+        "PCM references",
+        "PCM ownership",
+        "PCM eviction pins",
+        "startup cache recovery"
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Storage.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
