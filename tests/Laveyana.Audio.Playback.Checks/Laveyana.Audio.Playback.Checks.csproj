@@ -36,6 +36,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
+    <ProjectReference Include="../../src/Laveyana.Audio.Analysis.Scheduling/Laveyana.Audio.Analysis.Scheduling.csproj" />
     <ProjectReference Include="../../src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj" />
     <ProjectReference Include="../../src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj" />
     <Compile Include="../Laveyana.Audio.Decoding.Checks/DecodingChecks.cs" Link="Checks/DecodingChecks.cs" />
@@ -77,9 +78,6 @@
     <Compile Include="../../samples/LavPulse/Tracks/Reports/ManualTapPasses.cs" Link="ManualTapPasses.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Library/LocalTrackStore.Analysis.cs" Link="LocalTrackStore.Analysis.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Library/TrackAnalysisManifestExtensions.cs" Link="TrackAnalysisManifestExtensions.cs" />
-    <Compile Include="../../samples/LavPulse/Tracks/Library/TrackAnalysisSlots.cs" Link="TrackAnalysisSlots.cs" />
-    <Compile Include="../../samples/LavPulse/Tracks/Library/AdaptiveComputeBudget.cs" Link="AdaptiveComputeBudget.cs" />
-    <Compile Include="../../samples/LavPulse/Tracks/Library/TrackOperationGates.cs" Link="TrackOperationGates.cs" />
     <Compile Include="../../samples/LavPulse/Tracks/Queue/QueueTrackAnalysis.cs" Link="QueueTrackAnalysis.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Library/TrackScanBatch.cs" Link="TrackScanBatch.cs" />
     <Compile Include="../../src/LavPulse.Controls/Views/Library/TrackScanHistory.cs" Link="TrackScanHistory.cs" />

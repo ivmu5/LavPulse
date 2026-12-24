@@ -1,4 +1,5 @@
 using Laveyana.Audio.Playback;
+using Laveyana.Audio.Analysis.Scheduling;
 
 internal static partial class TrackPreparationChecks
 {
@@ -91,8 +92,8 @@ internal static partial class TrackPreparationChecks
 
     private static async Task CheckMetadataComputeAdmissionAsync(string directory)
     {
-        var slots = new Laveyana.LavPulse.Tracks.TrackAnalysisSlots(1);
-        await slots.AcquireAsync(true, default);
+        var slots = new TrackAnalysisSlots(1);
+        using var firstScan = await slots.AcquireScanAsync(default);
         var copying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finishCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var parsing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -111,7 +112,6 @@ internal static partial class TrackPreparationChecks
             parsing.TrySetResult();
             return pending;
         });
-        bool scanHeld = true;
         try
         {
             await copying.Task.WaitAsync(timeout);
@@ -121,8 +121,7 @@ internal static partial class TrackPreparationChecks
             await parsing.Task.WaitAsync(timeout);
             Require(!read.IsCompleted && slots.UsageSnapshot().WaitingOrdinary == 1,
                 "Tag parsing did not wait for compute admission.");
-            slots.Release(true);
-            scanHeld = false;
+            firstScan.Dispose();
             var metadata = await read.WaitAsync(timeout);
             Require(metadata.Title == "metadata-budget" && slots.UsageSnapshot().OrdinaryActive == 0,
                 "Tag parsing changed metadata or leaked compute capacity.");
@@ -131,7 +130,7 @@ internal static partial class TrackPreparationChecks
         {
             cancel.Cancel();
             finishCopy.TrySetResult();
-            if (scanHeld) slots.Release(true);
+            firstScan.Dispose();
             try { await read.WaitAsync(timeout); }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         }
@@ -139,7 +138,7 @@ internal static partial class TrackPreparationChecks
             "Provider copy was retained after tag parsing.");
 
         // Cancel while waiting for CPU admission, after the temporary file exists.
-        await slots.AcquireAsync(true, default);
+        using var secondScan = await slots.AcquireScanAsync(default);
         using var blockedCancel = new CancellationTokenSource();
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var blocked = new TrackPreparation(directory).ReadMetadataAsync(file, blockedCancel.Token, token =>
@@ -161,7 +160,7 @@ internal static partial class TrackPreparationChecks
         finally
         {
             blockedCancel.Cancel();
-            slots.Release(true);
+            secondScan.Dispose();
             try { await blocked.WaitAsync(timeout); }
             catch (OperationCanceledException) when (blockedCancel.IsCancellationRequested) { }
         }

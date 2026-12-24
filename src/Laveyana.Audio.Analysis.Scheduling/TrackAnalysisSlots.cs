@@ -1,7 +1,7 @@
-namespace Laveyana.LavPulse.Tracks;
+namespace Laveyana.Audio.Analysis.Scheduling;
 
 /// <summary>Coordinates library compute work while reserving one lane for PCM preparation.</summary>
-internal sealed class TrackAnalysisSlots(int parallelism)
+public sealed class TrackAnalysisSlots(int parallelism)
 {
     private const int PreparationBurst = 3;
     private const int PriorityBurst = 3;
@@ -18,7 +18,7 @@ internal sealed class TrackAnalysisSlots(int parallelism)
     private int _priorityAhead;
     private bool _helper;
 
-    private enum WorkKind { Scan, Preparation, Auxiliary }
+    private enum WorkKind { Scan, Preparation, Auxiliary, Helper }
 
     private sealed class Waiter
     {
@@ -65,22 +65,22 @@ internal sealed class TrackAnalysisSlots(int parallelism)
         }
     }
 
-    public ValueTask AcquireAsync(bool scan, CancellationToken token, bool prioritized = false) =>
-        AcquireAsync(scan ? WorkKind.Scan : WorkKind.Preparation, token, prioritized);
+    /// <summary>Acquire an ordinary scan lane. Dispose the returned lease exactly when work ends.</summary>
+    public ValueTask<IDisposable> AcquireScanAsync(CancellationToken token, bool prioritized = false) =>
+        AcquireAsync(WorkKind.Scan, token, prioritized);
 
-    // The thumbnail memory limiter is acquired before this lease, never while
-    // holding a decoder or helper lease. Disposal is safe to repeat.
-    public async ValueTask<IDisposable> AcquireAuxiliaryAsync(CancellationToken token, bool prioritized = false)
-    {
-        var lease = new AuxiliaryLease(this);
-        await AcquireAsync(WorkKind.Auxiliary, token, prioritized).ConfigureAwait(false);
-        return lease;
-    }
+    /// <summary>Acquire preparation admission, including the independent reserved PCM lane.</summary>
+    public ValueTask<IDisposable> AcquirePreparationAsync(CancellationToken token) =>
+        AcquireAsync(WorkKind.Preparation, token, prioritized: false);
 
-    private sealed class AuxiliaryLease(TrackAnalysisSlots owner) : IDisposable
+    /// <summary>Acquire ordinary non-decoder compute (not provider I/O). Disposal is idempotent.</summary>
+    public ValueTask<IDisposable> AcquireAuxiliaryAsync(CancellationToken token, bool prioritized = false) =>
+        AcquireAsync(WorkKind.Auxiliary, token, prioritized);
+
+    private sealed class Lease(TrackAnalysisSlots owner, WorkKind kind) : IDisposable
     {
         private TrackAnalysisSlots? _owner = owner;
-        public void Dispose() => Interlocked.Exchange(ref _owner, null)?.Release(WorkKind.Auxiliary);
+        public void Dispose() => Interlocked.Exchange(ref _owner, null)?.Release(kind);
     }
 
     // One preparation is outside the ordinary budget so PCM can be prepared
@@ -101,16 +101,16 @@ internal sealed class TrackAnalysisSlots(int parallelism)
                 _helper ? 1 : 0, _ordinary.Count, _preparations.Count, _priority.Count);
     }
 
-    private ValueTask AcquireAsync(WorkKind kind, CancellationToken token, bool prioritized)
+    private ValueTask<IDisposable> AcquireAsync(WorkKind kind, CancellationToken token, bool prioritized)
     {
         Waiter waiter;
         lock (_gate)
         {
-            if (token.IsCancellationRequested) return ValueTask.FromCanceled(token);
+            if (token.IsCancellationRequested) return ValueTask.FromCanceled<IDisposable>(token);
             if (_preparations.Count == 0 && _ordinary.Count == 0 && _priority.Count == 0 && CanAdmit(kind))
             {
                 Admit(kind);
-                return ValueTask.CompletedTask;
+                return ValueTask.FromResult<IDisposable>(new Lease(this, kind));
             }
 
             waiter = new(this, kind, token);
@@ -121,7 +121,7 @@ internal sealed class TrackAnalysisSlots(int parallelism)
         return WaitForAdmissionAsync(waiter);
     }
 
-    private static async ValueTask WaitForAdmissionAsync(Waiter waiter)
+    private static async ValueTask<IDisposable> WaitForAdmissionAsync(Waiter waiter)
     {
         using var registration = waiter.Token.UnsafeRegister(static state =>
         {
@@ -129,6 +129,7 @@ internal sealed class TrackAnalysisSlots(int parallelism)
             item.Owner.Cancel(item);
         }, waiter);
         await waiter.Ready.Task.ConfigureAwait(false);
+        return new Lease(waiter.Owner, waiter.Kind);
     }
 
     private void Cancel(Waiter waiter)
@@ -199,30 +200,18 @@ internal sealed class TrackAnalysisSlots(int parallelism)
 
     // Optional second analysis lane: never wait for it or hold up a deck.
     // It now counts against the ordinary budget and cannot overtake queued work.
-    public bool TryAcquireHelper(int processors)
+    public IDisposable? TryAcquireHelper(int processors)
     {
         lock (_gate)
         {
             if (_helper || _preparations.Count != 0 || _ordinary.Count != 0 || _priority.Count != 0 ||
                 !CanAdmit(WorkKind.Auxiliary) || processors < 2 ||
                 _decoders + _auxiliary >= Math.Max(2, processors - 1))
-                return false;
+                return null;
             _helper = true;
-            return true;
+            return new Lease(this, WorkKind.Helper);
         }
     }
-
-    public void ReleaseHelper()
-    {
-        lock (_gate)
-        {
-            if (!_helper) throw new InvalidOperationException("No analysis helper was acquired.");
-            _helper = false;
-            AdmitWaiters();
-        }
-    }
-
-    public void Release(bool scan) => Release(scan ? WorkKind.Scan : WorkKind.Preparation);
 
     private void Release(WorkKind kind)
     {
@@ -230,6 +219,10 @@ internal sealed class TrackAnalysisSlots(int parallelism)
         {
             switch (kind)
             {
+                case WorkKind.Helper:
+                    if (!_helper) throw new InvalidOperationException("No analysis helper was acquired.");
+                    _helper = false;
+                    break;
                 case WorkKind.Auxiliary:
                     if (_auxiliary == 0) throw new InvalidOperationException("No auxiliary slot was acquired.");
                     _auxiliary--;

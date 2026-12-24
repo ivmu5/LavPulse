@@ -57,6 +57,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
     <ProjectReference Include="../../src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
+    <ProjectReference Include="../../src/Laveyana.Audio.Analysis.Scheduling/Laveyana.Audio.Analysis.Scheduling.csproj" />
     <ProjectReference Include="../../src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj" />
     <ProjectReference Include="../../src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj" />
     <MauiFont Include="Resources/Fonts/InterVariable.ttf" />

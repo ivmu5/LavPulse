@@ -1,4 +1,4 @@
-namespace Laveyana.LavPulse.Tracks;
+namespace Laveyana.Audio.Analysis.Scheduling;
 
 /// <summary>Control-plane policy; the caller serializes all access.</summary>
 internal sealed class AdaptiveComputeBudget(int ceiling)

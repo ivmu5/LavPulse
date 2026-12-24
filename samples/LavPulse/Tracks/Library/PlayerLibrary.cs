@@ -1,5 +1,6 @@
 using Laveyana.Audio.Playback;
 using Laveyana.Audio.Storage;
+using Laveyana.Audio.Analysis.Scheduling;
 using Laveyana.LavPulse.Controls;
 using System.Collections.Concurrent;
 
@@ -29,11 +30,9 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     private readonly Dictionary<TrackFile, Task<TrackMetadata>> _queueMetadata = new();
     private readonly SemaphoreSlim _thumbnailSlots = new(2);
     private readonly TrackOperationGates _trackGates = new();
-    private readonly TrackAnalysisSlots _analysisSlots = new(
-        PlayerSettings.ResolveOrdinaryComputeBudget(PlayerSettings.DefaultComputeBudget));
+    private TrackAnalysisSlots _analysisSlots => _computePolicy.Slots;
     private readonly SemaphoreSlim _metadataSlots = new(3);
-    private readonly object _computePolicyGate = new();
-    private readonly AdaptiveComputeBudget _computePolicy = new(
+    private readonly ComputeBudgetController _computePolicy = new(
         PlayerSettings.ResolveOrdinaryComputeBudget(PlayerSettings.DefaultComputeBudget));
 
     /// <summary>Adds playable files while retaining stable identities for the queue and cached tracks.</summary>
@@ -148,46 +147,14 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
             ? string.Equals(p,q,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal)
             : a==b;
 
-    public void SetComputeBudget(int budget, bool playing = false)
-    {
-        lock (_computePolicyGate)
-        {
-            _computePolicy.Configure(PlayerSettings.ResolveOrdinaryComputeBudget(budget, playing),
-                budget <= 0, playing);
-            _analysisSlots.SetParallelism(_computePolicy.Limit);
-        }
-    }
+    public void SetComputeBudget(int budget, bool playing = false) =>
+        _computePolicy.Configure(PlayerSettings.ResolveOrdinaryComputeBudget(budget, playing), budget <= 0, playing);
 
-    internal (long Revision, bool Automatic, bool Playing, int Ceiling, int Limit, bool Demand) ComputePressureSnapshot()
-    {
-        lock (_computePolicyGate)
-        {
-            var usage = _analysisSlots.UsageSnapshot();
-            bool demand = usage.OrdinaryActive > 0 || usage.WaitingOrdinary > 0 || usage.WaitingPriority > 0;
-            return (_computePolicy.Revision, _computePolicy.Automatic, _computePolicy.Playing,
-                _computePolicy.Ceiling, _computePolicy.Limit, demand);
-        }
-    }
+    internal (long Revision, bool Automatic, bool Playing, int Ceiling, int Limit, bool Demand) ComputePressureSnapshot() =>
+        _computePolicy.PressureSnapshot();
 
-    internal (int Before, int After) ObserveComputePressure(long revision, double? cpu, bool audioPressure, bool valid)
-    {
-        lock (_computePolicyGate)
-        {
-            int before = _computePolicy.Limit;
-            if (lifetime.IsCancellationRequested || revision != _computePolicy.Revision)
-                return (before, before);
-            if (!valid)
-            {
-                _computePolicy.ResetEvidence();
-                return (before, before);
-            }
-            var usage = _analysisSlots.UsageSnapshot();
-            bool demand = usage.OrdinaryActive > 0 || usage.WaitingOrdinary > 0 || usage.WaitingPriority > 0;
-            _computePolicy.Observe(cpu, audioPressure, demand);
-            _analysisSlots.SetParallelism(_computePolicy.Limit);
-            return (before, _computePolicy.Limit);
-        }
-    }
+    internal (int Before, int After) ObserveComputePressure(long revision, double? cpu, bool audioPressure, bool valid) =>
+        _computePolicy.ObservePressure(revision, cpu, audioPressure, valid, lifetime);
 
     internal (int Limit, Task? Changed) AnalysisParallelismSnapshot() =>
         _analysisSlots.ParallelismSnapshot();
@@ -228,9 +195,8 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
     private async Task<TrackDiagnosticSnapshot> AnalyzeDiagnosticCoreAsync(string path, CancellationToken token)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
-        await _analysisSlots.AcquireAsync(scan: true, linked.Token).ConfigureAwait(false);
-        try { return await preparation.AnalyzeDiagnosticAsync(path, linked.Token).ConfigureAwait(false); }
-        finally { _analysisSlots.Release(scan: true); }
+        using var admission = await _analysisSlots.AcquireScanAsync(linked.Token).ConfigureAwait(false);
+        return await preparation.AnalyzeDiagnosticAsync(path, linked.Token).ConfigureAwait(false);
     }
 
     internal event Action<TrackFile, TrackWaveform, TrackAnalysisRun>? AnalysisCompleted;
@@ -284,7 +250,8 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         token = linked.Token;
         long waiting = System.Diagnostics.Stopwatch.GetTimestamp();
         IDisposable? admission = null;
-        bool helper = false, scanning = false;
+        IDisposable? helper = null;
+        bool scanning = false;
         try
         {
             // A waiting scan must not pin the track needed by the reserved
@@ -296,17 +263,14 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 return false;
             }
             AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, false);
-            helper = preferParallel && _analysisSlots.TryAcquireHelper(Environment.ProcessorCount);
+            helper = preferParallel ? _analysisSlots.TryAcquireHelper(Environment.ProcessorCount) : null;
             lock (_cacheGate) _analyzing[file] = _analyzing.GetValueOrDefault(file) + 1;
             scanning = true;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var analysis = await preparation.AnalyzeAsync(file.LocalPath!, token, parallelKey: helper).ConfigureAwait(false);
-            bool usedHelper = helper;
-            if (helper)
-            {
-                _analysisSlots.ReleaseHelper();
-                helper = false;
-            }
+            var analysis = await preparation.AnalyzeAsync(file.LocalPath!, token, parallelKey: helper is not null).ConfigureAwait(false);
+            bool usedHelper = helper is not null;
+            helper?.Dispose();
+            helper = null;
             var run = TrackAnalysisRunCapture.Capture(analysis.Waveform, replaceAnalysis ? "Rescan" : "Scan", usedHelper,
                 System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
             await store.SaveAnalysisAsync(file, analysis.Waveform, analysis.Info, null, token, replaceAnalysis, run)
@@ -329,7 +293,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                     else _analyzing[file]--;
                 }
             }
-            if (helper) _analysisSlots.ReleaseHelper();
+            helper?.Dispose();
             admission?.Dispose();
         }
     }
@@ -389,22 +353,19 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         }
 
         // Only a cache miss competes with background work for a decoder.
-        await _analysisSlots.AcquireAsync(scan: false, token).ConfigureAwait(false);
-        bool helper = false;
+        using var compute = await _analysisSlots.AcquirePreparationAsync(token).ConfigureAwait(false);
+        IDisposable? helper = null;
         try
         {
             AnalysisResourceWait?.Invoke(file, System.Diagnostics.Stopwatch.GetElapsedTime(waiting).TotalMilliseconds, false);
-            helper = analysis is null && _analysisSlots.TryAcquireHelper(Environment.ProcessorCount);
+            helper = analysis is null ? _analysisSlots.TryAcquireHelper(Environment.ProcessorCount) : null;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             var savedWaveform = analysis?.ToWaveform();
             var track = await preparation.ImportAsync(file, tags,
-                savedWaveform is null ? null : (savedWaveform, analysis!.AudioInfo), token, parallelKey: helper).ConfigureAwait(false);
-            bool usedHelper = helper;
-            if (helper)
-            {
-                _analysisSlots.ReleaseHelper();
-                helper = false;
-            }
+                savedWaveform is null ? null : (savedWaveform, analysis!.AudioInfo), token, parallelKey: helper is not null).ConfigureAwait(false);
+            bool usedHelper = helper is not null;
+            helper?.Dispose();
+            helper = null;
             try
             {
                 bool reused = savedWaveform is not null && ReferenceEquals(track.Waveform, savedWaveform);
@@ -430,8 +391,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         }
         finally
         {
-            if (helper) _analysisSlots.ReleaseHelper();
-            _analysisSlots.Release(scan: false);
+            helper?.Dispose();
         }
     }
 

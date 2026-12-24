@@ -1,17 +1,17 @@
 using Laveyana.Audio.Playback;
 
-namespace Laveyana.LavPulse.Tracks;
+namespace Laveyana.Audio.Analysis.Scheduling;
 
 /// <summary>Serializes work by actual local storage path, including files
 /// reconstructed independently by the library and the playback queue.</summary>
-internal sealed class TrackOperationGates
+public sealed class TrackOperationGates
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _paths = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly Dictionary<TrackFile, Entry> _files = new(ReferenceEqualityComparer.Instance);
 
-    internal int ActiveKeys { get { lock (_gate) return _paths.Count + _files.Count; } }
+    public int ActiveKeys { get { lock (_gate) return _paths.Count + _files.Count; } }
 
     public async ValueTask<IDisposable> AcquireAsync(TrackFile file, CancellationToken token)
     {
@@ -73,12 +73,14 @@ internal sealed class TrackOperationGates
     // Never queue for ordinary compute while owning the track gate, or
     // queue for a busy track while owning ordinary compute. In either case
     // the reserved preparation lane must be free to make progress.
-    internal async ValueTask<IDisposable> AcquireScanAsync(TrackAnalysisSlots slots,
+    public async ValueTask<IDisposable> AcquireScanAsync(TrackAnalysisSlots slots,
         TrackFile file, CancellationToken token, bool prioritized = false)
     {
+        ArgumentNullException.ThrowIfNull(slots);
+        ArgumentNullException.ThrowIfNull(file);
         while (true)
         {
-            await slots.AcquireAsync(scan: true, token, prioritized).ConfigureAwait(false);
+            var compute = await slots.AcquireScanAsync(token, prioritized).ConfigureAwait(false);
             IDisposable? track = null;
             bool transferred = false;
             try
@@ -86,7 +88,7 @@ internal sealed class TrackOperationGates
                 track = TryAcquire(file, token);
                 if (track is not null)
                 {
-                    var lease = new ScanLease(slots, track);
+                    var lease = new ScanLease(compute, track);
                     transferred = true;
                     return lease;
                 }
@@ -96,7 +98,7 @@ internal sealed class TrackOperationGates
                 if (!transferred)
                 {
                     try { track?.Dispose(); }
-                    finally { slots.Release(scan: true); }
+                    finally { compute.Dispose(); }
                 }
             }
 
@@ -106,14 +108,14 @@ internal sealed class TrackOperationGates
         }
     }
 
-    private sealed class ScanLease(TrackAnalysisSlots slots, IDisposable track) : IDisposable
+    private sealed class ScanLease(IDisposable compute, IDisposable track) : IDisposable
     {
         private IDisposable? _track = track;
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _track, null) is not { } lease) return;
             try { lease.Dispose(); }
-            finally { slots.Release(scan: true); }
+            finally { compute.Dispose(); }
         }
     }
 

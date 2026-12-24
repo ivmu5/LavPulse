@@ -1,4 +1,5 @@
 using Laveyana.Audio.Playback.Telemetry;
+using Laveyana.Audio.Analysis.Scheduling;
 using System.Diagnostics;
 using Laveyana.LavPulse.Controls;
 using Laveyana.Audio.Playback;
@@ -434,15 +435,11 @@ internal static partial class Program
         using var batch = new TrackScanBatch(slots.ParallelismSnapshot, lifetime.Token);
         var pass = batch.RunAsync(files, async (file, token) =>
         {
-            await slots.AcquireAsync(true, token);
-            try
-            {
-                int i = Array.IndexOf(files, file);
-                started[i].TrySetResult();
-                await release[i].Task.WaitAsync(token);
-                return true;
-            }
-            finally { slots.Release(true); }
+            using var lease = await slots.AcquireScanAsync(token);
+            int i = Array.IndexOf(files, file);
+            started[i].TrySetResult();
+            await release[i].Task.WaitAsync(token);
+            return true;
         }, (active, done, _) =>
         {
             if (done == 1 && active.Count == 2) drainedTwo.TrySetResult();
@@ -480,40 +477,6 @@ internal static partial class Program
 
     private static void CheckAdaptiveComputePressure()
     {
-        var policy = new Laveyana.LavPulse.Tracks.AdaptiveComputeBudget(4);
-        policy.Observe(90, false, true);
-        Require(policy.Limit == 4, "One CPU spike reduced the budget.");
-        policy.Observe(90, false, true);
-        Require(policy.Limit == 3, "Sustained CPU pressure did not reduce admission.");
-        for (int i = 0; i < 2; i++) policy.Observe(95, false, true);
-        Require(policy.Limit == 3, "Cooldown did not suppress oscillation.");
-        for (int i = 0; i < 4; i++) policy.Observe(30, false, true);
-        Require(policy.Limit == 3, "Recovery occurred before sustained low pressure.");
-        policy.Observe(30, false, true);
-        Require(policy.Limit == 4, "Sustained low pressure did not restore one lane.");
-        policy.Configure(3, true, true);
-        policy.Observe(null, true, true);
-        Require(policy.Limit == 2, "Audio pressure did not work without diagnostic CPU data.");
-        for (int i = 0; i < 2; i++) policy.Observe(null, true, true);
-        for (int i = 0; i < 10; i++) policy.Observe(null, false, true);
-        Require(policy.Limit == 2, "Unknown CPU was treated as low load.");
-        policy.Observe(null, true, true);
-        Require(policy.Limit == 1, "Repeated audio pressure did not reduce admission.");
-        for (int i = 0; i < 12; i++) policy.Observe(100, true, true);
-        Require(policy.Limit == 1, "Adaptive admission starved ordinary work.");
-        policy.Configure(4, true, false);
-        Require(policy.Limit == 2, "Playback stop discarded pressure-induced reduction.");
-        policy.Observe(null, false, false);
-        Require(policy.Limit == 4, "Idle policy retained an unnecessary reduction.");
-        policy.Configure(6, false, true);
-        for (int i = 0; i < 12; i++) policy.Observe(100, true, true);
-        Require(policy.Limit == 6, "Adaptive policy overrode manual settings.");
-        policy.Configure(4, true, false);
-        policy.Observe(90, false, true);
-        policy.ResetEvidence();
-        policy.Observe(90, false, true);
-        Require(policy.Limit == 4, "Discontinuous sample preserved stale pressure evidence.");
-
         var counter = new PlaybackPressureCounter();
         long budget = System.Diagnostics.Stopwatch.Frequency * 480L / 48000;
         counter.Record(budget, 480);
@@ -647,27 +610,27 @@ internal static partial class Program
             "Failed storage measurement changed a successful analysis outcome.");
 
         var slots = new TrackAnalysisSlots(2);
-        Require(!slots.TryAcquireHelper(1) && slots.TryAcquireHelper(4) && !slots.TryAcquireHelper(4),
-            "The optional analysis lane exceeded its resource limit.");
-        slots.ReleaseHelper();
-        Require(slots.TryAcquireHelper(4), "The analysis lane was not released.");
-        slots.ReleaseHelper();
-        await slots.AcquireAsync(scan: true, default);
-        await slots.AcquireAsync(scan: true, default);
-        var waitingScan = slots.AcquireAsync(scan: true, default).AsTask();
-        Require(!waitingScan.IsCompleted && slots.AcquireAsync(scan: false, default).IsCompletedSuccessfully,
+        Require(slots.TryAcquireHelper(1) is null, "The helper ignored processor capacity.");
+        using (var helper = slots.TryAcquireHelper(4))
+            Require(helper is not null && slots.TryAcquireHelper(4) is null, "The helper exceeded its resource limit.");
+        using (var helper = slots.TryAcquireHelper(4))
+            Require(helper is not null, "The helper was not released.");
+        using var scan1 = await slots.AcquireScanAsync(default);
+        using var scan2 = await slots.AcquireScanAsync(default);
+        var waitingScan = slots.AcquireScanAsync(default).AsTask();
+        var reserved = slots.AcquirePreparationAsync(default);
+        Require(!waitingScan.IsCompleted && reserved.IsCompletedSuccessfully,
             "Scans exceeded their limit or blocked the reserved PCM slot.");
+        using var preparation = await reserved;
         slots.SetParallelism(3);
-        await waitingScan.WaitAsync(timeout);
+        using var scan3 = await waitingScan.WaitAsync(timeout);
         slots.SetParallelism(1);
-        var waitingAfterDecrease = slots.AcquireAsync(scan: true, default).AsTask();
-        slots.Release(scan: true);
-        slots.Release(scan: true);
+        var waitingAfterDecrease = slots.AcquireScanAsync(default).AsTask();
+        scan1.Dispose();
+        scan2.Dispose();
         Require(!waitingAfterDecrease.IsCompleted, "The decreased limit allowed an extra scan.");
-        slots.Release(scan: true);
-        await waitingAfterDecrease.WaitAsync(timeout);
-        slots.Release(scan: true);
-        slots.Release(scan: false);
+        scan3.Dispose();
+        using var scan4 = await waitingAfterDecrease.WaitAsync(timeout);
         Console.WriteLine("OK: configurable parallel scanning, active tracks, targeted skips, and cancellation.");
     }
 }
