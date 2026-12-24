@@ -17,8 +17,10 @@ public sealed class ContentAddressedMediaStore(string mediaDirectory)
         string id = Path.GetFileNameWithoutExtension(path);
         if (!ValidId(id)) return null;
         string key = id + TrackFile.StorageExtension(file.Name);
-        return LibraryStorageTransfer.SamePath(path, Path.Combine(_directory, key)) ? key : null;
+        return LibraryStorageTransfer.SamePath(path, MediaPath(key)) ? key : null;
     }
+
+    internal string MediaPath(string key) => Path.Combine(_directory, key);
 
     internal StoredTrack Describe(TrackFile file) =>
         GetOwnedMediaKey(file) is { } key
@@ -28,7 +30,7 @@ public sealed class ContentAddressedMediaStore(string mediaDirectory)
     internal TrackFile? Restore(StoredTrack track)
     {
         if (!ValidId(track.Id) || string.IsNullOrEmpty(track.Name) || !TrackFile.IsKnownAudio(track.Name)) return null;
-        string path = Path.Combine(_directory, track.Id + TrackFile.StorageExtension(track.Name));
+        string path = MediaPath(track.Id + TrackFile.StorageExtension(track.Name));
         var info = new FileInfo(path);
         return info.Exists ? TrackFile.FromPath(path) with { Name = track.Name, SizeBytes = info.Length } : null;
     }
@@ -56,7 +58,7 @@ public sealed class ContentAddressedMediaStore(string mediaDirectory)
             }
 
             token.ThrowIfCancellationRequested();
-            string path = Path.Combine(_directory, id + TrackFile.StorageExtension(file.Name));
+            string path = MediaPath(id + TrackFile.StorageExtension(file.Name));
             long size = new FileInfo(temp).Length;
             if (!File.Exists(path))
             {

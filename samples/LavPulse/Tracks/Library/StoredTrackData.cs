@@ -17,8 +17,6 @@ internal sealed record StoredAnalysis(long TotalFrames, int FramesPerPoint, Wave
     { Rhythm = Rhythm, MusicalKey = MusicalKey, MusicProfile = MusicProfile, Timing = LastAnalysis?.Timing, DecoderBackend = LastAnalysis?.DecoderBackend };
 }
 
-[JsonSerializable(typeof(TrackCatalogSnapshot))]
-[JsonSerializable(typeof(TrackDisplayMetadata))]
 [JsonSerializable(typeof(StoredAnalysis))]
 [JsonSerializable(typeof(TrackAnalysisRun))]
 [JsonSerializable(typeof(StoredPcmReference))]

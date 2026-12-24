@@ -392,6 +392,7 @@
         "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj"
       ],
       "relatedFiles": [
+        "src/Laveyana.Audio.Storage/TrackCatalogStore.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Catalog.cs",
         "samples/LavPulse/Tracks/Library/LocalTrackStore.Metadata.cs",
         "samples/LavPulse/Tracks/Library/PlayerLibrary.Metadata.cs",
@@ -438,6 +439,7 @@
         "samples/LavPulse/Tracks/Library/LibraryStorageMigration.cs",
         "samples/LavPulse/Settings/AppLibraryStorage.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/LocalTrackStoreChecks.cs",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/TrackCatalogChecks.cs",
         "docs/architecture/audio-storage-extraction.md"
       ],
       "diagnosticTags": [
@@ -449,7 +451,10 @@
         "library migration",
         "transfer recovery",
         "queue manifest",
-        "library membership"
+        "library membership",
+        "catalog snapshots",
+        "display metadata overrides",
+        "catalog recovery"
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Storage.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
