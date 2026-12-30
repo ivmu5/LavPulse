@@ -49,3 +49,5 @@ input, custom provider copies, tag and waveform parity, cancellation,
 malformed input, optional PCM ownership and frame-count reuse. Existing
 Playback tests cover native-hook failure/retry, cancellation, metadata
 compute admission, PCM import and application integration.
+
+See the [module acceptance guide](../../docs/architecture/audio-module-acceptance.md) for source-reference examples and the manual encoded-analysis benchmark; no runtime measurements or native acceptance are implied by this contract.

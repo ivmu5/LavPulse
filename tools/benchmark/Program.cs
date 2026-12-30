@@ -7,6 +7,9 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Laveyana.Audio;
 using Laveyana.Audio.Playback;
+#if LAVPULSE_ENCODED_ANALYSIS
+using Laveyana.Audio.Analysis.Encoded;
+#endif
 #if LAVPULSE_SPLIT_EQUALIZER
 using Laveyana.Audio.Processing.Equalizer;
 #endif
@@ -20,9 +23,9 @@ string target = args.Length == 0 ? "all" : args[0];
 if (target == "stress") return QueueLoadBenchmark.Run(args);
 if (target == "analysis-memory") return QueueLoadBenchmark.RunMemory(args);
 if (args.Length > 1 || target is not ("all" or "tempo" or "equalizer" or "queue" or "analysis" or "archive" or
-    "fft" or "audit" or "crossfade" or "mixer"))
+    "fft" or "audit" or "crossfade" or "mixer" or "encoded"))
 {
-    Console.Error.WriteLine("Usage — LavPulse.Benchmarks [all|tempo|equalizer|queue|analysis|archive|fft|audit|crossfade|mixer|stress|analysis-memory]");
+    Console.Error.WriteLine("Usage — LavPulse.Benchmarks [all|tempo|equalizer|queue|analysis|archive|fft|audit|crossfade|mixer|encoded|stress|analysis-memory]");
     return 2;
 }
 var version = typeof(TrackPreparation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
@@ -38,6 +41,7 @@ if (target is "all" or "fft") RunFft();
 if (target is "all" or "audit") RunAudit();
 if (target is "all" or "crossfade") RunCrossfade();
 if (target is "all" or "mixer") RunMixer();
+if (target == "encoded") RunEncoded();
 return 0;
 
 static void RunFft()
@@ -254,6 +258,79 @@ static void RunAnalysis()
             result = TrackWaveform.Analyze(source, default, diagnostic ? new TrackRhythmTrace() : null);
         }, () => Hash<long>(result!.Rhythm!.BeatFrames), inputSeconds: seconds);
     }
+}
+
+static void RunEncoded()
+{
+    const int seconds = 12;
+    const int frames = rate * seconds;
+    const int period = rate / 2;
+    string directory = Directory.CreateTempSubdirectory("lavpulse-encoded-bench-").FullName;
+    try
+    {
+        string path = Path.Combine(directory, "fixture.wav");
+        string staging = Path.Combine(directory, "staging");
+        string playbackCache = Path.Combine(directory, "playback");
+        // A deterministic, bounded PCM test signal (not a music recording).
+        using (var writer = new BinaryWriter(File.Create(path)))
+        {
+            int length = frames * PlaybackFormat.Pcm16FrameBytes;
+            writer.Write("RIFF"u8); writer.Write(36 + length);
+            writer.Write("WAVE"u8); writer.Write("fmt "u8); writer.Write(16);
+            writer.Write((short)1); writer.Write((short)channels); writer.Write(rate);
+            writer.Write(rate * PlaybackFormat.Pcm16FrameBytes);
+            writer.Write((short)PlaybackFormat.Pcm16FrameBytes); writer.Write((short)16);
+            writer.Write("data"u8); writer.Write(length);
+            for (int i = 0; i < frames; i++)
+            {
+                double t = (i % period) / (double)rate;
+                writer.Write((short)(20000 * Math.Exp(-60 * t) * Math.Sin(Math.Tau * 90 * t)));
+                writer.Write((short)(13000 * Math.Exp(-40 * t) * Math.Sin(Math.Tau * 740 * t)));
+            }
+        }
+
+        var preparation = new TrackPreparation(playbackCache);
+        (TrackWaveform Waveform, TrackAudioInfo? Info) result = default;
+        string Signature()
+        {
+            if (result.Waveform is null || result.Waveform.TotalFrames != frames ||
+                result.Info is not { SampleRate: rate } ||
+                Directory.EnumerateFiles(directory, "*.pcm", SearchOption.AllDirectories).Any() ||
+                (Directory.Exists(staging) && Directory.EnumerateFiles(staging).Any()))
+                throw new InvalidOperationException("Encoded analysis changed duration, properties or temporary ownership.");
+            // The waveform's timing and decoder backend are JsonIgnore; this
+            // checksum compares persisted evidence, not wall-clock measurements.
+            return Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+                new { result.Waveform, result.Info })));
+        }
+
+        Measure("encoded-file-legacy", 2, 12,
+            () => result = preparation.AnalyzeAsync(path, default).GetAwaiter().GetResult(),
+            Signature, inputSeconds: seconds);
+
+#if LAVPULSE_ENCODED_ANALYSIS
+        string reference = Signature();
+        var analyzer = new EncodedTrackAnalyzer(staging);
+        var direct = TrackFile.FromPath(path);
+        var staged = new TrackFile("fixture.wav", async (destination, token) =>
+        {
+            await using var source = File.OpenRead(path);
+            await source.CopyToAsync(destination, token).ConfigureAwait(false);
+        });
+
+        void Independent(string name, TrackFile input, bool expectStaging)
+        {
+            Measure(name, 2, 12,
+                () => result = analyzer.AnalyzeAsync(input, default).GetAwaiter().GetResult(),
+                Signature, inputSeconds: seconds);
+            if (Signature() != reference || Directory.Exists(staging) != expectStaging)
+                throw new InvalidOperationException("Independent encoded analysis diverged from Playback or changed staging behavior.");
+        }
+        Independent("encoded-file-independent", direct, false);
+        Independent("encoded-file-staged", staged, true);
+#endif
+    }
+    finally { Directory.Delete(directory, recursive: true); }
 }
 
 static void RunArchive()

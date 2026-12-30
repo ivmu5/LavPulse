@@ -25,3 +25,5 @@ Existing LavPulse product license applies.
 The consumer checks exercise module interoperability, imports, queue
 behavior, compatibility, diagnostics and resource usage. Native platform
 builds and real device acceptance require their own checks.
+
+The aggregate compatibility check verifies the entire explicit forwarding set and owners, and pins the migration-critical public signatures. See [module acceptance](../../docs/architecture/audio-module-acceptance.md).

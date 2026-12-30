@@ -143,6 +143,8 @@ jobs:
       - name: Standalone rhythm module checks
         run: dotnet run --project tests/Laveyana.Audio.Analysis.Rhythm.Checks -c Release
       - run: dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release
+      - name: Check encoded benchmark comparison tool
+        run: python3 tools/benchmark/compare_encoded.py --self-test
       - name: Build the performance benchmark harness (no benchmark run)
         run: dotnet build tools/benchmark/LavPulse.Benchmarks.csproj -c Release
 

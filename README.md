@@ -190,6 +190,8 @@ Analysis is composed by the [PCM analysis pipeline](src/Laveyana.Audio.Analysis.
 
 See [audio pipeline](docs/audio-pipeline.ru.md), [two-worker analysis](docs/parallel-track-analysis.ru.md), [music profile](docs/music-analysis-profile.ru.md), and [iterative audit](docs/iterative-audit.md) for implementation details and caveats.
 
+See the [independent audio module and acceptance guide](docs/architecture/audio-module-acceptance.md) for all 19 source projects, integration examples, focused tests and reproducible comparisons.
+
 The app layer uses the shared MAUI UI foundation; the core projects remain free of MAUI and native UI dependencies. The [encoded analysis module](src/Laveyana.Audio.Analysis.Encoded/MODULE.md) handles source staging, metadata, decoding and optional PCM recording. Its standalone `EncodedTrackAnalyzer.AnalyzeAsync` does not require Playback or a PCM cache. The existing `TrackPreparation` façade retains playback cache ownership and respects a replacement `TrackFile.CopyToAsync` delegate.
 
 ## Public API
