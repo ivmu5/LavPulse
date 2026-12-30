@@ -41,3 +41,45 @@ dotnet run --project tools/benchmark -c Release -- analysis-memory 4 audit
 ## Воспроизведение под нагрузкой
 
 `stress` воспроизводит синтетические переходы и перемотки одновременно с анализом и экспортом. Числа после команды задают количество блоков, анализаторов и экспортов. Итог содержит p99.9, аллокации по фазам и общий SHA-256 PCM. Пересчёт длительности PCM не равен длительности работы устройства. `analysis-memory` отдельно измеряет аллокации, пиковую RSS и остаток после GC при обработке 120-секундных треков в обычном или диагностическом режиме.
+
+## Encoded analysis migration (16A → 16B)
+
+The explicit `encoded` scenario measures a generated 12-second stereo WAV:
+the legacy local-file scan and, where Analysis.Encoded is present, the
+independent direct and staged-copy paths. It is not added to `all`, so
+existing benchmark duration and CSV scenarios are preserved. No PCM cache
+is created; staged encoded input is removed after the operation.
+All three candidate paths must produce the same result signature.
+Run the same harness against the 16A baseline (`dab5bf26e911cf944d2b02364d45569efb3d5f52`)
+and current code, using the existing source-root property and separate output
+directories. Use a fresh process for each:
+
+```sh
+dotnet build tools/benchmark -c Release --no-incremental -p:LavPulseSourceRoot=/absolute/baseline -o /tmp/lavpulse-before
+dotnet build tools/benchmark -c Release --no-incremental -p:LavPulseSourceRoot=/absolute/current -o /tmp/lavpulse-after
+dotnet /tmp/lavpulse-before/Laveyana.Audio.Playback.Checks.dll encoded > before.csv
+dotnet /tmp/lavpulse-after/Laveyana.Audio.Playback.Checks.dll encoded > after.csv
+python3 tools/benchmark/compare_encoded.py before.csv after.csv > comparison.csv
+```
+
+Alternatively run the manual **Encoded analysis benchmark** GitHub Actions
+workflow. It builds both revisions on one Linux runner and uploads the raw
+CSV, result comparison and environment metadata without publishing a release.
+
+The comparison requires signature parity for a behavior-preserving
+migration. Timing and allocation deltas are descriptive, not arbitrary
+failure thresholds. Allocation is process-wide (including the worker);
+peak working set is cumulative for that benchmark process. Twelve warmed
+measurements provide a smoke comparison, not a statistically reliable
+tail-latency claim. Re-run in alternate order on the same machine before
+drawing conclusions; test MP3/Ogg, real Android/Windows output and the
+real-track analyzer corpus separately.
+
+### По-русски
+
+`encoded` — отдельный замер анализа WAV до/после переноса. Сравнивает
+обычный путь Playback, прямой вызов нового модуля и копирование источника
+во временный файл. Сравнение требует одинакового результата анализа, а
+проценты времени и аллокаций рассчитываются только по полученному CSV.
+Автоматический замер выполняется исключительно вручную; обычный PR
+только собирает тестовый проект.

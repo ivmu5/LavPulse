@@ -11,6 +11,9 @@
   <PropertyGroup Condition="Exists('$(LavPulseSourceRoot)/src/Laveyana.Audio.Processing.Equalizer/Laveyana.Audio.Processing.Equalizer.csproj')">
     <DefineConstants>$(DefineConstants);LAVPULSE_SPLIT_EQUALIZER</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="Exists('$(LavPulseSourceRoot)/src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj')">
+    <DefineConstants>$(DefineConstants);LAVPULSE_ENCODED_ANALYSIS</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(LavPulseSourceRoot)/src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj" />
     <ProjectReference Include="$(LavPulseSourceRoot)/src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj"

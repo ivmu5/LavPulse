@@ -35,6 +35,7 @@ internal static partial class Program
         string directory = Directory.CreateTempSubdirectory("lavpulse-checks-").FullName;
         try
         {
+            ModuleCompatibilityChecks.Run();
             TelemetryChecks.Run();
 #if LAVEYANA_SHARED_UI
             await CheckPlayerUiScopesAsync();

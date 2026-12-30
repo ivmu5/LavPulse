@@ -42,3 +42,9 @@ against the full checkout in Actions. This is static verification, not
 evidence of successful compilation or performance. Stage 17C must verify the
 actual .NET standalone and consumer checks, API compatibility, and native
 acceptance where applicable; stage 17D finalizes independent usage guidance.
+
+## Follow-up
+
+See [17C–17D acceptance and independent usage](audio-module-acceptance.md)
+for the full module selection table, source examples, API manifest checks,
+baseline comparison and explicit runtime/native acceptance status.

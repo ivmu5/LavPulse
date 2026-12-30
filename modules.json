@@ -619,7 +619,9 @@
         "tests/Laveyana.Audio.Playback.Checks/Checks/WaveformIntegrationChecks.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmFacadeChecks.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/TrackPreparationChecks.cs",
-        "docs/architecture/audio-analysis-pipeline.md"
+        "docs/architecture/audio-analysis-pipeline.md",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/ModuleCompatibilityChecks.cs",
+        "docs/architecture/audio-module-acceptance.md"
       ],
       "diagnosticTags": [
         "PCM analysis",
@@ -653,14 +655,19 @@
         "src/Laveyana.Audio.Caching/Laveyana.Audio.Caching.csproj"
       ],
       "consumers": [
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "tools/benchmark/LavPulse.Benchmarks.csproj"
       ],
       "relatedFiles": [
         "src/Laveyana.Audio.Playback/Tracks/TrackPreparation.cs",
         "src/Laveyana.Audio.Playback/Decoding/CachedTrack.cs",
         "src/Laveyana.Audio.Playback/Analysis/TrackDiagnosticSnapshot.cs",
         "tests/Laveyana.Audio.Playback.Checks/Checks/TrackPreparationChecks.cs",
-        "docs/architecture/audio-analysis-pipeline.md"
+        "docs/architecture/audio-analysis-pipeline.md",
+        "tools/benchmark/Program.cs",
+        "tools/benchmark/README.md",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/ModuleCompatibilityChecks.cs",
+        "docs/architecture/audio-module-acceptance.md"
       ],
       "diagnosticTags": [
         "encoded analysis",
@@ -710,7 +717,9 @@
       "relatedFiles": [
         "samples/LavPulse/LavPulse.App.props",
         "src/LavPulse.Controls/LavPulse.Controls.props",
-        "docs/architecture/audio-analysis-pipeline.md"
+        "docs/architecture/audio-analysis-pipeline.md",
+        "tests/Laveyana.Audio.Playback.Checks/Checks/ModuleCompatibilityChecks.cs",
+        "docs/architecture/audio-module-acceptance.md"
       ],
       "diagnosticTags": [
         "playback session",
