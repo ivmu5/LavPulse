@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="TargetFramework">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Laveyana.Audio/Laveyana.Audio.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Decoding/Laveyana.Audio.Decoding.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj" />
+    <ProjectReference Include="../Laveyana.Audio.Caching/Laveyana.Audio.Caching.csproj" />
+    <InternalsVisibleTo Include="Laveyana.Audio.Playback" />
+    <InternalsVisibleTo Include="Laveyana.Audio.Analysis.Encoded.Checks" />
+  </ItemGroup>
+</Project>

@@ -1,9 +1,9 @@
 using Laveyana.Audio.Caching;
-using Laveyana.Audio.Metadata;
+using Laveyana.Audio.Playback;
 
-namespace Laveyana.Audio.Playback;
+namespace Laveyana.Audio.Analysis.Encoded;
 
-public sealed partial class TrackPreparation
+public sealed partial class EncodedTrackAnalyzer
 {
     private static bool CanAnalyzeInPlace(Stream source)
     {
@@ -20,26 +20,8 @@ public sealed partial class TrackPreparation
         }
     }
 
-    private CachedTrack Decode(Stream source, TrackFile file, string pcmPath, TrackMetadata? metadata,
-        (TrackWaveform Waveform, TrackAudioInfo? Info)? analysis, CancellationToken token, bool parallelKey)
-    {
-        var decoded = DecodeWaveform(source, Path.GetExtension(file.Name), pcmPath, analysis?.Waveform, token, parallelKey: parallelKey);
-        var waveform = decoded.Waveform;
-
-        if (metadata is null)
-        {
-            source.Position = 0;
-            metadata = ReadTags(file, source);
-        }
-
-        var audioInfo = TrackFile.IsMp3(file.Name)
-            ? analysis?.Info ?? AudioMetadataReader.ReadMp3AudioInfo(source, token) : decoded.Info ?? analysis?.Info;
-        token.ThrowIfCancellationRequested();
-        return new CachedTrack(file.Name, pcmPath, waveform, metadata, audioInfo);
-    }
-
     private (TrackWaveform Waveform, TrackAudioInfo? Info) DecodeWaveform(Stream source,
-        string extension, string? pcmPath, TrackWaveform? waveform, CancellationToken token, TrackRhythmTrace? trace = null, bool parallelKey = false)
+        string extension, PcmOutput? output, TrackWaveform? waveform, CancellationToken token, TrackRhythmTrace? trace = null, bool parallelKey = false)
     {
         extension = extension.ToLowerInvariant();
         bool mp3 = extension == ".mp3";
@@ -52,12 +34,12 @@ public sealed partial class TrackPreparation
             int rate = decoder.NativeRate, channels = decoder.NativeChannels;
             string codec = native.Codec ?? extension.TrimStart('.').ToUpperInvariant();
             int bits = native is WaveSampleDecoder wave ? wave.BitsPerSample : 0;
-            var result = AnalyzeOrRecord(decoder, pcmPath, waveform, token, trace, parallelKey);
+            var result = AnalyzeOrRecord(decoder, output, waveform, token, trace, parallelKey);
             if (trace is not null) trace.Decoder = backend;
             if (!ReferenceEquals(result, waveform)) result = result with { DecoderBackend = backend };
             if (mp3) return (result, null);
             int bitrate = bits > 0 ? (int)((long)rate * channels * bits / 1000)
-                : (int)Math.Clamp(Math.Round(encodedBytes * 8d * PlaybackFormat.SampleRate /
+                : (int)Math.Clamp(Math.Round(encodedBytes * 8d * CanonicalPcmFormat.SampleRate /
                     Math.Max(1, result.TotalFrames) / 1000), 0, int.MaxValue);
             return (result, new TrackAudioInfo(codec, rate, bitrate, vorbis || extension == ".flac",
                 channels == 1 ? TrackChannelMode.Mono : TrackChannelMode.Stereo));
@@ -79,7 +61,7 @@ public sealed partial class TrackPreparation
                 token.ThrowIfCancellationRequested();
                 platformError = ex;
                 System.Diagnostics.Debug.WriteLine(ex);
-                if (pcmPath is not null) File.Delete(pcmPath);
+                output?.Discard();
             }
             source.Position = 0;
         }
@@ -87,7 +69,7 @@ public sealed partial class TrackPreparation
         if (mp3)
         {
             using var managedDecoder = new Mp3PcmSource(source);
-            var result = AnalyzeOrRecord(managedDecoder, pcmPath, waveform, token, trace, parallelKey);
+            var result = AnalyzeOrRecord(managedDecoder, output, waveform, token, trace, parallelKey);
             if (trace is not null) trace.Decoder = "NLayer";
             if (!ReferenceEquals(result, waveform)) result = result with { DecoderBackend = "NLayer" };
             return (result, null);
@@ -97,18 +79,18 @@ public sealed partial class TrackPreparation
         throw new InvalidDataException("Системный декодер не поддерживает этот аудиофайл.", platformError);
     }
 
-    private static TrackWaveform AnalyzeOrRecord(Mp3PcmSource decoder, string? pcmPath, TrackWaveform? waveform,
+    private static TrackWaveform AnalyzeOrRecord(Mp3PcmSource decoder, PcmOutput? output, TrackWaveform? waveform,
         CancellationToken token, TrackRhythmTrace? trace = null, bool parallelKey = false)
     {
-        if (pcmPath is null) return TrackWaveform.Analyze(decoder, token, trace, parallelKey);
+        if (output is null) return TrackWaveform.Analyze(decoder, token, trace, parallelKey);
 
         long frames = 0;
-        using (var pcm = new FileStream(pcmPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024))
+        using (var pcm = output.Open())
         {
             var recording = PcmCache.Record(decoder, pcm);
             if (waveform is null) return TrackWaveform.Analyze(recording, token, trace, parallelKey);
 
-            var buffer = new float[4096 * PlaybackFormat.Channels];
+            var buffer = new float[4096 * CanonicalPcmFormat.Channels];
             while (true)
             {
                 token.ThrowIfCancellationRequested();
@@ -121,7 +103,7 @@ public sealed partial class TrackPreparation
         if (frames == waveform.TotalFrames) return waveform;
 
         // A different decoder can produce a different count of padded frames for the same MP3.
-        using var recorded = new CachedPcmSource(pcmPath, new DeckCursor(frames, 0));
+        using var recorded = PcmCache.Open(output.Path, frames);
         return TrackWaveform.Analyze(recorded, token, trace, parallelKey);
     }
 

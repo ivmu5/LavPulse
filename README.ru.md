@@ -196,7 +196,7 @@ flowchart TD
 
 Подробнее: [аудиотракт](docs/audio-pipeline.ru.md), [два потока](docs/parallel-track-analysis.ru.md), [музыкальный профиль](docs/music-analysis-profile.ru.md), [итерационный аудит](docs/iterative-audit.md).
 
-Слой приложения использует общую MAUI UI-основу; аудиоядро не зависит от MAUI и нативного UI. В `TrackPreparation.Decoding.cs` выделены декодирование и запись PCM, отдельно от импорта и метаданных. Замена делегата `TrackFile.CopyToAsync` учитывается обоими путями.
+Слой приложения использует общую MAUI UI-основу; аудиоядро не зависит от MAUI и нативного UI. [Модуль анализа закодированного аудио](src/Laveyana.Audio.Analysis.Encoded/MODULE.md) выделяет подготовку источника, метаданные, декодирование и необязательную запись PCM. Его `EncodedTrackAnalyzer.AnalyzeAsync` работает без Playback и PCM-кэша. Фасад `TrackPreparation` сохраняет владение кэшем воспроизведения и учитывает замену делегата `TrackFile.CopyToAsync`.
 
 ## Публичный API
 
