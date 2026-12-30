@@ -9,7 +9,7 @@ Streaming global and local major/minor key estimation from interleaved stereo fl
 - `Finish()`: returns a global key or null for insufficient evidence. No chord annotation; no reset.
 - `FinishLocal()`: finalizes the completed local windows and returns their frame spans; call at the end of the stream. Trailing incomplete windows and coverage beyond the bounded timeline remain unknown; caller handles omitted coverage.
 - Result types `TrackMusicalKey`, `MusicalMode`, `TrackKeySection` retain the legacy Playback namespace and are forwarded from the Playback assembly; no cache schema/version changes. `CamelotNumber` is exposed read-only alongside the existing display identity and remains excluded from JSON.
-- MixCompatibilityAnalyzer remains in Playback because it combines rhythm, local key and energy on a TrackWaveform.
+- Mix compatibility is implemented in Analysis.MusicProfile, with the TrackWaveform compatibility facade owned by Analysis.Pipeline and forwarded by Playback. Tonality owns the key estimator and local key results only.
 
 ## Local development
 

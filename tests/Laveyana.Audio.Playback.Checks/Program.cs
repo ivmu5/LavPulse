@@ -8,6 +8,12 @@ internal static partial class Program
 
     private static async Task Main(string[] args)
     {
+        if (args is ["--analysis-baseline", var baselinePlan, var baselineOutput])
+        {
+            try { await AnalysisBaselineReplay.RunAsync(baselinePlan, baselineOutput); }
+            catch (OperationCanceledException) { Environment.ExitCode = 130; }
+            return;
+        }
         if (args is ["--diagnostics-benchmark"])
         {
             await RunDiagnosticBenchmarkAsync();
@@ -85,6 +91,7 @@ internal static partial class Program
             CheckTemporalObservations();
             CheckRhythmSequenceGrid();
             await TrackPreparationChecks.RunAsync(directory);
+            await AnalysisBaselineReplay.CheckAsync(directory);
             await LocalTrackStoreChecks.RunAsync(directory);
             CheckAnalysisFeedbackWheel();
             await CheckTrackReportBundleAsync(directory);

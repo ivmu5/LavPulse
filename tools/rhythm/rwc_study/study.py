@@ -29,11 +29,18 @@ PHASE_OPTIONS = tuple((name, radius, smoothness, .10)
 RANK_LIMITS = (True, False)
 
 
-def f1_counts(reference, grid, ms):
-    actual = reference.tolist()
-    predicted = (grid / RATE).tolist()
+def f1_counts(reference, grid, ms, *, reference_frames=None):
+    # Preserve the archived RWC seconds-domain results. Fresh canonical-frame
+    # annotations use integer arithmetic so an exact tolerance edge is inclusive.
+    if reference_frames is None:
+        actual = reference.tolist()
+        predicted = (grid / RATE).tolist()
+        threshold = ms / 1000
+    else:
+        actual = reference_frames.tolist()
+        predicted = grid.tolist()
+        threshold = ms * RATE // 1000
     i = j = hits = 0
-    threshold = ms / 1000
     while i < len(actual) and j < len(predicted):
         delta = predicted[j] - actual[i]
         if delta < -threshold:
@@ -135,11 +142,12 @@ def local_tempos(x, centers):
     return np.array([60/np.median(steps[a:b]) if b-a>=4 else np.nan for a,b in zip(left,right,strict=True)])
 
 
-def measure(track, grid, ref_tempo, centers):
+def measure(track, grid, ref_tempo, centers, *, reference_frames=None):
     ref = track["reference"]
     time = grid / RATE
-    counts = [f1_counts(ref, grid, ms) for ms in TOLS]
-    residuals = -timing_errors(grid, np.rint(ref*RATE).astype(np.int64), 70*RATE//1000) / (RATE/1000)
+    counts = [f1_counts(ref, grid, ms, reference_frames=reference_frames) for ms in TOLS]
+    frame_ref = np.rint(ref*RATE).astype(np.int64) if reference_frames is None else reference_frames
+    residuals = -timing_errors(grid, frame_ref, 70*RATE//1000) / (RATE/1000)
     # Standard continuity with the usual 5 s start trim. F1 above covers the entire track.
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=".*beats are empty.*")
@@ -164,18 +172,26 @@ def aggregate(rows, residuals=None):
     hit, ref, pred = total.T
     p = np.divide(hit, pred, where=pred>0, out=np.zeros(len(TOLS)))
     f1mean = np.mean(2*counts[:, :, 0]/(counts[:, :, 1]+counts[:, :, 2]), axis=0)
+    macro_precision = np.divide(counts[:, :, 0], counts[:, :, 2], where=counts[:, :, 2]>0,
+                                out=np.zeros(counts.shape[:2])).mean(axis=0)
+    macro_recall = np.divide(counts[:, :, 0], counts[:, :, 1], where=counts[:, :, 1]>0,
+                             out=np.zeros(counts.shape[:2])).mean(axis=0)
     bpm_ratios = [r["bpm"]/r["reference_bpm"] for r in rows if r["bpm"] is not None]
     tempo_acc1 = np.count_nonzero(np.abs(np.array(bpm_ratios)-1)<=.04)
     tempo_acc2 = sum(any(abs(x/y-1)<=.04 for y in (1/3, .5, 1, 2, 3)) for x in bpm_ratios)
+    # Keep historical acc2 (including triple meter) unchanged; octave-only is distinct.
+    tempo_octave = sum(any(abs(x/y-1)<=.04 for y in (.5, 1, 2)) for x in bpm_ratios)
     errors = np.asarray(bpm_ratios)
     metric = {str(mult): int(np.count_nonzero(abs(errors/mult-1)<=.04)) for mult in (.5, 2, 1/3, 3)}
     a, b, c = np.array([r["local_tempo"] for r in rows]).sum(axis=0)
     result = {
-        "n": len(rows), "scores": {ms: {"macro_f1": f1mean[i], "micro_f1": f1(tuple(total[i])),
+        "n": len(rows), "scores": {ms: {"macro_f1": f1mean[i], "macro_precision": macro_precision[i],
+                                        "macro_recall": macro_recall[i], "micro_f1": f1(tuple(total[i])),
                                         "micro_precision": p[i], "micro_recall": hit[i]/ref[i]}
                                   for i,ms in enumerate(TOLS)},
         "tempo_with_estimate": len(bpm_ratios), "tempo_acc1": tempo_acc1/len(rows),
-        "tempo_acc2": tempo_acc2/len(rows), "tempo_met_level_counts": metric,
+        "tempo_acc2": tempo_acc2/len(rows), "tempo_acc_octave": tempo_octave/len(rows),
+        "tempo_met_level_counts": metric,
         "mean_span": float(np.mean([r["span"] for r in rows])),
         "mean_continuity": np.mean([r["continuity"] for r in rows], axis=0).tolist(),
         "local_tempo_acc1": float(a/c) if c else None, "local_tempo_available": float(b/c) if c else None,
@@ -188,6 +204,7 @@ def aggregate(rows, residuals=None):
             "signed_mean": float(np.mean(delta)), "signed_median": float(np.median(delta)),
             "mean_abs": float(np.mean(abs(delta))), "median_abs": float(np.median(abs(delta))),
             "p95_abs": float(np.quantile(abs(delta), .95)),
+            "p99_abs": float(np.quantile(abs(delta), .99)),
             "signed_hist": np.histogram(delta, bins=(-np.inf,-60,-40,-20,0,20,40,60,np.inf))[0].tolist(),
         } if len(delta) else None
     return result
