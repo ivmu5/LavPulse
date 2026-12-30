@@ -1,54 +1,32 @@
-using Laveyana.Audio.Metadata;
+using Laveyana.Audio.Analysis.Encoded;
 
 namespace Laveyana.Audio.Playback;
 
 /// <summary>Prepares seekable PCM and a display waveform from supported audio.</summary>
-public sealed partial class TrackPreparation(string cacheDirectory)
+public sealed class TrackPreparation
 {
-    private readonly Func<Stream, CancellationToken, IMp3SampleDecoder?>? _openPlatformDecoder;
+    private readonly string _cacheDirectory;
+    private readonly EncodedTrackAnalyzer _analyzer;
+
+    public TrackPreparation(string cacheDirectory)
+    {
+        _cacheDirectory = cacheDirectory;
+        _analyzer = new EncodedTrackAnalyzer(cacheDirectory);
+    }
 
     internal TrackPreparation(string cacheDirectory, Func<Stream, CancellationToken, IMp3SampleDecoder?> openPlatformDecoder)
-        : this(cacheDirectory) => _openPlatformDecoder = openPlatformDecoder;
+    {
+        _cacheDirectory = cacheDirectory;
+        _analyzer = new EncodedTrackAnalyzer(cacheDirectory, openPlatformDecoder);
+    }
 
     /// <summary>Reads the display tags independently of PCM decoding and waveform analysis.</summary>
     public Task<TrackMetadata> ReadMetadataAsync(TrackFile file, CancellationToken token) =>
-        ReadMetadataAsync(file, token, null);
+        _analyzer.ReadMetadataAsync(file, token);
 
-    // Optional host admission applies only to synchronous tag parsing, not
-    // opening a provider stream or copying it asynchronously to a local file.
     internal Task<TrackMetadata> ReadMetadataAsync(TrackFile file, CancellationToken token,
-        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute) => Task.Run(async () =>
-    {
-        ArgumentNullException.ThrowIfNull(file);
-        token.ThrowIfCancellationRequested();
-        TrackMetadata metadata;
-        if (file.OpenCopySource is { } open)
-        {
-            await using var source = await open().ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            metadata = await ParseTagsAsync(file, source, token, acquireCompute).ConfigureAwait(false);
-        }
-        else
-        {
-            Directory.CreateDirectory(cacheDirectory);
-            string path = Path.Combine(cacheDirectory, $"lavpulse-tags-{Guid.NewGuid():N}{TrackFile.StorageExtension(file.Name)}");
-            await using var source = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
-                64 * 1024, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-            await file.CopyToAsync(source, token).ConfigureAwait(false);
-            source.Position = 0;
-            metadata = await ParseTagsAsync(file, source, token, acquireCompute).ConfigureAwait(false);
-        }
-        token.ThrowIfCancellationRequested();
-        return metadata;
-    }, token);
-
-    private static async ValueTask<TrackMetadata> ParseTagsAsync(TrackFile file, Stream source,
-        CancellationToken token, Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute)
-    {
-        using var lease = acquireCompute is null ? null : await acquireCompute(token).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        return ReadTags(file, source);
-    }
+        Func<CancellationToken, ValueTask<IDisposable>>? acquireCompute) =>
+        _analyzer.ReadMetadataAsync(file, token, acquireCompute);
 
     /// <summary>Imports one track and removes temporary files if decoding fails or is cancelled.</summary>
     public Task<CachedTrack> ImportAsync(TrackFile file, CancellationToken token) =>
@@ -63,36 +41,19 @@ public sealed partial class TrackPreparation(string cacheDirectory)
     {
         ArgumentNullException.ThrowIfNull(file);
         if (!TrackFile.IsSupportedAudio(file.Name))
-        {
             throw new InvalidDataException("Формат файла не поддерживается на этой платформе.");
-        }
-
         token.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(cacheDirectory);
-        string prefix = Path.Combine(cacheDirectory, $"lavpulse-{Guid.NewGuid():N}");
-        string pcmPath = prefix + ".pcm";
+        Directory.CreateDirectory(_cacheDirectory);
+        string pcmPath = Path.Combine(_cacheDirectory, $"lavpulse-{Guid.NewGuid():N}.pcm");
+
+        // The encoded analyzer owns partial output until success. Only then
+        // does Playback assume responsibility for the new cache file.
+        var prepared = await _analyzer.PrepareAsync(file, pcmPath, metadata, analysis, token, parallelKey)
+            .ConfigureAwait(false);
         try
         {
-            var track = await Task.Run(async () =>
-            {
-                await using var direct = file.OpenCopySource is { } open ? await open().ConfigureAwait(false) : null;
-                token.ThrowIfCancellationRequested();
-                if (direct is not null && CanAnalyzeInPlace(direct) &&
-                    (direct is FileStream || TrackFile.IsMp3(file.Name) ||
-                     Path.GetExtension(file.Name).ToLowerInvariant() is ".wav" or ".ogg" or ".oga"))
-                {
-                    return Decode(direct, file, pcmPath, metadata, analysis, token, parallelKey);
-                }
-
-                await using var copy = new FileStream(prefix + TrackFile.StorageExtension(file.Name), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
-                    64 * 1024, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-                if (direct is not null) await direct.CopyToAsync(copy, token).ConfigureAwait(false);
-                else await file.CopyToAsync(copy, token).ConfigureAwait(false);
-                copy.Position = 0;
-                return Decode(copy, file, pcmPath, metadata, analysis, token, parallelKey);
-            }, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            return track;
+            return new CachedTrack(file.Name, pcmPath, prepared.Waveform, prepared.Metadata, prepared.Info);
         }
         catch
         {
@@ -103,25 +64,14 @@ public sealed partial class TrackPreparation(string cacheDirectory)
 
     /// <summary>Scans a locally imported track without producing a PCM file.</summary>
     internal Task<(TrackWaveform Waveform, TrackAudioInfo? Info)> AnalyzeAsync(string path, CancellationToken token, bool parallelKey = false) =>
-        Task.Run(() =>
-        {
-            using var source = File.OpenRead(path);
-            var decoded = DecodeWaveform(source, Path.GetExtension(path), null, null, token, parallelKey: parallelKey);
-            return (decoded.Waveform, TrackFile.IsMp3(path) ? AudioMetadataReader.ReadMp3AudioInfo(source, token) : decoded.Info);
-        }, token);
+        _analyzer.AnalyzePathAsync(path, token, parallelKey: parallelKey);
 
-    /// <summary>Reanalyzes an explicitly reported MP3 with full diagnostic trace,
+    /// <summary>Reanalyzes an explicitly reported track with full diagnostic trace,
     /// without creating PCM files, changing cached analysis or altering playback.</summary>
-    internal Task<TrackDiagnosticSnapshot> AnalyzeDiagnosticAsync(string path, CancellationToken token) =>
-        Task.Run(() =>
-        {
-            using var source = File.OpenRead(path);
-            var trace = new TrackRhythmTrace();
-            var decoded = DecodeWaveform(source, Path.GetExtension(path), null, null, token, trace);
-            return new TrackDiagnosticSnapshot(decoded.Waveform,
-                TrackFile.IsMp3(path) ? AudioMetadataReader.ReadMp3AudioInfo(source, token) : decoded.Info, trace);
-        }, token);
-
-    private static TrackMetadata ReadTags(TrackFile file, Stream source)
-        => AudioMetadataReader.ReadDisplayTags(source, file.Name);
+    internal async Task<TrackDiagnosticSnapshot> AnalyzeDiagnosticAsync(string path, CancellationToken token)
+    {
+        var trace = new TrackRhythmTrace();
+        var decoded = await _analyzer.AnalyzePathAsync(path, token, trace).ConfigureAwait(false);
+        return new TrackDiagnosticSnapshot(decoded.Waveform, decoded.Info, trace);
+    }
 }

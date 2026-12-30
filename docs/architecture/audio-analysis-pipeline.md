@@ -48,3 +48,20 @@ Keep file/cache ownership and cancellation explicit; allow independent callers
 to analyze an encoded source without creating a playback session or PCM cache.
 Adapt Playback's existing TrackPreparation/CachedTrack facade without changing
 public or persistent contracts unless required and separately planned.
+
+### 16B extraction contract
+
+- Introduce `Laveyana.Audio.Analysis.Encoded` for encoded-source staging, metadata,
+  decoder selection/fallback and reuse of the canonical PCM pipeline. Managed
+  callers can analyze a `TrackFile` without Playback or a PCM cache.
+- Keep optional PCM file creation as an internal preparation operation;
+  use the existing raw Caching helpers rather than duplicate recording or
+  reading. Track exclusive output ownership on creation and discard only
+  that output on failure. Transfer ownership only after source disposal and
+  cancellation checks. Preserve frame-count mismatch reanalysis.
+- Preserve the Playback `TrackPreparation` façade and all existing public
+  entry points, native decoder factory, report snapshot and cache format.
+  No version or package changes. Register independent checks and run existing
+  Playback integration checks; platform acceptance is a separate requirement.
+
+See [the encoded analysis module contract](../../src/Laveyana.Audio.Analysis.Encoded/MODULE.md).
