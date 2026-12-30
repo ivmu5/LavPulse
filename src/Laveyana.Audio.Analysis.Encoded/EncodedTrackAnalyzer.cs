@@ -32,10 +32,7 @@ public sealed partial class EncodedTrackAnalyzer(string stagingDirectory)
         }
         else
         {
-            Directory.CreateDirectory(stagingDirectory);
-            string path = Path.Combine(stagingDirectory, $"lavpulse-tags-{Guid.NewGuid():N}{TrackFile.StorageExtension(file.Name)}");
-            await using var source = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
-                64 * 1024, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+            await using var source = CreateStagingFile(file, "lavpulse-tags-");
             await file.CopyToAsync(source, token).ConfigureAwait(false);
             source.Position = 0;
             metadata = await ParseTagsAsync(file, source, token, acquireCompute).ConfigureAwait(false);
@@ -123,12 +120,27 @@ public sealed partial class EncodedTrackAnalyzer(string stagingDirectory)
         return (decoded.Waveform, info);
     }
 
-    private static void ValidateFile(TrackFile file, CancellationToken token)
+    internal void ValidateFile(TrackFile file, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(file);
         if (!TrackFile.IsSupportedAudio(file.Name))
             throw new InvalidDataException("Формат файла не поддерживается на этой платформе.");
         token.ThrowIfCancellationRequested();
+        // A standalone analyzer has no platform decoder. Do not fetch or stage
+        // a native-only file that cannot be decoded by the managed backends.
+        if (_openPlatformDecoder is null && !IsManagedExtension(Path.GetExtension(file.Name)))
+            throw new InvalidDataException("Системный декодер не поддерживает этот аудиофайл.");
+    }
+
+    private static bool IsManagedExtension(string? extension) =>
+        extension?.ToLowerInvariant() is ".mp3" or ".wav" or ".ogg" or ".oga";
+
+    private FileStream CreateStagingFile(TrackFile file, string prefix)
+    {
+        Directory.CreateDirectory(stagingDirectory);
+        string path = Path.Combine(stagingDirectory, $"{prefix}{Guid.NewGuid():N}{TrackFile.StorageExtension(file.Name)}");
+        return new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+            64 * 1024, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
     }
 
     private Task<T> WithSourceAsync<T>(TrackFile file, Func<Stream, T> analyze, CancellationToken token) =>
@@ -138,17 +150,12 @@ public sealed partial class EncodedTrackAnalyzer(string stagingDirectory)
             await using var direct = file.OpenCopySource is { } open ? await open().ConfigureAwait(false) : null;
             token.ThrowIfCancellationRequested();
             if (direct is not null && CanAnalyzeInPlace(direct) &&
-                (direct is FileStream || TrackFile.IsMp3(file.Name) ||
-                 Path.GetExtension(file.Name).ToLowerInvariant() is ".wav" or ".ogg" or ".oga"))
+                (direct is FileStream || IsManagedExtension(Path.GetExtension(file.Name))))
             {
                 return analyze(direct);
             }
 
-            Directory.CreateDirectory(stagingDirectory);
-            string prefix = Path.Combine(stagingDirectory, $"lavpulse-{Guid.NewGuid():N}");
-            await using var copy = new FileStream(prefix + TrackFile.StorageExtension(file.Name),
-                FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 64 * 1024,
-                FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+            await using var copy = CreateStagingFile(file, "lavpulse-");
             if (direct is not null) await direct.CopyToAsync(copy, token).ConfigureAwait(false);
             else await file.CopyToAsync(copy, token).ConfigureAwait(false);
             copy.Position = 0;

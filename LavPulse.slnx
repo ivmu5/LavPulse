@@ -29,6 +29,7 @@
     </Project>
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Laveyana.Audio.Checks/Laveyana.Audio.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Analysis.Encoded.Checks/Laveyana.Audio.Analysis.Encoded.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Analysis.Pipeline.Checks/Laveyana.Audio.Analysis.Pipeline.Checks.csproj" />
     <Project Path="tests/Laveyana.Audio.Analysis.Scheduling.Checks/Laveyana.Audio.Analysis.Scheduling.Checks.csproj" />

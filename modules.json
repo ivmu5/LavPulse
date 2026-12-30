@@ -2,6 +2,42 @@
   "schemaVersion": 1,
   "modules": [
     {
+      "id": "audio.core",
+      "assembly": "Laveyana.Audio",
+      "roots": [
+        "src/Laveyana.Audio",
+        "tests/Laveyana.Audio.Checks"
+      ],
+      "contract": "src/Laveyana.Audio/MODULE.md",
+      "dependencies": [],
+      "consumers": [
+        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj",
+        "src/Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj",
+        "src/Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj",
+        "src/Laveyana.Audio.Analysis.Tonality/Laveyana.Audio.Analysis.Tonality.csproj",
+        "src/Laveyana.Audio.Caching/Laveyana.Audio.Caching.csproj",
+        "src/Laveyana.Audio.Decoding/Laveyana.Audio.Decoding.csproj",
+        "src/Laveyana.Audio.Playback.Telemetry/Laveyana.Audio.Playback.Telemetry.csproj",
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Processing.Equalizer/Laveyana.Audio.Processing.Equalizer.csproj",
+        "src/Laveyana.Audio.Processing.Transitions/Laveyana.Audio.Processing.Transitions.csproj",
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj"
+      ],
+      "relatedFiles": [
+        "src/Laveyana.Audio.Playback/Session/PlaybackFormat.cs"
+      ],
+      "diagnosticTags": [
+        "canonical PCM",
+        "PCM16",
+        "mixer",
+        "master spectrum",
+        "FFT"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
       "id": "audio.analysis.loudness",
       "assembly": "Laveyana.Audio.Analysis.Loudness",
       "roots": [
@@ -11,8 +47,9 @@
       "contract": "src/Laveyana.Audio.Analysis.Loudness/MODULE.md",
       "dependencies": [],
       "consumers": [
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
-        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
+        "src/Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj",
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
       ],
       "diagnosticTags": [
         "loudness",
@@ -36,9 +73,10 @@
         "src/Laveyana.Audio/Laveyana.Audio.csproj"
       ],
       "consumers": [
-        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
+        "src/Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
-        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj"
       ],
       "diagnosticTags": [
         "musical key",
@@ -61,9 +99,10 @@
       "contract": "src/Laveyana.Audio.Analysis.Waveform/MODULE.md",
       "dependencies": [],
       "consumers": [
-        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
+        "src/Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
-        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj"
       ],
       "diagnosticTags": [
         "waveform",
@@ -87,10 +126,11 @@
         "src/Laveyana.Audio/Laveyana.Audio.csproj"
       ],
       "consumers": [
-        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj",
+        "src/Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj",
         "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj",
-        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj"
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj"
       ],
       "relatedFiles": [
         "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmContinuityChecks.cs",
@@ -126,8 +166,8 @@
         "src/Laveyana.Audio/Laveyana.Audio.csproj"
       ],
       "consumers": [
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
-        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj"
+        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj",
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
       ],
       "diagnosticTags": [
         "MP3",
@@ -158,8 +198,8 @@
         "src/Laveyana.Audio/Laveyana.Audio.csproj"
       ],
       "consumers": [
-        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
-        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj"
+        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj",
+        "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj"
       ],
       "relatedFiles": [
         "src/Laveyana.Audio/CanonicalPcmFormat.cs",
@@ -188,9 +228,10 @@
       "contract": "src/Laveyana.Audio.Metadata/MODULE.md",
       "dependencies": [],
       "consumers": [
-        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
+        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj",
+        "src/Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
-        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj"
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj"
       ],
       "relatedFiles": [
         "src/Laveyana.Audio.Playback/Tracks/TrackPreparation.cs",
@@ -226,9 +267,9 @@
         "src/Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj"
       ],
       "consumers": [
-        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
-        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj"
       ],
       "relatedFiles": [
         "src/Laveyana.Audio.Analysis.Pipeline/MusicProfileAdapter.cs",
@@ -259,12 +300,14 @@
       "contract": "src/Laveyana.Audio.Analysis.Diagnostics/MODULE.md",
       "dependencies": [],
       "consumers": [
+        "samples/LavPulse/LavPulse.Android.csproj",
+        "samples/LavPulse/LavPulse.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
         "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
-        "samples/LavPulse/LavPulse.App.props",
         "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj",
-        "tools/rhythm-traces/LavPulse.TraceCsv.csproj",
-        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj"
+        "tools/benchmark/LavPulse.Benchmarks.csproj",
+        "tools/rhythm-traces/LavPulse.TraceCsv.csproj"
       ],
       "relatedFiles": [
         "src/Laveyana.Audio.Playback/Analysis/TrackAnalysisRunCapture.cs",
@@ -274,7 +317,8 @@
         "tests/Laveyana.Audio.Playback.Checks/Checks/RhythmReportReplay.cs",
         "tools/rhythm-traces/Program.cs",
         "tools/rhythm-traces/trace_blocks.py",
-        "tools/rhythm-traces/trace_csv.py"
+        "tools/rhythm-traces/trace_csv.py",
+        "samples/LavPulse/LavPulse.App.props"
       ],
       "diagnosticTags": [
         "LPTR",
@@ -408,9 +452,10 @@
         "src/Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj"
       ],
       "consumers": [
+        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj",
+        "src/Laveyana.Audio.Analysis.Scheduling/Laveyana.Audio.Analysis.Scheduling.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
-        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj",
-        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj"
+        "src/Laveyana.Audio.Storage/Laveyana.Audio.Storage.csproj"
       ],
       "relatedFiles": [
         "src/Laveyana.Audio.Storage/TrackCatalogStore.cs",
@@ -452,8 +497,8 @@
         "src/Laveyana.Audio.Analysis.Waveform/Laveyana.Audio.Analysis.Waveform.csproj"
       ],
       "consumers": [
-        "samples/LavPulse/LavPulse.csproj",
         "samples/LavPulse/LavPulse.Android.csproj",
+        "samples/LavPulse/LavPulse.csproj",
         "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj"
       ],
       "relatedFiles": [
@@ -507,8 +552,9 @@
         "src/Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj"
       ],
       "consumers": [
-        "samples/LavPulse/LavPulse.csproj",
         "samples/LavPulse/LavPulse.Android.csproj",
+        "samples/LavPulse/LavPulse.csproj",
+        "src/LavPulse.Controls/LavPulse.Controls.Android.csproj",
         "src/LavPulse.Controls/LavPulse.Controls.csproj",
         "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj"
       ],
@@ -559,10 +605,10 @@
         "src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj"
       ],
       "consumers": [
+        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj",
         "src/Laveyana.Audio.Playback/Laveyana.Audio.Playback.csproj",
         "tests/Laveyana.Audio.Playback.Checks/Laveyana.Audio.Playback.Checks.csproj",
-        "tools/benchmark/LavPulse.Benchmarks.csproj",
-        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj"
+        "tools/benchmark/LavPulse.Benchmarks.csproj"
       ],
       "relatedFiles": [
         "src/Laveyana.Audio/Mixing/PcmNormalization.cs",
@@ -626,6 +672,54 @@
         "cancellation"
       ],
       "check": "dotnet run --project tests/Laveyana.Audio.Analysis.Encoded.Checks -c Release",
+      "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
+    },
+    {
+      "id": "audio.playback",
+      "assembly": "Laveyana.Audio.Playback",
+      "roots": [
+        "src/Laveyana.Audio.Playback",
+        "tests/Laveyana.Audio.Playback.Checks"
+      ],
+      "contract": "src/Laveyana.Audio.Playback/MODULE.md",
+      "dependencies": [
+        "src/Laveyana.Audio/Laveyana.Audio.csproj",
+        "src/Laveyana.Audio.Analysis.Encoded/Laveyana.Audio.Analysis.Encoded.csproj",
+        "src/Laveyana.Audio.Analysis.Pipeline/Laveyana.Audio.Analysis.Pipeline.csproj",
+        "src/Laveyana.Audio.Analysis.Loudness/Laveyana.Audio.Analysis.Loudness.csproj",
+        "src/Laveyana.Audio.Analysis.Tonality/Laveyana.Audio.Analysis.Tonality.csproj",
+        "src/Laveyana.Audio.Analysis.Waveform/Laveyana.Audio.Analysis.Waveform.csproj",
+        "src/Laveyana.Audio.Analysis.Rhythm/Laveyana.Audio.Analysis.Rhythm.csproj",
+        "src/Laveyana.Audio.Decoding/Laveyana.Audio.Decoding.csproj",
+        "src/Laveyana.Audio.Caching/Laveyana.Audio.Caching.csproj",
+        "src/Laveyana.Audio.Metadata/Laveyana.Audio.Metadata.csproj",
+        "src/Laveyana.Audio.Analysis.MusicProfile/Laveyana.Audio.Analysis.MusicProfile.csproj",
+        "src/Laveyana.Audio.Analysis.Diagnostics/Laveyana.Audio.Analysis.Diagnostics.csproj",
+        "src/Laveyana.Audio.Processing.Equalizer/Laveyana.Audio.Processing.Equalizer.csproj",
+        "src/Laveyana.Audio.Processing.Transitions/Laveyana.Audio.Processing.Transitions.csproj",
+        "src/Laveyana.Audio.Playback.Telemetry/Laveyana.Audio.Playback.Telemetry.csproj",
+        "src/Laveyana.Audio.Catalog/Laveyana.Audio.Catalog.csproj"
+      ],
+      "consumers": [
+        "samples/LavPulse/LavPulse.Android.csproj",
+        "samples/LavPulse/LavPulse.csproj",
+        "src/LavPulse.Controls/LavPulse.Controls.Android.csproj",
+        "src/LavPulse.Controls/LavPulse.Controls.csproj",
+        "tools/benchmark/LavPulse.Benchmarks.csproj"
+      ],
+      "relatedFiles": [
+        "samples/LavPulse/LavPulse.App.props",
+        "src/LavPulse.Controls/LavPulse.Controls.props",
+        "docs/architecture/audio-analysis-pipeline.md"
+      ],
+      "diagnosticTags": [
+        "playback session",
+        "queue render",
+        "PCM cache ownership",
+        "transport",
+        "legacy type forwarding"
+      ],
+      "check": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release",
       "consumerCheck": "dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release"
     }
   ]

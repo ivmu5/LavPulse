@@ -39,10 +39,7 @@ public sealed class TrackPreparation
     internal async Task<CachedTrack> ImportAsync(TrackFile file, TrackMetadata? metadata,
         (TrackWaveform Waveform, TrackAudioInfo? Info)? analysis, CancellationToken token, bool parallelKey = false)
     {
-        ArgumentNullException.ThrowIfNull(file);
-        if (!TrackFile.IsSupportedAudio(file.Name))
-            throw new InvalidDataException("Формат файла не поддерживается на этой платформе.");
-        token.ThrowIfCancellationRequested();
+        _analyzer.ValidateFile(file, token);
         Directory.CreateDirectory(_cacheDirectory);
         string pcmPath = Path.Combine(_cacheDirectory, $"lavpulse-{Guid.NewGuid():N}.pcm");
 
