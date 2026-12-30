@@ -7,7 +7,7 @@ BPM, confirmed and predicted beat positions, onset detection, local tempo/phase,
 - `RhythmAnalyzer.AnalyzeEnergy(IReadOnlyList<RhythmEnergy>, framesPerHop, totalFrames, CancellationToken)`: accepts averaged low/mid/high band energy in canonical 48 kHz PCM coordinates (100 Hz / 480 frames per hop recommended). Positional length must match ceil(totalFrames / framesPerHop). Does not decode PCM or calculate spectral hypotheses by itself; that orchestration lives in Analysis.Pipeline.
 - `RhythmAnalyzer.IsValid`: validates result coordinates, limits, confidence and section/prediction consistency. Confirmed beats and unverified predictions are distinct. Do not treat predicted beats or metric hypotheses as confirmed mixing beats.
 - Legacy result types retain their `Laveyana.Audio.Playback` namespace; six public types are forwarded by Playback. `RhythmEnergy` is now public for independent callers. Legacy `TrackRhythmAnalyzer` remains a facade (including saved waveform conversion), now owned by Analysis.Pipeline and forwarded by Playback. Report schema/version and cache representation are unchanged.
-- `GlobalUsings.cs` maps the former sample rate name to the canonical core PCM format while preserving source compatibility with pending BeatGrid work. Remove the alias only after reconciling pending changes.
+- `GlobalUsings.cs` maps the former sample rate name to the canonical core PCM format while preserving source compatibility. It does not create a Playback assembly dependency.
 - Diagnostics remain opt-in. The PCM pipeline can populate the internal trace; TrackDiagnosticSnapshot (ties together waveform, media info and trace) stays in Playback for the encoded-file boundary.
 
 ## Local development
@@ -23,6 +23,6 @@ Autonomous tests (no Playback, MAUI or codecs):
 ```sh
 dotnet run --project tests/Laveyana.Audio.Analysis.Rhythm.Checks -c Release
 ```
-The standalone project links the existing four pure rhythm test files in the Playback check directory (not duplicates), plus the extracted high-resolution energy tests. This preserves current test paths while #335 is open.
+The standalone project links the existing four pure rhythm test files in the Playback check directory (not duplicates), plus the extracted high-resolution energy tests. This preserves the existing shared test paths.
 
-For shared consumer contracts also run `dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release`. Existing PCM, report, cache, variable tempo and parallel analysis tests are retained. Native performance and real-track acceptance require separate validation. Important: baseline relocation does not incorporate pending algorithm improvements from #335; reconcile that PR's relocated source paths before merging either set.
+For shared consumer contracts also run `dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release`. Existing PCM, report, cache, variable tempo and parallel analysis tests are retained. Native performance and real-track acceptance require separate validation. The separate BeatGrid refinement PR #335 has been merged; this note does not establish real-track accuracy or platform acceptance.

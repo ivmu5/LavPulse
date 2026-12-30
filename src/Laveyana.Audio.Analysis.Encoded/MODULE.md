@@ -11,7 +11,8 @@ scheduling or UI dependency; the existing LavPulse product license applies.
   produces the existing `TrackWaveform` and native `TrackAudioInfo` without
   creating a PCM file or a playback session. Managed MP3, WAV and Ogg/Vorbis
   are portable; the existing internal host decoder hook supports native
-  formats and retries managed MP3/Ogg after `InvalidDataException`.
+  formats and retries managed MP3/Ogg after `InvalidDataException`. Native-only
+  selections are rejected before opening or staging when no platform hook is supplied.
 - Seekable supported streams are analyzed in place. Non-seekable streams,
   native-format streams requiring a file, and custom `CopyToAsync` selections
   use an exclusively created encoded staging file deleted on close, including

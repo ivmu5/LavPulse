@@ -15,6 +15,20 @@ try
 
     string staging = Path.Combine(directory, "staging");
     var analyzer = new EncodedTrackAnalyzer(staging);
+    var unavailable = TrackFile.FromStream("unavailable.flac", () =>
+        throw new InvalidOperationException("Unsupported native-only selection was opened."));
+    await ExpectAsync<InvalidDataException>(() => analyzer.AnalyzeAsync(unavailable));
+    Require(!Directory.Exists(staging), "Unsupported native-only selection created a staging directory.");
+
+    using (var preCanceled = new CancellationTokenSource())
+    {
+        preCanceled.Cancel();
+        var neverOpen = TrackFile.FromStream("cancel.wav", () =>
+            throw new InvalidOperationException("Pre-cancelled selection was opened."));
+        await ExpectAsync<OperationCanceledException>(() => analyzer.AnalyzeAsync(neverOpen, preCanceled.Token));
+        Require(!Directory.Exists(staging), "Pre-cancelled selection created a staging directory.");
+    }
+
     byte[] wave = CreateWave();
     MemoryStream? opened = null;
     var file = TrackFile.FromStream("tone.WAV", () => Task.FromResult<Stream>(opened = new MemoryStream(wave)));
