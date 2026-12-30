@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 from rwc_study.models import HOP, candidate_features, evidence, phase_refine
 from rwc_study.partition import partition
-from rwc_study.study import f1_counts
+from rwc_study.study import aggregate, f1_counts, TOLS
 
 
 class RwcStudyTests(unittest.TestCase):
@@ -65,6 +65,28 @@ RWC_R003;R;Separate;F;
             self.assertEqual(split, partition(rows[::-1], catalog))
         self.assertEqual(len({split[key] for key in ids[:-1]}), 1)
         self.assertNotEqual(split[ids[0]][1], split[ids[-1]][1])
+
+    def test_baseline_metrics_distinguish_octaves_and_triples(self):
+        def track(bpm, counts):
+            return dict(bpm=bpm, reference_bpm=120, counts=[counts]*len(TOLS),
+                        span=1, continuity=[0]*4, local_tempo=[0, 0, 0], local_logerr=0)
+        rows = [track(120, (2, 4, 2)), track(60, (1, 2, 2)),
+                track(40, (1, 2, 4)), track(None, (0, 4, 0))]
+        summary = aggregate(rows, [np.array([0., 10., 20., 30.])])
+        self.assertAlmostEqual(summary["tempo_acc1"], .25)
+        self.assertAlmostEqual(summary["tempo_acc_octave"], .5)
+        self.assertAlmostEqual(summary["tempo_acc2"], .75)
+        self.assertAlmostEqual(summary["scores"][70]["macro_precision"], .4375)
+        self.assertAlmostEqual(summary["scores"][70]["macro_recall"], .375)
+        self.assertAlmostEqual(summary["phase_matched"]["p99_abs"], 29.7)
+
+    def test_fresh_frame_tolerance_boundary_is_inclusive(self):
+        ref = np.array([48000], dtype=np.int64)
+        for ms in (20, 70):
+            step = 48000*ms//1000
+            self.assertEqual(f1_counts(ref/48000, ref+step, ms, reference_frames=ref), (1, 1, 1))
+            self.assertEqual(f1_counts(ref/48000, ref+step+1, ms, reference_frames=ref), (0, 1, 1))
+            self.assertEqual(f1_counts(ref/48000, ref-step, ms, reference_frames=ref), (1, 1, 1))
 
     def test_tolerances_keep_the_same_prediction_denominator(self):
         reference = np.array([.5, 1, 1.5])
