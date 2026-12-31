@@ -24,9 +24,42 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
     {
         public Voice? Current, Next;
         public int FadeLength, CrossfadeFrames;
-        public bool Manual, AutoMix, RepeatOne, QueueEnabled, Disposed, NormalizeLoudness;
+        public bool Manual, AutoMix, IntelligentAutoMix, RepeatOne, QueueEnabled, Disposed, NormalizeLoudness;
+        public IntelligentAutoMixPlan? TransitionPlan;
         public double Speed;
         public long? SeekFrame;
+    }
+
+    private sealed class PlanPreparation
+    {
+        private CachedTrack? _outgoing, _incoming;
+        private TrackBeatGrid? _outGrid, _inGrid;
+        private int _maximum;
+        private IntelligentAutoMixPlan? _plan;
+
+        public IntelligentAutoMixPlan? Get(CachedTrack outgoing, CachedTrack incoming, int maximum)
+        {
+            var outGrid = outgoing.EffectiveRhythm;
+            var inGrid = incoming.EffectiveRhythm;
+            if (ReferenceEquals(_outgoing, outgoing) && ReferenceEquals(_incoming, incoming) &&
+                ReferenceEquals(_outGrid, outGrid) && ReferenceEquals(_inGrid, inGrid) && _maximum == maximum)
+                return _plan;
+            _outgoing = outgoing;
+            _incoming = incoming;
+            _outGrid = outGrid;
+            _inGrid = inGrid;
+            _maximum = maximum;
+            _plan = IntelligentAutoMixPlanner.Plan(outgoing, incoming, outGrid, inGrid, maximum);
+            return _plan;
+        }
+    }
+
+    private static void PrepareTransition(ref State state, ref PlanPreparation? preparation)
+    {
+        state.TransitionPlan = state.IntelligentAutoMix && state.FadeLength == 0 &&
+            state.Current is { } current && state.Next is { } next
+            ? (preparation ??= new()).Get(current.Track, next.Track, state.CrossfadeFrames)
+            : null;
     }
 
     // A render lease prevents control CAS from replacing or disposing a voice
@@ -134,6 +167,10 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
     private const int RecoveryFrames = 128;
     private int _recovery, _fadePosition; // Render-owner only.
     private long _readyFrames, _replacedFrames, _starvedReads;
+    private long _alignedTransitions, _fallbackTransitions;
+
+    internal (long AlignedStarted, long FallbackStarted) IntelligentAutoMixCounts =>
+        (Interlocked.Read(ref _alignedTransitions), Interlocked.Read(ref _fallbackTransitions));
 
     internal PcmPrefetchStatistics PrefetchStatistics => new(Interlocked.Read(ref _readyFrames),
         Interlocked.Read(ref _replacedFrames), Interlocked.Read(ref _starvedReads));
@@ -202,6 +239,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
         if (!CanSetNext(initial, track, expectedCurrent)) return false;
         if (ReferenceEquals(initial.Next?.Track, track)) return true;
         Voice? replacement = track is null ? null : new Voice(track, Deck.A, pcmPrefetch);
+        PlanPreparation? preparation = null;
         try
         {
             while (true)
@@ -215,6 +253,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
                 var previous = state.Next;
                 state.Next = replacement;
                 state.Manual = false;
+                PrepareTransition(ref state, ref preparation);
                 if (!Publish(expected, state)) continue;
                 replacement = null;
                 previous?.Dispose();
@@ -251,6 +290,29 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
 
     public void SetLoudnessNormalization(bool enabled) => Edit(state => { state.NormalizeLoudness = enabled; return state; });
     public void SetAutoMix(bool enabled) => Edit(state => { state.AutoMix = enabled; return state; });
+    public void SetIntelligentAutoMix(bool enabled)
+    {
+        PlanPreparation? preparation = null;
+        Edit(state =>
+        {
+            if (state.IntelligentAutoMix == enabled) return null;
+            state.IntelligentAutoMix = enabled;
+            PrepareTransition(ref state, ref preparation);
+            return state;
+        });
+    }
+
+    public void RefreshIntelligentAutoMixPlan()
+    {
+        PlanPreparation? preparation = null;
+        Edit(state =>
+        {
+            if (!state.IntelligentAutoMix || state.FadeLength != 0 || state.Next is null) return null;
+            PrepareTransition(ref state, ref preparation);
+            return state;
+        });
+    }
+
     public void SetRepeatOne(bool enabled) => Edit(state => { state.RepeatOne = enabled; return state; });
     public void SetQueueEnabled(bool enabled) => Edit(state =>
     {
@@ -262,7 +324,15 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
     {
         ArgumentOutOfRangeException.ThrowIfNegative(milliseconds);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(milliseconds, 12000);
-        Edit(state => { state.CrossfadeFrames = PlaybackFormat.SampleRate * milliseconds / 1000; return state; });
+        int frames = PlaybackFormat.SampleRate * milliseconds / 1000;
+        PlanPreparation? preparation = null;
+        Edit(state =>
+        {
+            if (state.CrossfadeFrames == frames) return null;
+            state.CrossfadeFrames = frames;
+            PrepareTransition(ref state, ref preparation);
+            return state;
+        });
     }
 
     public bool TrySetSpeed(CachedTrack track, double rate)
@@ -342,9 +412,22 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
             if ((state.QueueEnabled || state.FadeLength > 0) && state.Next is { } next)
             {
                 bool waitingForIncoming = false;
-                if (state.FadeLength == 0 && (state.Manual || autoAdvance && remaining <= state.CrossfadeFrames))
+                int automaticFrames = state.CrossfadeFrames;
+                bool aligned = false;
+                // The render owner consumes only a precomputed, still-current
+                // decision. A seek past the boundary, speed change, revised
+                // rhythm or unready successor falls back to the original fade.
+                if (autoAdvance && !state.Manual && state.FadeLength == 0 && state.IntelligentAutoMix &&
+                    state.Speed == 1 && state.TransitionPlan is { } plan &&
+                    remaining >= plan.FadeFrames && plan.IsCurrent(current.Track, next.Track) &&
+                    next.Cursor.Position == 0 && next.Source.RemainingAtRate(1) > plan.FadeFrames)
                 {
-                    int length = (int)Math.Min(state.CrossfadeFrames,
+                    automaticFrames = plan.FadeFrames;
+                    aligned = true;
+                }
+                if (state.FadeLength == 0 && (state.Manual || autoAdvance && remaining <= automaticFrames))
+                {
+                    int length = (int)Math.Min(state.Manual ? state.CrossfadeFrames : automaticFrames,
                         Math.Min(remaining, Math.Max(0, next.Source.RemainingAtRate(1) - 1)));
                     if (!next.Source.ReadyFor(Math.Min(requested, Math.Max(1, length)), 1))
                     {
@@ -358,6 +441,13 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
                     }
                     else
                     {
+                        if (state.IntelligentAutoMix && autoAdvance && !state.Manual)
+                        {
+                            if (aligned && remaining == automaticFrames && length == automaticFrames)
+                                Interlocked.Increment(ref _alignedTransitions);
+                            else
+                                Interlocked.Increment(ref _fallbackTransitions);
+                        }
                         state.Manual = false;
                         if (length < 2)
                         {
@@ -394,7 +484,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
 
                 if (autoAdvance && !waitingForIncoming)
                 {
-                    requested = (int)Math.Min(requested, remaining - state.CrossfadeFrames);
+                    requested = (int)Math.Min(requested, remaining - automaticFrames);
                 }
             }
 
@@ -461,6 +551,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
         var previous = state.Current;
         state.Current = state.Next;
         state.Next = null;
+        state.TransitionPlan = null;
         state.FadeLength = 0;
         state.Speed = 1;
         state.SeekFrame = null;
@@ -478,6 +569,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
             var next = state.Next;
             state.Disposed = true;
             state.Current = state.Next = null;
+            state.TransitionPlan = null;
             state.Manual = false;
             state.SeekFrame = null;
             state.FadeLength = 0;
@@ -537,3 +629,4 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
         public void Dispose() => Source.Dispose();
     }
 }
+

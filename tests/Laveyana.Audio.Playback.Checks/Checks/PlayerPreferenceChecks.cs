@@ -30,6 +30,7 @@ internal static partial class Program
         CheckComputeBudgetPreferences();
         CheckNotificationTimeoutPreferences();
         CheckVisualDelayPreferences();
+        CheckIntelligentAutoMixPreferences();
         var store = new RecordingPreferences();
         var settings = new PlayerSettings { StorageDirectory = "Music", NotificationPosition = NotificationCorner.TopRight };
         PlayerPreferences.Save(settings, store);
@@ -69,6 +70,41 @@ internal static partial class Program
         Require(store.Writes.SequenceEqual(["equalizer-gain-2"]) && loaded.Enabled && loaded.GainAt(2) == 3,
             "Changing one EQ band rewrote the rest of the equalizer.");
         Console.WriteLine("OK: preferences write changes only, repair invalid values, and retry partial writes.");
+    }
+
+    private static void CheckIntelligentAutoMixPreferences()
+    {
+        const string key = "intelligent-automix";
+        var store = new RecordingPreferences();
+        var defaults = PlayerPreferences.Load(store);
+        Require(defaults.AutoMix && !defaults.IntelligentAutoMix,
+            "The intelligent transition opt-in changed legacy AutoMix defaults.");
+        store.Set("automix", false);
+        var migrated = PlayerPreferences.Load(store);
+        Require(!migrated.AutoMix && !migrated.IntelligentAutoMix && !store.ContainsKey(key),
+            "Reading legacy automix settings enabled intelligent transitions or mutated preferences.");
+
+        PlayerPreferences.Save(migrated, store);
+        store.Writes.Clear();
+        var optedIn = migrated with { IntelligentAutoMix = true };
+        PlayerPreferences.Save(optedIn, store);
+        Require(store.Writes.SequenceEqual([key]) && PlayerPreferences.Load(store) == optedIn,
+            "The intelligent transition preference did not persist independently.");
+
+        store.Writes.Clear();
+        var enabled = optedIn with { AutoMix = true };
+        PlayerPreferences.Save(enabled, store);
+        Require(store.Writes.SequenceEqual(["automix"]) && PlayerPreferences.Load(store) == enabled,
+            "Turning on AutoMix discarded the intelligent transition preference.");
+
+        store.Set(key, "damaged");
+        var repaired = PlayerPreferences.Load(store);
+        Require(repaired.AutoMix && !repaired.IntelligentAutoMix,
+            "Malformed intelligent transition preferences changed legacy AutoMix or opted in.");
+        store.Writes.Clear();
+        PlayerPreferences.Save(repaired, store);
+        Require(store.Writes.SequenceEqual([key]) && !store.Get(key, true),
+            "Saving did not repair just the malformed intelligent transition preference.");
     }
 
     private static void CheckNotificationTimeoutPreferences()
@@ -200,3 +236,4 @@ internal static partial class Program
     }
 }
 #endif
+

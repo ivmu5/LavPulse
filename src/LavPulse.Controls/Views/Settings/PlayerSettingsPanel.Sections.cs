@@ -77,7 +77,17 @@ public sealed partial class PlayerSettingsPanel
             _settings.FadeOutMilliseconds, value => _settings = _settings with { FadeOutMilliseconds = value });
         var crossfade = Number("Длительность перехода", "мс", new(0, 12000, defaults.CrossfadeMilliseconds, 100),
             _settings.CrossfadeMilliseconds, value => _settings = _settings with { CrossfadeMilliseconds = value });
-        var autoMix = Toggle("Автомикс", _settings.AutoMix, value => _settings = _settings with { AutoMix = value });
+        var intelligentAutoMix = Toggle("Интеллектуальный автомикс", _settings.IntelligentAutoMix,
+            value => _settings = _settings with { IntelligentAutoMix = value });
+        intelligentAutoMix.IsEnabled = _settings.AutoMix;
+        var autoMix = Toggle("Автомикс", _settings.AutoMix, value =>
+        {
+            _settings = _settings with { AutoMix = value };
+            intelligentAutoMix.IsEnabled = value;
+        });
+        var transitionHint = MixerStyle.Label("Эксперимент: при достаточных ритмических данных подбирает точку перехода, " +
+            "иначе используется обычный кроссфейд. Работает только при включённом автомиксе, без изменения темпа или высоты звука.",
+            11, MixerColor.Muted);
         var normalize = Toggle("Выравнивать громкость треков (LUFS)", _settings.NormalizeLoudness,
             value => _settings = _settings with { NormalizeLoudness = value });
         var loudnessHint = MixerStyle.Label("Цель −14 LUFS, усиление не более 6 дБ. " +
@@ -88,7 +98,7 @@ public sealed partial class PlayerSettingsPanel
             Children =
             {
                 Section("Плавное воспроизведение", Pair(fadeIn.Row, fadeOut.Row)),
-                Section("Переход между треками", autoMix, crossfade.Row),
+                Section("Переход между треками", autoMix, crossfade.Row, intelligentAutoMix, transitionHint),
                 Section("Громкость", normalize, loudnessHint)
             }
         };
@@ -442,3 +452,4 @@ public sealed partial class PlayerSettingsPanel
             ControlRow("Яркость по уровню сигнала", adaptive), brightnessOptions);
     }
 }
+

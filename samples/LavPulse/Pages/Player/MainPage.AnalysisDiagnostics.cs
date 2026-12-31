@@ -225,6 +225,8 @@ public sealed partial class MainPage
             string id = Path.GetFileNameWithoutExtension(path);
             bool updated = await Task.Run(() => _reports.SetAcceptedGridAsync(id, track, preview,
                 CancellationToken.None));
+            if (_closed) return;
+            if (updated) _playback.RefreshIntelligentAutoMixPlan();
             var saved = await _reports.ReadTrackAsync(id, CancellationToken.None);
             if (_closed) return;
             if (saved is not null) ShowAdaptiveGrid(track, saved);
@@ -403,6 +405,7 @@ public sealed partial class MainPage
             await Task.Run(() => _reports.ClearAsync(_lifetime.Token));
             if (!_closed)
             {
+                _playback.RefreshIntelligentAutoMixPlan();
                 _view.CurrentDeck.ClearBassTaps();
                 _view.IncomingDeck.ClearBassTaps();
             }
@@ -419,4 +422,5 @@ public sealed partial class MainPage
         }
     }
 }
+
 

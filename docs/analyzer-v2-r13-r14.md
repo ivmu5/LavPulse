@@ -29,3 +29,19 @@ The historical Windows archive `LavPulse_Diagnostics_20261231_022802.zip` record
 
 New C# regressions: stale same-duration preview, compatible serialized baseline, missing-waveform append, Auto fallback, median/outlier and timestamp outages, route switch/reset, gradual presentation delay with stalled output/short reports; queue-level no-rewind check. A separate Python model of the slew rule passed 100,000 randomized monotonic correction steps; this is not execution of the C# implementation. No local .NET SDK, so compilation and native validation are pending. Baseline CI success does not imply these new changes passed.
 
+
+
+
+## Opt-in intelligent automix
+
+Follow-up baseline: `34948ba35a33c3e25809981ca1d0726f220fdf66`. Previous fast CI run 52985018078 succeeded.
+
+The setting `IntelligentAutoMix` is separate from the existing `AutoMix`, persisted as `intelligent-automix` and false by default. It runs only for ordinary automatic transitions while the queue is enabled and repeat-one is off. Manual mix and existing crossfade behavior are not replaced.
+
+The control-path planner uses the current accepted-or-machine rhythm of both prepared tracks. It considers confirmed beats in one supported local region, requiring at least four paired beats, direct 1:1 timing (not octave-only similarity), local tempo difference at most 3.5%, maximum phase error 35 ms or 10% of the local period, and bounded mean error. No incoming intro is skipped, no outgoing tail cut, no pitch/speed change, and no new beat predictions are used. The configured overlap remains the maximum; eligible candidates can start no more than one second or one third of that overlap later. A full chosen fade reaches the outgoing PCM end. Missing/weak rhythm, conflicting known local key, incompatible tempo/phase, short/late intro or tail, inadequate overlap, stale accepted-grid references, a seek beyond the chosen boundary, and speed changes preserve the original time transition. Report-only previews do not affect the plan.
+
+Candidate ranking uses the existing local compatibility analyzer for harmony, relative energy and measured short-term loudness delta; relative bass/intensity and current coarse structure are advisory. Valid same-meter machine downbeat agreement is optional; do not borrow machine meter on accepted overlays. No semantic phrase detection or vocal-source classifier exists, and no claim of automatic vocal separation, tempo matching or verified bar/phrase correctness is made. The numeric gates are conservative engineering heuristics, not calibrated transition-quality probabilities.
+
+The queue prepares at successor admission and relevant control edits. A small per-edit cache avoids repeating the same plan on render/control CAS retries. The audio writer only compares snapshot references and frame thresholds; no analysis, search, I/O or new per-frame allocation. It never rewinds to a missed boundary. A mix already in progress is not interrupted by new settings or rhythm. Existing PCM readiness behavior is preserved. Diagnostic counters distinguish actual aligned starts and ordinary fallback starts while enabled, not just requested settings.
+
+Regression coverage: default and separately persisted settings, exact supported and incompatible pairs, missing/low-confidence data, octave and split-region rejection, local harmonic clash, non-block-aligned start, full PCM tail, manual and disabled automix, stale/reset accepted grids, seek beyond the plan, and switching settings during a fade. Updated C# checks await CI; physical playback and independent perceptual quality acceptance remain open.
