@@ -426,12 +426,14 @@ internal static partial class Program
                 "Reset acceptance left stale provenance in the transition evidence.");
         }
         using (var missed = Stage(outgoing, incoming, true))
+        {
             Require(Start(missed, outgoing, plannedStart + 123) == plannedStart + 123 &&
                 missed.IntelligentAutoMixCounts == (0L, 1L),
                 "A seek past the boundary caused a rewind or delayed ordinary fallback.");
             Require(!Observed(missed, IntelligentAutoMixStartReason.MissedBoundary).WaitedForAlignedSuccessor,
                 "An explicit seek was misreported as successor readiness.");
-        CheckIntelligentTraceRetention(plan);
+        }
+        CheckIntelligentTraceRetention(plan!);
         Console.WriteLine("OK: opt-in phase-aligned automix, default/manual/unsafe fallback, live edits and exact PCM continuity.");
     }
 
