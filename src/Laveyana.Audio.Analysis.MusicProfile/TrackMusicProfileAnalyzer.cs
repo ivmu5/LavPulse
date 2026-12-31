@@ -112,6 +112,7 @@ public static class TrackMusicProfileAnalyzer
     {
         if (w.Rhythm is not { HasBeatGrid:true } rhythm || w.Points.Count == 0 ||
             w.FramesPerPoint > CanonicalPcmFormat.SampleRate / 10 || w.FramesPerPoint <= 0) return [];
+        const int minimumBars = 5;
         var result=new List<TrackMeterSection>();
         int cursor=0;
         Span<double> sums=stackalloc double[4];
@@ -126,7 +127,7 @@ public static class TrackMusicProfileAnalyzer
             int first=cursor;
             while(cursor<rhythm.BeatFrames.Length&&rhythm.BeatFrames[cursor]<section.EndFrame)cursor++;
             int count=cursor-first;
-            if(count<16)continue;
+            if(count<3*minimumBars)continue;
             // A missing beat can rotate every later downbeat. Reject sections
             // containing such discontinuities rather than assuming a bar phase.
             double period = 60d * CanonicalPcmFormat.SampleRate / section.Bpm;
@@ -160,7 +161,7 @@ public static class TrackMusicProfileAnalyzer
             (int Meter,int Phase,double Score) best=(0,0,0),second=(0,0,0);
             for(int meter=3;meter<=4;meter++)
             {
-                if(count<meter*5)continue;
+                if(count<meter*minimumBars)continue;
                 sums.Clear(); counts.Clear(); positives.Clear();
                 for(int j=0;j<count;j++)
                 {

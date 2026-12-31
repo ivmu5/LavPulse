@@ -62,6 +62,10 @@ class SyntheticReportRegressionTests(unittest.TestCase):
             self.assertEqual(cohort["fixed_offset"]["downbeats70"]["micro_f1"],1.)
             self.assertEqual(cohort["fixed_offset"]["phase70"]["mean_abs_ms"],0.)
             self.assertEqual(cohort["fixed_offset"]["grid_confidence70"]["successes"],1)
+            self.assertEqual(cohort["fixed_offset"]["downbeat_reference_coverage70"]["matched"],1)
+            intervals = cohort["fixed_offset"]["interval_diagnostics"]
+            self.assertEqual(intervals["tracks"],1)
+            self.assertAlmostEqual(sum(intervals["state_seconds"].values()),intervals["reference_domain_seconds"])
             rendered = json.dumps(result,allow_nan=False)
             self.assertNotIn("private-positive",rendered)
             self.assertNotIn("unrelated label",rendered)

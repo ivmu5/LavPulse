@@ -85,7 +85,34 @@ internal static class RhythmEnvelopeChecks
         Require(!RhythmAnalyzer.AnalyzeEnergy(flat, CanonicalPcmFormat.SampleRate / 100,
             (long)flat.Length * CanonicalPcmFormat.SampleRate / 100).HasBeatGrid,
             "Steady noise must not generate an invented beat grid.");
+        CheckPhaseReplacement();
         Console.WriteLine("OK: 100 Hz onset analysis, syncopation, variable tempo, and beat-position accuracy.");
+    }
+
+    private static void CheckPhaseReplacement()
+    {
+        TrackBeatEstimate[] chosen = [new(24000,.8f,10,true,false,true), new(48000,.8f,10,true,false,true),
+            new(72000,.8f,10,true,false,true), new(96000,.8f,10,true,false,true)];
+        TrackBeatEstimate[] uncertain = [new(12000,.1f,-3,false,true,false),
+            new(60000,.2f,4,false,false,false), new(108000,.3f,1,true,false,false)];
+        var merged = RhythmAnalyzer.MergePhaseReplacement(chosen, uncertain);
+        Require(merged is not null &&
+            merged.Select(e => e.Frame).SequenceEqual(new long[] {12000,24000,48000,60000,72000,96000,108000}) &&
+            merged.Where(e => e.Confirmed).SequenceEqual(chosen) &&
+            merged.Where(e => !e.Confirmed).SequenceEqual(uncertain),
+            "Phase replacement discarded or promoted unconfirmed evidence.");
+        var grid = new TrackBeatGrid(120,24000,.8f,[])
+        {
+            BeatFrames = chosen.Select(e => e.Frame).ToArray(),
+            BeatEstimates = merged!,
+            PredictedBeatFrames = merged!.Select(e => e.Frame).ToArray(),
+            Sections = [new(0,120000,120,.8f,4,4)]
+        };
+        Require(RhythmAnalyzer.IsValid(grid,120000), "Merged phase replacement violates grid invariants.");
+        Require(RhythmAnalyzer.MergePhaseReplacement(chosen, [uncertain[0] with { Frame=24000 }]) is null,
+            "An exact phase collision silently promoted an uncertain prediction.");
+        Require(ReferenceEquals(RhythmAnalyzer.MergePhaseReplacement(chosen, []),chosen),
+            "A phase replacement without uncertain estimates allocated a redundant copy.");
     }
 
     private static void Require(bool condition, string message)

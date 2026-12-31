@@ -19,9 +19,8 @@ import numpy as np
 
 from baseline_corpus import unique_object
 from confidence_audit import describe, GRID_SUCCESS_F1, score_value
-from rhythm_metrics import series_counts
+from rhythm_metrics import RATE, series_counts
 
-RATE = 48000
 TOLERANCES = (70, 180)
 ENTRY = "analyzer/track-report.zip"
 

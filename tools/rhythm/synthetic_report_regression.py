@@ -25,7 +25,9 @@ from report_regression import (RATE, coordinates, grid, read_json,
                                summarize, unique_entries, verified_report)
 from confidence_audit import describe, GRID_SUCCESS_F1, score_value
 from event_confidence import beat_scores, event_row, summarize_events
+from meter_coverage import checked_regions, decompose, KEYS
 from rhythm_metrics import local_tempos, timing_errors
+from rwc_sequence.slips import measure_slips, STATE_NAMES
 
 TOLS = (20, 30, 50, 70, 100, 180)
 
@@ -111,6 +113,8 @@ def aggregate(items, offset):
     negative = [0, 0, 0]
     grid_confidence, stable_tempo_confidence = [], []
     events = defaultdict(list)
+    downbeat_coverage = dict.fromkeys(KEYS, 0)
+    interval_diagnostics = []
     n = 0
     for item in items:
         reference, total, confirmed, down = (item[k] for k in ("reference", "total", "confirmed", "down"))
@@ -124,12 +128,16 @@ def aggregate(items, offset):
                     event_row(ref, item["predicted"], item["beat_scores"], ms*RATE//1000))
         events["meter_section_score_on_downbeats70"].append(
             event_row(down_ref, down, item["down_scores"], 70*RATE//1000))
+        coverage = decompose(down_ref, confirmed, down, item["meter_regions"], 70*RATE//1000)
+        for key, value in coverage.items():
+            downbeat_coverage[key] += value
         if not len(ref):
             negative[0] += 1
             negative[1] += len(confirmed)
             negative[2] += len(down)
             continue
         n += 1
+        interval_diagnostics.append(measure_slips(ref/RATE, confirmed))
         for ms in TOLS:
             beats[ms].append(counts(confirmed, ref, ms))
         h,p,r = beats[70][-1]
@@ -158,6 +166,14 @@ def aggregate(items, offset):
                 grid_confidence70=describe(grid_confidence),
                 stable_global_tempo_shared_rhythm_score=describe(stable_tempo_confidence),
                 event_confidence_audit={name: summarize_events(rows) for name, rows in sorted(events.items())},
+                downbeat_reference_coverage70=downbeat_coverage,
+                interval_diagnostics=dict(
+                    tracks=len(interval_diagnostics),
+                    reference_domain_seconds=sum(row["domain_sec"] for row in interval_diagnostics),
+                    state_seconds={name: sum(row["seconds"][name] for row in interval_diagnostics)
+                                   for name in STATE_NAMES},
+                    phase_episodes=sum(len(row["episodes"]) for row in interval_diagnostics),
+                    boundary_jumps=sum(row["phase_boundary_jumps"] for row in interval_diagnostics)),
                 negative_controls=dict(tracks=negative[0], false_beats=negative[1], false_downbeats=negative[2]))
 
 
@@ -258,6 +274,10 @@ def compare(pack, references, bundle, offset, verify_clock):
                 else np.empty(0, dtype=np.int64))
         down_scores = ({int(row["frame"]): optional_score(row.get("confidence"))
                         for row in csv_rows(bundle, down_file)} if down_file in entries else {})
+        section_file = diagnostic+"sections.csv"
+        meter_regions = (checked_regions([(int(row["start_frame"]), int(row["end_frame_exclusive"]))
+                                          for row in csv_rows(bundle, section_file)], total)
+                         if section_file in entries and down_file in entries else None)
         if summary["outcome"] != "grid":
             confirmed = np.empty(0, dtype=np.int64)
         # Score profile downbeats as exported even if the beat grid abstained.
@@ -271,7 +291,8 @@ def compare(pack, references, bundle, offset, verify_clock):
         confidence = score_value(summary["confidence"]) if summary["outcome"] == "grid" else None
         by_revision[revision].append(dict(reference=reference, total=total,
                                           confirmed=confirmed, down=down, bpm=bpm, confidence=confidence,
-                                          predicted=predicted, beat_scores=beat_confidence, down_scores=down_scores))
+                                          predicted=predicted, beat_scores=beat_confidence, down_scores=down_scores,
+                                          meter_regions=meter_regions))
     if not matched:
         raise ValueError("no content-hash matches")
     return dict(pack_tracks=len(references), report_tracks=len(roots), matched_tracks=len(matched),

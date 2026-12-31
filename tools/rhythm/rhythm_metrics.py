@@ -1,6 +1,8 @@
 """Matching and local-tempo metrics on the LavPulse PCM clock."""
 import numpy as np
 
+RATE = 48000
+
 
 def series_counts(beats, taps, tolerance, rate, *, observation_padding=None):
     """Return match, prediction and tap counts within tap series.

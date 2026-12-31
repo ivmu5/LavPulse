@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from rwc_study.models import RATE
+from rhythm_metrics import RATE
 
 STATE_NAMES = ("correct", "phase_error", "offbeat", "half_tempo", "double_tempo",
                "third_tempo", "triple_tempo", "other_tempo", "missing")

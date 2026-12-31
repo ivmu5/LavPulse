@@ -20,6 +20,7 @@ internal static class MusicProfileModuleChecks
         Require(profile.IsValid(waveform.TotalFrames)&&profile.Meter.Length==1&&
             profile.Meter[0].PulsesPerBar==4&&profile.Meter[0].Downbeats.SequenceEqual(beats.Where((_,i)=>i%4==0)),
             "Distinct repeated accents did not produce the expected meter hypothesis.");
+        CheckShortAndAmbiguousMeter();
         var invalidMeter = waveform with { Rhythm = rhythm with { Sections = [rhythm.Sections[0] with { Bpm = double.NaN }] } };
         Require(TrackMusicProfileAnalyzer.Derive(invalidMeter).Meter.Length == 0,
             "A nonfinite tempo produced a meter hypothesis.");
@@ -109,6 +110,54 @@ internal static class MusicProfileModuleChecks
         Require(roundTrip.IsValid(waveform.TotalFrames) && JsonSerializer.Serialize(roundTrip) == json &&
             !json.Contains("HasCurrentDerived", StringComparison.Ordinal), "Profile JSON contract changed.");
         Console.WriteLine("OK: standalone music profile, meter, cache reuse, compatibility and JSON checks.");
+    }
+
+    private static void CheckShortAndAmbiguousMeter()
+    {
+        static MusicProfileInput Make(int count, int accentPeriod)
+        {
+            const int hop = 1920, beatHop = 12;
+            long[] beats = Enumerable.Range(0,count).Select(i => (long)i*beatHop*hop).ToArray();
+            var points = Enumerable.Repeat(new WaveformPoint(.6f,.2f,.2f,.1f),count*beatHop).ToArray();
+            for(int i=0;i<count;i++)
+                points[i*beatHop] = new(.7f,i%accentPeriod==0?.7f:.18f,.2f,.1f);
+            long total = (long)points.Length*hop;
+            return new MusicProfileInput(points,total,hop)
+            {
+                Rhythm = new TrackBeatGrid(125,0,.8f,beats)
+                { BeatFrames=beats, Sections=[new(0,total,125,.8f,count,count)] }
+            };
+        }
+
+        var ternary = Make(15,3);
+        var profile = TrackMusicProfileAnalyzer.Derive(ternary);
+        var beats = ternary.Rhythm!.BeatFrames;
+        Require(profile.Meter.Length == 1 && profile.Meter[0].PulsesPerBar == 3 &&
+            profile.Meter[0].Downbeats.SequenceEqual(beats.Where((_,i) => i%3==0)) &&
+            profile.IsValid(ternary.TotalFrames),
+            "Five complete ternary bars were incorrectly excluded.");
+        Require(TrackMusicProfileAnalyzer.Derive(Make(14,3)).Meter.Length == 0,
+            "A partial fifth ternary bar passed the minimum-bar gate.");
+        Require(TrackMusicProfileAnalyzer.Derive(Make(24,2)).Meter.Length == 0,
+            "Equal competing strong phases produced a forced bar start.");
+
+        // Version only the derived meter. Existing audio-derived features and
+        // unrelated derived arrays do not need recomputation or migration.
+        var stale = profile with
+        {
+            MeterVersion = 1, Meter = [],
+            LocalKeyVersion = TrackMusicProfile.CurrentLocalKeyVersion,
+            LocalKeys = [new(0,10000,new TrackMusicalKey(9,MusicalMode.Minor,.8f,.9f,.2f,8,10))],
+            LoudnessVersion = TrackLoudness.Version,
+            Loudness = new TrackLoudness(-12,-3,5,[])
+        };
+        Require(stale.IsValid(ternary.TotalFrames) && !stale.HasCurrentDerived,
+            "The previous derived meter version is no longer readable.");
+        var updated = TrackMusicProfileAnalyzer.Derive(ternary,stale);
+        Require(updated.HasCurrentDerived && updated.Meter[0].Downbeats.SequenceEqual(profile.Meter[0].Downbeats) &&
+            ReferenceEquals(updated.Energy,stale.Energy) && ReferenceEquals(updated.Structure,stale.Structure) &&
+            ReferenceEquals(updated.LocalKeys,stale.LocalKeys) && ReferenceEquals(updated.Loudness,stale.Loudness),
+            "Updating the meter unnecessarily discarded or recalculated unrelated profile features.");
     }
 
     private static void Require(bool value, string message)
