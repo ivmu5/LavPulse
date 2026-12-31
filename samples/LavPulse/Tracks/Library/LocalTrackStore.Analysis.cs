@@ -117,17 +117,26 @@ internal sealed partial class LocalTrackStore
                     previous.TotalFrames == waveform.TotalFrames)
                     pcm = FindPcm(previous);
             }
-            var analysis = new TrackAnalysisManifest(waveform.TotalFrames, waveform.FramesPerPoint, waveform.Points.ToArray(),
-                info, Path.GetFileName(pcm))
+            // Decoding PCM again is not a request to replace the saved
+            // analysis, especially if this binary cannot read newer features.
+            // Rebind only the reference under the existing write gate.
+            bool rebound = reuseAnalysis && pcm is not null &&
+                await _analysisStore.TryRebindPcmReferenceAsync(file, waveform.TotalFrames, Path.GetFileName(pcm), token)
+                    .ConfigureAwait(false);
+            if (!rebound)
             {
-                Rhythm = rhythm,
-                MusicalKey = waveform.MusicalKey,
-                MusicProfile = profile,
-                LastAnalysis = reuseAnalysis
-                    ? await _analysisStore.ReadLastRunAsync(file, token).ConfigureAwait(false)
-                    : run ?? (waveform.Timing is null ? null : TrackAnalysisRunCapture.Capture(waveform, "Analysis", false, null))
-            };
-            await _analysisStore.WriteAsync(file, analysis, token).ConfigureAwait(false);
+                var analysis = new TrackAnalysisManifest(waveform.TotalFrames, waveform.FramesPerPoint, waveform.Points.ToArray(),
+                    info, Path.GetFileName(pcm))
+                {
+                    Rhythm = rhythm,
+                    MusicalKey = waveform.MusicalKey,
+                    MusicProfile = profile,
+                    LastAnalysis = reuseAnalysis
+                        ? await _analysisStore.ReadLastRunAsync(file, token).ConfigureAwait(false)
+                        : run ?? (waveform.Timing is null ? null : TrackAnalysisRunCapture.Capture(waveform, "Analysis", false, null))
+                };
+                await _analysisStore.WriteAsync(file, analysis, token).ConfigureAwait(false);
+            }
             _analyzed[file.LocalPath!] = 0;
         }
         finally { _analysisWrites.Release(); }

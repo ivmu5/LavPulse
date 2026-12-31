@@ -8,7 +8,7 @@ public static class TrackMusicProfileAnalyzer
         CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if(existing is null||!existing.IsValid(waveform.TotalFrames)) existing=new();
+        existing = existing?.RecoverValidFeatures(waveform.TotalFrames) ?? new();
         if (existing.HasCurrentDerived) return existing;
         ArgumentNullException.ThrowIfNull(waveform.Points);
         var energy = existing.EnergyVersion == TrackMusicProfile.CurrentEnergyVersion

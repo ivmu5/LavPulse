@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Laveyana.Audio.Analysis.Rhythm;
 using Laveyana.Audio.Playback;
 
@@ -30,6 +32,25 @@ public sealed partial class TrackAnalysisStore(QueueLibraryStore library)
         if (PathFor(file) is not { } path) return null;
         var analysis = await AtomicJsonFile.ReadAsync(path, TrackAnalysisJson.Default.TrackAnalysisManifest, token)
             .ConfigureAwait(false);
+        // A syntactically valid but differently typed optional profile must
+        // not make an otherwise readable core result unusable. Only enter the
+        // DOM fallback on failure of the normal typed read.
+        if (analysis is null)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!File.Exists(path)) return null;
+            var raw = await AtomicJsonFile.ReadAsync(path, TrackAnalysisJson.Default.JsonObject, token)
+                .ConfigureAwait(false);
+            if (raw is null) return null;
+            try
+            {
+                if (!raw.Remove("MusicProfile")) return null;
+                analysis = raw.Deserialize(TrackAnalysisJson.Default.TrackAnalysisManifest);
+            }
+            catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+            { return null; }
+        }
+        token.ThrowIfCancellationRequested();
         if (analysis is not { TotalFrames: > 0, FramesPerPoint: > 0, Points.Length: > 0 and <= 8192 } ||
             analysis.TotalFrames > long.MaxValue / CanonicalPcmFormat.Pcm16FrameBytes ||
             (analysis.TotalFrames - 1) / analysis.FramesPerPoint + 1 != analysis.Points.LongLength ||
@@ -39,9 +60,11 @@ public sealed partial class TrackAnalysisStore(QueueLibraryStore library)
             analysis.MusicalKey is { IsValid: false })
             return null;
 
-        // A bad optional profile leaves the saved rhythm and PCM reference usable.
-        return analysis.MusicProfile is { } profile && !profile.IsValid(analysis.TotalFrames)
-            ? analysis with { MusicProfile = null } : analysis;
+        // Recover compatible features independently; never mutate the saved
+        // manifest merely because an optional result is newer or damaged.
+        if (analysis.MusicProfile is not { } profile) return analysis;
+        var recovered = profile.RecoverValidFeatures(analysis.TotalFrames);
+        return ReferenceEquals(profile, recovered) ? analysis : analysis with { MusicProfile = recovered };
 
         static bool ValidAmplitude(float value) => float.IsFinite(value) && value >= 0;
     }
@@ -50,6 +73,32 @@ public sealed partial class TrackAnalysisStore(QueueLibraryStore library)
     /// The caller coordinates dependent read-modify-write operations.</summary>
     public Task WriteAsync(TrackFile file, TrackAnalysisManifest analysis, CancellationToken token) =>
         AtomicJsonFile.WriteAsync(RequirePath(file), analysis, TrackAnalysisJson.Default.TrackAnalysisManifest, token);
+
+    /// <summary>Update only the PCM association after reusing an existing
+    /// analysis. Unknown JSON and newer feature revisions remain on disk.
+    /// The caller serializes competing writes and owns the PCM file.</summary>
+    public async Task<bool> TryRebindPcmReferenceAsync(TrackFile file, long expectedFrames, string pcmFile,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string path = RequirePath(file);
+        if (expectedFrames <= 0 || expectedFrames > long.MaxValue / CanonicalPcmFormat.Pcm16FrameBytes)
+            throw new ArgumentOutOfRangeException(nameof(expectedFrames));
+        if (!PcmFileStore.IsOwnedName(pcmFile)) throw new ArgumentException("PCM name is not owned.", nameof(pcmFile));
+
+        var raw = await AtomicJsonFile.ReadAsync(path, TrackAnalysisJson.Default.JsonObject, token).ConfigureAwait(false);
+        if (raw is null) return false;
+        try
+        {
+            if (raw["TotalFrames"] is not JsonValue value || !value.TryGetValue<long>(out long frames) ||
+                frames != expectedFrames || raw["Points"] is not JsonArray || raw["Rhythm"] is not JsonObject)
+                return false;
+            raw["PcmFile"] = pcmFile;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
+        await AtomicJsonFile.WriteAsync(path, raw, TrackAnalysisJson.Default.JsonObject, token).ConfigureAwait(false);
+        return true;
+    }
 
     public void Delete(TrackFile file)
     {

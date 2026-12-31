@@ -79,6 +79,76 @@ internal static class TrackAnalysisStoreChecks
         Require(await store.ReadAsync(track, default) is { MusicProfile: null, Rhythm: not null, PcmFile: "lavpulse-saved.pcm" },
             "An invalid optional profile invalidated the core cache.");
 
+        // A future/damaged independent feature must not discard valid PCM,
+        // loudness, key, meter or energy belonging to another revision.
+        var profile = new TrackMusicProfile
+        {
+            MeterVersion = TrackMusicProfile.CurrentMeterVersion, Meter = [new(0,48000,4,.8f,[0])],
+            EnergyVersion = TrackMusicProfile.CurrentEnergyVersion, Energy = [new(0,48000,.5f,.3f,2)],
+            StructureVersion = TrackMusicProfile.CurrentStructureVersion,
+            Structure = [new(0,48000,MusicSectionKind.Unknown,.5f)],
+            LocalKeyVersion = TrackMusicProfile.CurrentLocalKeyVersion,
+            LocalKeys = [new(0,48000,new TrackMusicalKey(0,MusicalMode.Major,.7f,.8f,.2f,8,9))],
+            LoudnessVersion = TrackLoudness.Version, Loudness = new TrackLoudness(-15,-4,3,[])
+        };
+        Require(profile.IsValid(saved.TotalFrames), "Independent recovery fixture is invalid.");
+        var future = saved with { MusicProfile = profile with { EnergyVersion = int.MaxValue } };
+        await store.WriteAsync(track, future, default);
+        string futureBytes = await File.ReadAllTextAsync(manifest);
+        var recovered = await store.ReadAsync(track, default);
+        Require(recovered is { MusicProfile: { EnergyVersion: 0, Energy.Length: 0,
+            StructureVersion: 0, Structure.Length: 0 }, PcmFile: "lavpulse-saved.pcm", Rhythm: not null } &&
+            recovered.MusicProfile.Meter.Length == 1 && recovered.MusicProfile.LocalKeys.SequenceEqual(profile.LocalKeys) &&
+            recovered.MusicProfile.Loudness?.IntegratedLufs == profile.Loudness.IntegratedLufs &&
+            await File.ReadAllTextAsync(manifest) == futureBytes,
+            "Future energy invalidated independent evidence or changed the saved manifest.");
+        var rebuilt = Laveyana.Audio.Analysis.MusicProfile.TrackMusicProfileAnalyzer.Derive(
+            new Laveyana.Audio.Analysis.MusicProfile.MusicProfileInput(saved.Points,saved.TotalFrames,saved.FramesPerPoint)
+            { Rhythm = saved.Rhythm }, recovered!.MusicProfile);
+        Require(rebuilt.IsValid(saved.TotalFrames) && rebuilt.HasCurrentDerived &&
+            ReferenceEquals(rebuilt.Meter,recovered.MusicProfile!.Meter) &&
+            ReferenceEquals(rebuilt.LocalKeys,recovered.MusicProfile.LocalKeys) &&
+            ReferenceEquals(rebuilt.Loudness,recovered.MusicProfile.Loudness),
+            "Partial cache refresh discarded independent features.");
+
+        await store.WriteAsync(track, saved with { MusicProfile = profile with
+        { Meter = [profile.Meter[0] with { Downbeats = [0,0] }],
+            Loudness = new TrackLoudness(-1000,-4,3,[]) } }, default);
+        var partial = (await store.ReadAsync(track, default))?.MusicProfile;
+        Require(partial is { MeterVersion: 0, Meter.Length: 0, LoudnessVersion: 0, Loudness: null } &&
+            partial.Energy.SequenceEqual(profile.Energy) && partial.Structure.SequenceEqual(profile.Structure) &&
+            partial.LocalKeys.SequenceEqual(profile.LocalKeys),
+            "Damaged meter or loudness discarded valid unrelated timelines.");
+
+        // Rebinding PCM preserves new fields that this reader cannot interpret.
+        var rawFuture = JsonNode.Parse(futureBytes)!.AsObject();
+        rawFuture["FutureField"] = new JsonObject { ["Revision"] = 99 };
+        rawFuture["MusicProfile"]!["FutureEvidence"] = new JsonArray(1,2,3);
+        await File.WriteAllTextAsync(manifest,rawFuture.ToJsonString());
+        string beforeRebind = await File.ReadAllTextAsync(manifest);
+        Require(!await store.TryRebindPcmReferenceAsync(track, saved.TotalFrames+1, "lavpulse-new.pcm", default),
+            "PCM was rebound to a different frame count.");
+        await ThrowsAsync<ArgumentException>(() => store.TryRebindPcmReferenceAsync(track, saved.TotalFrames, "../outside.pcm", default));
+        await ThrowsAsync<OperationCanceledException>(() => store.TryRebindPcmReferenceAsync(track, saved.TotalFrames, "lavpulse-new.pcm", cancelled.Token));
+        Require(await File.ReadAllTextAsync(manifest) == beforeRebind,
+            "A rejected rebind changed the persisted analysis.");
+        Require(await store.TryRebindPcmReferenceAsync(track,saved.TotalFrames,"lavpulse-new.pcm",default),
+            "A matching PCM reference could not be rebound.");
+        rawFuture["PcmFile"] = "lavpulse-new.pcm";
+        Require(JsonNode.DeepEquals(rawFuture,JsonNode.Parse(await File.ReadAllTextAsync(manifest))) &&
+            (await store.ReadPcmReferenceAsync(track,default)).PcmFile == "lavpulse-new.pcm" &&
+            await store.ReadLastRunAsync(track,default) == saved.LastAnalysis,
+            "Rebinding PCM rewrote unknown analysis data or the measured run.");
+
+        // A structurally incompatible optional object can still leave a valid
+        // typed core. Neither reading nor PCM reuse rewrites that raw object.
+        rawFuture["MusicProfile"] = "future-encoding";
+        await File.WriteAllTextAsync(manifest,rawFuture.ToJsonString());
+        string incompatibleBytes = await File.ReadAllTextAsync(manifest);
+        Require(await store.ReadAsync(track,default) is { MusicProfile: null, PcmFile: "lavpulse-new.pcm", Rhythm: not null } &&
+            await File.ReadAllTextAsync(manifest) == incompatibleBytes,
+            "An incompatible optional object invalidated the core cache or was overwritten.");
+
         var badPoints = JsonNode.Parse(committed)!.AsObject();
         badPoints["Points"] = "invalid";
         await File.WriteAllTextAsync(manifest, badPoints.ToJsonString());

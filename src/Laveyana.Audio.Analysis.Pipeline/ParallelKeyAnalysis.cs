@@ -104,8 +104,20 @@ internal sealed class ParallelKeyAnalysis : IDisposable
         {
             // Unblock a producer waiting for a free slot even if the
             // consumer threw. The original exception is observed by Join.
-            _stop.Cancel();
+            RequestStop();
             throw;
+        }
+    }
+
+    private void RequestStop()
+    {
+        try { _stop.Cancel(); }
+        catch (AggregateException ex)
+        {
+            // Cancel invokes all callbacks before reporting their failures.
+            // A callback must not hide a worker/producer failure or prevent
+            // the owner from waiting for the worker and reclaiming its buffers.
+            System.Diagnostics.Debug.WriteLine(ex);
         }
     }
 
@@ -116,7 +128,7 @@ internal sealed class ParallelKeyAnalysis : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         try
         {
-            if (!_worker.IsCompleted) _stop.Cancel();
+            if (!_worker.IsCompleted) RequestStop();
             _pending.CompleteAdding();
             try { Join(); }
             catch (Exception) { /* Preserve the producer or Join exception. */ }
