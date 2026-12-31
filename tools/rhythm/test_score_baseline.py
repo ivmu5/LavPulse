@@ -28,9 +28,9 @@ class FreshBaselineTests(unittest.TestCase):
                   "declaredSourceRevision":m["source_revision"],"corpusVersion":m["corpus_version"],"sampleRate":48000,
                   "recordings":[dict(id=rec["id"],totalFrames=20*48000,
                     audioSha256=rec["audio_sha256"],annotationSha256=rec["annotation_sha256"],
-                    rhythm={"HasBeatGrid":not silent,"Bpm":120,"BeatFrames":beats,
+                    rhythm={"HasBeatGrid":not silent,"Bpm":120,"Confidence":.85,"BeatFrames":beats,
                             "PredictedBeatFrames":[1000,2000]},
-                    musicalKey={"Tonic":9,"Mode":0},
+                    musicalKey={"Tonic":9,"Mode":0,"Confidence":.6},
                     musicProfile={"Meter":[{"Downbeats":downbeats}]})]}
         return manifest, annotation, output
 
@@ -44,6 +44,11 @@ class FreshBaselineTests(unittest.TestCase):
             self.assertEqual(stats["downbeats70"]["macro_f1"], 1.)
             self.assertEqual(stats["key"]["accuracy"], 1.)
             self.assertEqual(stats["beats"]["phase_matched"]["p99_abs"], 0.)
+            confidence = stats["confidence_audit"]["by_annotation_origin"]["synthetic"]
+            self.assertEqual(confidence["confirmed_grid_f1_70"]["bins"][-1]["successes"], 1)
+            self.assertEqual(confidence["stable_global_tempo_shared_rhythm_score"]["successes"], 1)
+            self.assertEqual(confidence["key_exact"]["scored"], 1)
+            self.assertEqual(confidence["downbeat_f1_70"]["missing_score"], 1)
             json.dumps(stats, allow_nan=False)
 
     def test_silence_and_changed_annotations(self):
@@ -66,6 +71,9 @@ class FreshBaselineTests(unittest.TestCase):
             self.assertEqual(stats["beats"]["tempo_acc_octave"], 0.)
             self.assertEqual(stats["downbeats70"]["macro_f1"], 0.)
             self.assertIsNone(stats["beats"]["phase_matched"])
+            confidence = stats["confidence_audit"]["by_annotation_origin"]["synthetic"]
+            self.assertEqual(confidence["confirmed_grid_f1_70"]["missing_score"], 1)
+            self.assertEqual(confidence["confirmed_grid_f1_70"]["successes"], 0)
 
     def test_key_only_annotation_does_not_require_beats(self):
         with TemporaryDirectory() as directory:

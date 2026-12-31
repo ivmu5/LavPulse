@@ -83,3 +83,10 @@ def timing_errors(beats, taps, tolerance):
         result.append(errors[node])
         node = previous[node]
     return np.asarray(result[::-1], dtype=np.int64)
+
+
+def local_tempos(x, centers):
+    steps = np.diff(x)
+    middle = (x[1:] + x[:-1]) * .5
+    left, right = np.searchsorted(middle, centers-4), np.searchsorted(middle, centers+4)
+    return np.array([60/np.median(steps[a:b]) if b-a>=4 else np.nan for a,b in zip(left,right,strict=True)])

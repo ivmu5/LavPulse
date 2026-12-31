@@ -104,8 +104,8 @@ jobs:
         run: python3 .github/scripts/check-workspace-mode.py
       - name: Audit module catalog and dependency boundaries
         run: python3 .github/scripts/check-module-graph.py
-      - name: Validate analyzer corpus inventory contract
-        run: cd tools/rhythm && python3 -m unittest test_baseline_corpus
+      - name: Validate analyzer corpus and confidence audit contracts
+        run: cd tools/rhythm && python3 -m unittest test_baseline_corpus test_confidence_audit
       - name: Standalone audio core checks
         run: dotnet run --project tests/Laveyana.Audio.Checks -c Release
       - name: Standalone encoded analysis checks

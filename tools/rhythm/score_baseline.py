@@ -12,7 +12,8 @@ from pathlib import Path
 import numpy as np
 
 from baseline_corpus import read_manifest, unique_object, validate
-from rwc_study.study import RATE, aggregate, f1_counts, local_tempos, measure
+from confidence_audit import describe, GRID_SUCCESS_F1, score_value
+from rwc_study.study import RATE, TOLS, aggregate, f1_counts, local_tempos, measure
 
 
 def frames(value, total, name):
@@ -82,6 +83,7 @@ def score(manifest_path, result):
     by_genre = defaultdict(list)
     by_genre_residuals = defaultdict(list)
     beat20_counts, downbeat_counts, key_results, skipped, negatives, downbeat_negatives = [], [], [], [], [], []
+    confidence = defaultdict(lambda: defaultdict(list))
     for output in output_rows:
         record = selected[output["id"]]
         total = output["totalFrames"]
@@ -94,6 +96,8 @@ def score(manifest_path, result):
             continue
         ref, down, key = annotation(manifest_path.parent / record["annotation_path"], record, total)
         rhythm = output["rhythm"]
+        signals = confidence[record["annotation_origin"]]
+        rhythm_score = score_value(rhythm.get("Confidence")) if rhythm["HasBeatGrid"] else None
         confirmed = frames(rhythm["BeatFrames"], total, "confirmed beat")
         # No unverified predictions or hypotheses may enter production scores.
         if not rhythm["HasBeatGrid"]:
@@ -103,12 +107,18 @@ def score(manifest_path, result):
             correct = estimated is not None and estimated["Tonic"] == key["tonic"] and estimated["Mode"] == (
                 0 if key["mode"] == "major" else 1)
             key_results.append((estimated is not None, correct))
+            signals["key_exact"].append((score_value(estimated.get("Confidence")) if estimated else None, correct))
         if down is not None:
             meter = (output.get("musicProfile") or {}).get("Meter", [])
             starts = sorted({x for section in meter for x in section["Downbeats"]})
             predicted_down = frames(starts, total, "estimated downbeat")
             if len(down):
-                downbeat_counts.append(f1_counts(down/RATE, predicted_down, 70, reference_frames=down))
+                down_count = f1_counts(down/RATE, predicted_down, 70, reference_frames=down)
+                downbeat_counts.append(down_count)
+                # No distinct downbeat confidence currently exported. Report outcome
+                # and missing score rather than substituting the rhythm score.
+                hits, refs, preds = down_count
+                signals["downbeat_f1_70"].append((None, 2*hits/(refs+preds) >= GRID_SUCCESS_F1))
             else:
                 downbeat_negatives.append({"id": record["id"], "false_downbeats": int(len(predicted_down))})
         if ref is None:
@@ -125,6 +135,17 @@ def score(manifest_path, result):
         stats["grid_median_bpm"] = stats["bpm"]
         stats["bpm"] = rhythm["Bpm"] if rhythm["HasBeatGrid"] and rhythm["Bpm"] > 0 else None
         stats["reference_bpm"] = 60/float(np.median(np.diff(seconds)))
+        hits, refs, preds = stats["counts"][TOLS.index(70)]
+        signals["confirmed_grid_f1_70"].append((rhythm_score, 2*hits/(refs+preds) >= GRID_SUCCESS_F1))
+        # A global BPM success event is only meaningful for approximately
+        # constant reference tempo. The 90%/4% criterion is descriptive and
+        # is deliberately not applied to the variable-tempo recordings.
+        intervals = np.diff(ref)
+        median = np.median(intervals)
+        if np.mean(abs(intervals/median-1) <= .04) >= .9:
+            bpm = stats["bpm"]
+            correct = bpm is not None and abs(bpm/stats["reference_bpm"]-1) <= .04
+            signals["stable_global_tempo_shared_rhythm_score"].append((rhythm_score, correct))
         stats.update(id=record["id"], group=record["group"], genre=record["genre"])
         measured.append(stats)
         residuals.append(errors)
@@ -141,6 +162,14 @@ def score(manifest_path, result):
         "key": {"labeled": len(key_results), "available": sum(x[0] for x in key_results),
                 "correct": sum(x[1] for x in key_results),
                 "accuracy": sum(x[1] for x in key_results)/len(key_results)} if key_results else None,
+        "confidence_audit": {
+            "semantics": "descriptive heuristic scores, not calibrated probabilities",
+            "whole_track_grid_success_f1": GRID_SUCCESS_F1,
+            "stable_global_tempo_tolerance": .04,
+            "reference_stable_interval_fraction": .9,
+            "by_annotation_origin": {origin: {name: describe(items) for name, items in sorted(signals.items())}
+                                     for origin, signals in sorted(confidence.items())},
+        },
         "negative_controls": negatives, "downbeat_negative_controls": downbeat_negatives,
         "excluded_no_full_reference": skipped
     }

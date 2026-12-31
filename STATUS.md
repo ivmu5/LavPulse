@@ -2,13 +2,14 @@
 
 Audit source: `353053367ad0f5f72fdce1e61c69834b6a7e994d` (master after #360).
 R01/R02: [architecture audit and baseline protocol](docs/analyzer-v2-r01-r02.md).
+R02B/R03: [diagnostic regression and confidence audit](docs/analyzer-v2-r02b-r03.md).
 No production algorithm, public API, package/version or persisted data change.
 
 | Stage | Status | Evidence / remaining acceptance |
 |---|---|---|
 | R01 | Static audit documented; runtime verification pending | Component map, data owners, consumers, overlap/risk and source SHA recorded; historical work distinguished. Native and integrated checks not executed locally. |
-| R02 | Implementation / blocked on fresh measurements | Manifest schema and validator, portable production exporter, full-reference scoring adapter and additive metrics implemented. Real corpus inventory and independent holdout not supplied, no measured fresh baseline/variance, full drift/transition/meter/local-key scoring or frozen production gates yet. |
-| R03 | Not started | Confidence, separate calibration and coverage after target-area baseline. |
+| R02 | Partial baseline measured | #361 merged; fast build succeeded. Fresh-on-export Windows and historical Android diagnostics scored separately, Windows generated-pack identity matched against synthetic references. Current-master independent corpus, repeated resource measurements, negative controls and frozen gates still pending. |
+| R03 | Descriptive audit implemented; calibration pending | Fixed-bin confidence audit of separate targets with missing-score accounting; input provenance separated. Sparse taps are only a proxy, synthetic regression is previously exposed. No production probability mapping, hypothesis selection or threshold change. |
 | R04 | Not started | DSP / alternatives to TCN. |
 | R05 | Not started | Variable tempo / BeatGrid. |
 | R06 | Not started | Meter / downbeat. |
@@ -24,9 +25,9 @@ No production algorithm, public API, package/version or persisted data change.
 | R16 | Not started | Bounded independent research. |
 | R17 | Not started | Final acceptance. |
 
-Verification: Python corpus contract tests passed; additive RWC aggregation
-checked in isolation with NumPy. No local .NET SDK or mir_eval; C# and full
-research suite execution pending. Do not use prior RWC or user tap figures
-as the current baseline. Next: populate authorized regression/dev recordings
-and run the documented fresh export/scoring, then establish actual baseline
-metrics and selection limits before changing analyzer confidence or algorithms.
+Verification: #361 fast CI passed. Corpus, confidence and diagnostic report tests
+passed locally; both user archives replayed. Full RWC scoring suite and local .NET
+execution remain unavailable. Next: repeat fresh export on current master,
+include the missing negative control, and obtain independently annotated dev
+and holdout groups; investigate octave/phase/downbeat errors without fitting
+or promoting on the exposed regression pack.
