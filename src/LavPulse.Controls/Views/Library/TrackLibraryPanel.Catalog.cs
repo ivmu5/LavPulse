@@ -10,6 +10,7 @@ public sealed partial class TrackLibraryPanel
         Func<TrackFile, Task>? menu = null, Func<ArtistCreditDraft, Task>? openArtist = null)
     {
         _catalogBrowser = new CatalogBrowserView(load, edit, add, play, _token, menu: menu, openArtist: openArtist);
+        _catalogBrowser.ConfigureMixRhythm(_readMixRhythm);
         _catalogHost.Content = _catalogBrowser;
         UpdateActions();
     }
@@ -37,7 +38,9 @@ public sealed partial class TrackLibraryPanel
             _heading.Text = "Композиции";
             _message.Text = "";
         }
+        RefreshMixRhythm();
     }
 
     private WorkspacePageState? _folderPageState;
 }
+

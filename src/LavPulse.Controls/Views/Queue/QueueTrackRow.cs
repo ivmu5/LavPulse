@@ -12,6 +12,8 @@ public readonly record struct QueueTrackItem(string Title, string? Artist, ReadO
     /// <summary>Whether the track is ready for playback.</summary>
     public bool IsLoaded { get; init; } = true;
     public QueuePlaybackState PlaybackState { get; init; }
+    /// <summary>Whether the track has a rhythm region usable for beat-aware mixing.</summary>
+    public bool HasMixRhythm { get; init; }
 }
 
 internal sealed class QueueTrackRow : TrackListRow
@@ -77,6 +79,7 @@ internal sealed class QueueTrackRow : TrackListRow
         File = null;
         ResetSwipe();
         _shown = null;
+        SetMixRhythm(false);
         _current = _played = _loading = false;
         _spectrum.IsVisible = false;
         _text.ResetWidths();
@@ -111,6 +114,7 @@ internal sealed class QueueTrackRow : TrackListRow
             _text.Seconds = 0;
         }
         _shown = item;
+        SetMixRhythm(item.HasMixRhythm);
         _current = current;
         _spectrum.IsVisible = current;
         if (current) _spectrum.Invalidate();
@@ -139,7 +143,8 @@ internal sealed class QueueTrackRow : TrackListRow
             played ? "Прослушан" :
             _loading ? "Подготовка" :
             item.IsLoaded ? "Готов" : "Не подготовлен";
-        SemanticProperties.SetDescription(this, string.Join(". ", new[] { item.Title, item.Artist, status }
+        SemanticProperties.SetDescription(this, string.Join(". ", new[] { item.Title, item.Artist, status,
+                item.HasMixRhythm ? "Есть ритмика для интеллектуального сведения" : null }
             .Where(text => !string.IsNullOrWhiteSpace(text))));
         _graphics.Invalidate();
         if (animated != NeedsAnimation) AnimationStateChanged?.Invoke();
@@ -254,3 +259,4 @@ internal sealed class QueueTrackRow : TrackListRow
         }
     }
 }
+

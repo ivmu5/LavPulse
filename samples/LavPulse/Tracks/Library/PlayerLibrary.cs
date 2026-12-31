@@ -131,6 +131,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 throw new InvalidOperationException("Дождитесь чтения метаданных трека.");
         }
         await store.ClearDerivedAsync(file,removeOriginal,token).ConfigureAwait(false);
+        InvalidateMixRhythm(file.LocalPath);
         if (removeOriginal)
         {
             lock(_cacheGate)
@@ -276,6 +277,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
             await store.SaveAnalysisAsync(file, analysis.Waveform, analysis.Info, null, token, replaceAnalysis, run)
                 .ConfigureAwait(false);
+            InvalidateMixRhythm(file.LocalPath);
             AnalysisCompleted?.Invoke(file, analysis.Waveform, run);
             return true;
         }
@@ -374,7 +376,11 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                     System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, typeof(PlayerLibrary).Assembly.GetName().Version?.ToString());
                 await store.SaveAnalysisAsync(file, track.Waveform, track.AudioInfo, track.Path, token,
                     run: run, reuseAnalysis: reused).ConfigureAwait(false);
-                if (run is not null) AnalysisCompleted?.Invoke(file, track.Waveform, run);
+                if (run is not null)
+                {
+                    InvalidateMixRhythm(file.LocalPath);
+                    AnalysisCompleted?.Invoke(file, track.Waveform, run);
+                }
             }
             catch
             {
@@ -445,6 +451,8 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         }
         _metadataSlots.Dispose();
         _thumbnailSlots.Dispose();
+        _mixRhythmReadSlot.Dispose();
     }
 }
+
 

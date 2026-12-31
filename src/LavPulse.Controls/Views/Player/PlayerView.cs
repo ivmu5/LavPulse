@@ -433,7 +433,11 @@ public sealed partial class PlayerView : Grid
         if (panel is not null && closeQueueEditor) _queue.CloseEditor();
         _panelHost.IsVisible = panel is not null && !IsInformationPageOpen;
         _body.IsVisible = panel is null && !IsInformationPageOpen;
-        if (panel is TrackLibraryPanel library) library.ScanAnimationChanged += SyncUiFrames;
+        if (panel is TrackLibraryPanel library)
+        {
+            library.ScanAnimationChanged += SyncUiFrames;
+            if (!IsInformationPageOpen) library.RefreshMixRhythm();
+        }
         SectionTitleChanged?.Invoke();
         SyncUiFrames();
     }
@@ -519,3 +523,4 @@ public sealed partial class PlayerView : Grid
 #endif
     }
 }
+

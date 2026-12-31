@@ -45,3 +45,24 @@ Candidate ranking uses the existing local compatibility analyzer for harmony, re
 The queue prepares at successor admission and relevant control edits. A small per-edit cache avoids repeating the same plan on render/control CAS retries. The audio writer only compares snapshot references and frame thresholds; no analysis, search, I/O or new per-frame allocation. It never rewinds to a missed boundary. A mix already in progress is not interrupted by new settings or rhythm. Existing PCM readiness behavior is preserved. Diagnostic counters distinguish actual aligned starts and ordinary fallback starts while enabled, not just requested settings.
 
 Regression coverage: default and separately persisted settings, exact supported and incompatible pairs, missing/low-confidence data, octave and split-region rejection, local harmonic clash, non-block-aligned start, full PCM tail, manual and disabled automix, stale/reset accepted grids, seek beyond the plan, and switching settings during a fade. Updated C# checks await CI; physical playback and independent perceptual quality acceptance remain open.
+
+### Track-list rhythm evidence
+
+Queue, library, catalog and related-recording rows display the existing automix icon
+only when the effective rhythm includes at least four confirmed beats within one
+supported region. The machine/accepted/legacy evidence gates are shared with the
+planner; a positive marker does not guarantee that the start or end of the track
+can align with a particular successor. The marker is independent of the opt-in
+automix switch. Preview-only grids and invalid or stale accepted snapshots do not
+override the machine rhythm.
+
+Prepared tracks publish the marker atomically with the accepted rhythm snapshot.
+Unloaded analyzed tracks are inspected lazily from the existing validated manifest
+and accepted report; no audio/PCM decode, schema change, or UI-thread I/O is needed.
+One ordinary-budget reader, an eight-request backlog, and an 8192-entry bounded
+cache avoid a library-wide startup scan. Rescans, removal/derived-data clear,
+explicit grid acceptance/reset and clearing reports invalidate cached results;
+in-flight obsolete reads cannot republish. Until an unloaded manifest has been
+checked, its marker is absent. A damaged or unreadable manifest is not evidence
+of usable rhythm. Native Windows/Android layout and interaction still need device tests.
+

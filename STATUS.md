@@ -30,17 +30,18 @@ cache schema change.
 | R11 | Cancellation fix implemented; device acceptance pending | Independent worker errors and disposal preserved when cancellation callbacks throw; bounded PCM-buffer drain. Historical Windows resource evidence is low-load only; new CI and high-load Windows/Android evaluation pending. |
 | R12 | Compatibility/recovery fix implemented; device/fault acceptance pending | Recover readable profile features independently, invalidate dependent structure, preserve raw forward-version data when rebinding PCM, and recover core from incompatible optional JSON. Tests cover partial refresh, malformed data, rejected/cancelled rebind and host reuse. |
 | R13 | Explicit acceptance lifecycle implemented; acceptance tests pending | Separate proposal, accepted snapshot/revision and source baseline; gesture-conflict rejection, atomic persistent selection, restoration, reset/clear and raw/effective tap preservation. Device validation pending. |
-| R14 | Opt-in bounded beat-aware transition and presentation implemented; acceptance pending | Effective rhythm, native-head presentation, separately persisted intelligent tail alignment with strict phase/tempo gates and safe legacy fallback; local compatibility and coarse meter/intensity advisory. No time stretching, phrase/vocal classifier or implicit quantized seek. Native and independent perceptual validation remain open. |
+| R14 | Opt-in bounded beat-aware transition and presentation implemented; acceptance pending | Effective rhythm, native-head presentation, separately persisted intelligent tail alignment with strict phase/tempo gates and safe legacy fallback; local compatibility and coarse meter/intensity advisory; shared rhythm-evidence markers in track lists with bounded lazy manifest lookup and accepted-grid invalidation. No time stretching, phrase/vocal classifier or implicit quantized seek. Native and independent perceptual validation remain open. |
 | R15 | Not started | Diagnostics. |
 | R16 | Not started | Bounded independent research. |
 | R17 | Not started | Final acceptance. |
 
-Verification: #361 and #362 through 34948ba passed fast CI, including
+Verification: #361 and #362 through 666ff1e passed fast CI, including
 standalone rhythm, tonality, music profile and integrated Playback checks.
 Earlier 29 Python tests and 1,000 matcher equivalence cases passed; R07/R08
 12 focused Python tests passed. New C# checks await CI. Historical Windows
 exports provide descriptive key coverage and intensity-region evidence.
 Full RWC scoring suite and local .NET execution remain unavailable.
 Next: R15/R16 diagnostics and bounded research (including opt-in transition outcomes), then final R17 acceptance. Keep R05–R14 independent acceptance open; collect current-revision fresh exports and grouped independent labels before tuning confidence thresholds or promoting new semantic classifiers.
+
 
 

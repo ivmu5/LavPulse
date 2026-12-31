@@ -12,6 +12,24 @@ public sealed partial class TrackLibraryPanel : ContentView
     private bool _editing;
     public Action<TrackLibrarySelection, bool>? BackgroundScanRequested { get; set; }
 
+    private Func<TrackFile, bool>? _readMixRhythm;
+
+    public void ConfigureMixRhythm(Func<TrackFile, bool> read)
+    {
+        _readMixRhythm = read;
+        _catalogBrowser?.ConfigureMixRhythm(read);
+        RefreshMixRhythm();
+    }
+
+    public void RefreshMixRhythm()
+    {
+        if (_closed) return;
+        if (_local && !_catalogMode)
+            foreach (var row in _tree.RealizedRows)
+                row.RefreshMixRhythm();
+        if (_catalogMode) _catalogBrowser?.RefreshMixRhythm();
+    }
+
     public void RefreshCompletedAnalysis(string path)
     {
         if (_closed || !_local) return;
@@ -630,3 +648,4 @@ public sealed partial class TrackLibraryPanel : ContentView
         foreach (var view in _tree.RealizedRows) view.UpdateRow();
     }
 }
+

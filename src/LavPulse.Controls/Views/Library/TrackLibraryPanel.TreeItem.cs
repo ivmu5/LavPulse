@@ -160,6 +160,7 @@ public sealed partial class TrackLibraryPanel
             SetDeleteReveal(0);
             if (row is null)
             {
+                SetMixRhythm(false);
                 SetArtwork(null);
                 return;
             }
@@ -190,6 +191,7 @@ public sealed partial class TrackLibraryPanel
             if (_row is not { } row) return;
             MixerStyle.UseColor(this, BackgroundColorProperty, row.Selected ? MixerColor.Selected : MixerColor.Button);
             if (_scanRow) return;
+            RefreshMixRhythm();
             _chevron.Text = row.Expanded ? "▾" : "▸";
             SetInlineDelete(false);
             SetSelectionMark(_panel._editing,_panel._checkedRows.Contains(row));
@@ -206,6 +208,10 @@ public sealed partial class TrackLibraryPanel
             SemanticProperties.SetDescription(_import, import);
             ToolTipProperties.SetText(_import, import);
         }
+
+        internal void RefreshMixRhythm() =>
+            SetMixRhythm(!_scanRow && _panel._local && _row?.File is { } file &&
+                _panel._readMixRhythm?.Invoke(file) == true);
 
         public void UpdateSize()
         {
@@ -287,3 +293,4 @@ public sealed partial class TrackLibraryPanel
         }
     }
 }
+

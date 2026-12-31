@@ -35,6 +35,7 @@ public sealed partial class MainPage
 #if LAVPULSE_NEXT_SHARED_UI
             library.ConfigureSearchMetadata(_library.GetDisplayMetadata);
 #endif
+            library.ConfigureMixRhythm(_library.ReadMixRhythm);
             library.BackgroundScanRequested = StartLibraryNotificationScan;
             library.ConfigureListActions(_settings,ShowLibraryActionsAsync,ExecuteLibrarySwipeAsync);
             library.SelectionActionRequested = ExecuteLibrarySelectionActionAsync;
@@ -61,6 +62,23 @@ public sealed partial class MainPage
             ReleasePrimaryPanel(library);
             throw;
         }
+    }
+
+    private int _mixRhythmRefreshPending;
+
+    private void OnMixRhythmChanged()
+    {
+        if (Interlocked.Exchange(ref _mixRhythmRefreshPending, 1) != 0) return;
+        try
+        {
+            if (Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(100), () =>
+            {
+                Interlocked.Exchange(ref _mixRhythmRefreshPending, 0);
+                if (!_closed && _windowVisible) _view.RefreshMixRhythm();
+            })) return;
+        }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        Interlocked.Exchange(ref _mixRhythmRefreshPending, 0);
     }
 
     private void OnTrackStorageChanged(string path) => Dispatcher.Dispatch(() =>
@@ -149,3 +167,4 @@ public sealed partial class MainPage
         }
     }
 }
+

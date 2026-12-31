@@ -11,6 +11,7 @@ public sealed class CachedTrack
         Name = name;
         Path = path;
         Waveform = waveform;
+        _machineHasMixRhythm = MixRhythmEvidence.HasSupportedRegion(waveform.Rhythm, waveform.TotalFrames);
         _display = new(tags?.Title ?? System.IO.Path.GetFileNameWithoutExtension(name), tags?.Artist);
         Album = tags?.Album;
         Artwork = tags?.Artwork ?? ReadOnlyMemory<byte>.Empty;
@@ -27,13 +28,18 @@ public sealed class CachedTrack
     public TrackAudioInfo? AudioInfo { get; }
     internal string Path { get; }
     public TrackWaveform Waveform { get; }
-    private TrackBeatGrid? _acceptedRhythm;
+    private readonly bool _machineHasMixRhythm;
+    private sealed record AcceptedRhythmState(TrackBeatGrid Grid, bool HasMixRhythm);
+    private AcceptedRhythmState? _acceptedRhythm;
+
+    /// <summary>True when the effective rhythm contains a sufficiently supported region for beat-aware mixing.</summary>
+    public bool HasMixRhythm => Volatile.Read(ref _acceptedRhythm)?.HasMixRhythm ?? _machineHasMixRhythm;
 
     /// <summary>
     /// Explicitly accepted rhythm snapshot, independent of the machine analysis.
     /// Treat the returned grid and its arrays as read-only, like Waveform.
     /// </summary>
-    public TrackBeatGrid? AcceptedRhythm => Volatile.Read(ref _acceptedRhythm);
+    public TrackBeatGrid? AcceptedRhythm => Volatile.Read(ref _acceptedRhythm)?.Grid;
 
     /// <summary>The accepted grid when present; otherwise the unmodified analysis grid.</summary>
     public TrackBeatGrid? EffectiveRhythm => AcceptedRhythm ?? Waveform.Rhythm;
@@ -42,10 +48,11 @@ public sealed class CachedTrack
     /// Checks an accepted-grid candidate against the canonical rhythm contract
     /// and this track's PCM timeline. Does not change the active grid.
     /// </summary>
-    public bool CanUseAcceptedRhythm(TrackBeatGrid grid)
+    public bool CanUseAcceptedRhythm(TrackBeatGrid grid) => CanUseRhythm(grid, Waveform.TotalFrames);
+
+    internal static bool CanUseRhythm(TrackBeatGrid grid, long totalFrames)
     {
         if (grid is null || grid.Sections is not { Length: <= 4096 } sections) return false;
-        long totalFrames = Waveform.TotalFrames;
         if (RhythmAnalyzer.IsValid(grid, totalFrames)) return grid.HasBeatGrid;
 
         // A manual overlay can clip a previously validated rhythmic region to
@@ -110,7 +117,8 @@ public sealed class CachedTrack
                 x with { CandidateFrames = [.. x.CandidateFrames] }).ToArray()
         };
         if (!CanUseAcceptedRhythm(snapshot)) return false;
-        Volatile.Write(ref _acceptedRhythm, snapshot);
+        Volatile.Write(ref _acceptedRhythm, new AcceptedRhythmState(snapshot,
+            MixRhythmEvidence.HasSupportedRegionOnValidatedGrid(snapshot, accepted: true)));
         return true;
     }
 
@@ -137,4 +145,5 @@ public sealed class CachedTrack
     }
 
 }
+
 

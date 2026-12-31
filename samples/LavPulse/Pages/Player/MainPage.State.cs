@@ -25,6 +25,7 @@ public sealed partial class MainPage
             display is not null ? display.Artist : track is not null ? track.Artist : tags?.Artist, tags?.Artwork ?? default, _library.IsPreparing(file))
         {
             IsLoaded = track is not null,
+            HasMixRhythm = track?.HasMixRhythm ?? _library.ReadMixRhythm(file),
             PlaybackState = QueueRowPlaybackState(file,track)
         };
     }
@@ -107,6 +108,7 @@ public sealed partial class MainPage
         _forwardNavigation.Clear();
 #endif
         _trackStore.TrackStorageChanged -= OnTrackStorageChanged;
+        _library.MixRhythmChanged -= OnMixRhythmChanged;
         _systemPlayback.CommandReceived -= OnSystemPlaybackCommand;
         Finish(StopPerformanceRun);
         Finish(() => _view.TryDismissActionOverlay());
@@ -169,3 +171,4 @@ public sealed partial class MainPage
         if (failures.Count != 0) throw new AggregateException("Player window shutdown reported failures.", failures);
     }
 }
+

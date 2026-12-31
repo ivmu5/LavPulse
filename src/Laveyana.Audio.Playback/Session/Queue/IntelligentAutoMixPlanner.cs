@@ -69,8 +69,8 @@ internal static class IntelligentAutoMixPlanner
 
             long outFirst = outBeats[anchor], outLast = outBeats[anchor + pairs - 1];
             long inLast = inBeats[pairs - 1];
-            if (!TrySupportedTempo(outGrid, outAccepted, anchor, anchor + pairs - 1, out double outBpm) ||
-                !TrySupportedTempo(inGrid, inAccepted, 0, pairs - 1, out double inBpm) ||
+            if (!MixRhythmEvidence.TrySupportedTempo(outGrid, outAccepted, anchor, anchor + pairs - 1, out double outBpm) ||
+                !MixRhythmEvidence.TrySupportedTempo(inGrid, inAccepted, 0, pairs - 1, out double inBpm) ||
                 Math.Abs(outBpm / inBpm - 1) > MaximumTempoDifference)
                 continue;
 
@@ -128,43 +128,6 @@ internal static class IntelligentAutoMixPlanner
                 best = new(outGrid, inGrid, fade, pairs, meanError, score);
         }
         return best;
-    }
-
-    private static bool TrySupportedTempo(TrackBeatGrid grid, bool accepted, int first, int last,
-        out double bpm)
-    {
-        bpm = 0;
-        if (last - first < 3) return false;
-        long start = grid.BeatFrames[first], end = grid.BeatFrames[last];
-        if (grid.Sections.Length == 0)
-        {
-            if (grid.Confidence < .50f) return false;
-        }
-        else
-        {
-            // Require one supported region, not clipped inherited fragments
-            // or estimates spanning an unmetered gap.
-            var section = SectionAt(grid.Sections, start);
-            if (section is null || end >= section.EndFrame || section.MatchedBeats < 3 ||
-                section.Confidence < (accepted ? .35f : .45f) ||
-                LowerBound(grid.BeatFrames, section.EndFrame) -
-                    LowerBound(grid.BeatFrames, section.StartFrame) < 4)
-                return false;
-        }
-        bpm = grid.BpmAt(start + (end - start) / 2);
-        return double.IsFinite(bpm) && bpm is >= 40 and <= 240;
-    }
-
-    private static TrackTempoSection? SectionAt(TrackTempoSection[] sections, long frame)
-    {
-        int lo = 0, hi = sections.Length;
-        while (lo < hi)
-        {
-            int mid = lo + (hi - lo) / 2;
-            if (sections[mid].EndFrame <= frame) lo = mid + 1;
-            else hi = mid;
-        }
-        return lo < sections.Length && sections[lo].StartFrame <= frame ? sections[lo] : null;
     }
 
     private static int LowerBound(long[] frames, long value)
@@ -244,3 +207,4 @@ internal static class IntelligentAutoMixPlanner
             ? meter[lo] : null;
     }
 }
+

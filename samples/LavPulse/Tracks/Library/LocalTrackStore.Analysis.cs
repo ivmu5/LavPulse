@@ -28,6 +28,11 @@ internal sealed partial class LocalTrackStore
     public bool HasAnalysis(TrackFile file) =>
         file.LocalPath is { } path && _analyzed.ContainsKey(path);
 
+    // List badges only need the stored rhythm and baseline, not a derived
+    // profile refresh or a PCM reservation. The manifest read is asynchronous.
+    internal Task<TrackAnalysisManifest?> ReadMixRhythmManifestAsync(TrackFile file, CancellationToken token) =>
+        _analysisStore.ReadAsync(file, token);
+
     public async Task<TrackAnalysisManifest?> ReadAnalysisAsync(TrackFile file, CancellationToken token)
     {
         var analysis = await _analysisStore.ReadAsync(file, token).ConfigureAwait(false);
@@ -156,3 +161,4 @@ internal sealed partial class LocalTrackStore
     }
 
 }
+

@@ -114,6 +114,7 @@ public sealed partial class MainPage
         }
 
         if (IsPlayerVisible) RestorePlayer(snapshot);
+        _view.RefreshMixRhythm();
         if (_worker is not null) _view.StartPlaybackVisuals(() => _playback.Spectrum);
         RefreshDisplayClock();
         ProcessSystemTrackRequests();
@@ -252,3 +253,4 @@ public sealed partial class MainPage
         UpdateTransport();
     }
 }
+

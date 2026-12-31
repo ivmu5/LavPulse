@@ -334,6 +334,7 @@ public sealed partial class PlayerView
     private void RefreshInformationPresentation()
     {
         SetActiveStorageChart(CurrentInformationPage?.Chart);
+        RefreshMixRhythm();
         SectionTitleChanged?.Invoke();
         SyncUiFrames();
     }
@@ -599,6 +600,7 @@ public sealed partial class PlayerView
         void Release() { try { lifetime.Cancel(); } finally { lifetime.Dispose(); } }
         var browser = new CatalogBrowserView(_ => Task.FromResult(recordings), open, _ => Task.CompletedTask,
             _ => Task.CompletedTask, pageToken, profileMode: true, readOnly: true, menu: open);
+        ConfigureCatalogMixRhythm(browser);
         var page = new InformationPage("Связанные записи", browser, close)
         {
 #if LAVPULSE_NEXT_SHARED_UI
@@ -678,3 +680,4 @@ public sealed partial class PlayerView
         }
     }
 }
+
