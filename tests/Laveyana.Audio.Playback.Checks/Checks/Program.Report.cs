@@ -345,6 +345,8 @@ internal static partial class Program
             Require(bytes.ToArray().SequenceEqual(tappedAudio), "Tapping changed the original MP3.");
         }
 
+        CheckFullAnalysisTraceParity();
+
         // Reproduce exact numeric traces without a real MP3 or a platform decoder.
         const int hop = Rate / 100;
         var energy = Enumerable.Repeat(new RhythmEnergy(.02f, .03f, .01f), 2400).ToArray();
@@ -564,6 +566,38 @@ internal static partial class Program
         Require((await new TrackReportStore(storage).ReadAllAsync(default)).Length == 0 &&
             File.Exists(mp3), "Clearing reports deleted the original audio or failed to clear marks.");
         Console.WriteLine("OK: automatic manual-BPM enrollment, persistent sections and original-MP3 ZIP export.");
+    }
+
+    private static void CheckFullAnalysisTraceParity()
+    {
+        foreach (bool silence in new[] { false, true })
+        {
+            var ordinary = TrackWaveform.Analyze(new DiagnosticParitySource(silence), default);
+            var trace = new TrackRhythmTrace();
+            var diagnostic = TrackWaveform.Analyze(new DiagnosticParitySource(silence), default, trace);
+            Require(JsonSerializer.Serialize(ordinary) == JsonSerializer.Serialize(diagnostic) &&
+                trace.StageTimings.Length > 0 && trace.AuditFlux.Count > 0,
+                "Full diagnostic mode diverged from persisted analysis or omitted audit evidence.");
+        }
+    }
+
+    private sealed class DiagnosticParitySource(bool silence) : Laveyana.Audio.IPcmSource
+    {
+        private int _frame;
+        public int SampleRate => 48000;
+        public int Read(Span<float> destination)
+        {
+            int frames = Math.Min(destination.Length/2, 8*SampleRate+1-_frame);
+            for (int i = 0; i < frames; i++, _frame++)
+            {
+                int period = _frame < 4*SampleRate ? 24000 : 19200;
+                double t = (_frame % period)/(double)SampleRate;
+                float value = silence ? 0f : (float)(.6*Math.Exp(-50*t)*Math.Sin(Math.Tau*100*t));
+                destination[2*i] = value;
+                destination[2*i+1] = -value;
+            }
+            return frames;
+        }
     }
 
     private static void CheckManualTapTempoDomain()

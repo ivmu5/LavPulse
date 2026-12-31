@@ -8,6 +8,12 @@ dotnet run --project tools/benchmark/LavPulse.Benchmarks.csproj -c Release -- al
 
 Choose `tempo`, `equalizer`, `queue`, `analysis` or `archive` to isolate a scenario in a fresh process. The input is generated with fixed seeds. The CSV includes latency percentiles, allocation and GC counters, process peak working set, throughput, real-time factor, ZIP size and a result hash where applicable. Hashes are intended for comparisons on the same platform and runtime. For ZIPs the hash covers decompressed entry contents other than build metadata.
 
+For a caller-supplied local audio file, run:
+```sh
+dotnet run --project tools/benchmark/LavPulse.Benchmarks.csproj -c Release -- analysis-pair "/path/to/track.wav"
+```
+This measures five warmed repetitions per existing standard/diagnostic mode, checks a complete persisted waveform signature (not just confirmed beats), checks metadata parity and requires diagnostic stage evidence. No exported user audio or cache modification; the benchmark owns a temporary directory. Each mode is measured sequentially, so repeat on the same host and allow for ordering/thermal effects. This is diagnostic overhead, not a validated early-accept/fast-path benchmark. The synthetic `analysis` scenarios also hash the complete persisted waveform and require parity.
+
 The `fft` scenario measures the shared radix-two kernel at 512, 2048, 4096 and 8192 points. `audit` starts from generated, variable-tempo envelopes. `crossfade` measures only the mixing kernel. `mixer` exercises two or four PCM inputs at the shared sample rate. `queue` also includes a deterministic seek workload. CSV includes the maximum observed duration. Audio checksums cover 4096 replayed blocks from a fresh state. Validation and hashing run outside the timed section.
 
 Build the same harness against each checked-out revision. Pass an absolute source directory in `LavPulseSourceRoot` and different output directories for the two builds.

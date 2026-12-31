@@ -6,10 +6,11 @@ R02B/R03: [diagnostic regression and confidence audit](docs/analyzer-v2-r02b-r03
 R03/R04: [event reliability and candidate coverage](docs/analyzer-v2-r03-r04.md).
 R05/R06: [tempo continuity and meter correctness](docs/analyzer-v2-r05-r06.md).
 R07/R08: [tonality state and conservative structure](docs/analyzer-v2-r07-r08.md).
+R09/R10: [energy normalization and analysis-depth measurement](docs/analyzer-v2-r09-r10.md).
 Production fixes cover phase evidence, short ternary meter eligibility,
-tonal state safety and coarse structure without invented semantic labels.
-Meter and structure derived revisions are 2; Unknown is an additive enum
-value preserving legacy numeric identities. No package version or physical
+tonal state safety, coarse structure without invented semantic labels and duration-weighted energy.
+Meter and structure derived revisions are 2; energy derived revision is 3. Unknown is an additive enum
+value preserving legacy numeric identities. Local loudness query and advisory delta are additive API. No package version or physical
 cache schema change.
 
 | Stage | Status | Evidence / remaining acceptance |
@@ -22,8 +23,8 @@ cache schema change.
 | R06 | Correctness fix implemented; independent acceptance pending | Admit five complete ternary bars and selectively refresh stale derived meter. Decompose downbeat misses; independent meter/phase acceptance and current-revision replay pending. |
 | R07 | Correctness fix implemented; independent acceptance pending | Non-mutating local snapshots, coherent cancellation at committed FFT-window boundaries. Prior anti-alias, detuning, silence and anti-phase tests passed CI; historical key coverage is descriptive, not accuracy. New tests / independent labels pending. |
 | R08 | Conservative implementation and evaluation adapter; independent acceptance pending | Separate coarse intensity boundaries from unsupported semantic labels; selective structure refresh. Boundary and semantic metrics for full-track independent/synthetic labels; no self-similarity/novelty classifier promoted. |
-| R09 | Not started | Energy and profile. |
-| R10 | Not started | Adaptive depth. |
+| R09 | Correctness and advisory feature implemented; acceptance pending | Duration-weighted P90 energy; local short-term LUFS lookup, explicit delta separate from compatibility score; historical replay and C# regressions. Independent practical/quality verification pending. |
+| R10 | Measurement and parity gate implemented; adaptive acceptance pending | Standard/diagnostic full-result parity, opt-in paired encoded benchmark; historical audit overhead measured. No new fast-accept gate or runtime threshold changes. |
 | R11 | Not started | Resources. |
 | R12 | Not started | Cache and versions. |
 | R13 | Not started | Feedback and effective grid ownership. |
@@ -32,12 +33,12 @@ cache schema change.
 | R16 | Not started | Bounded independent research. |
 | R17 | Not started | Final acceptance. |
 
-Verification: #361 and #362 through 16e974c passed fast CI, including
+Verification: #361 and #362 through edab099 passed fast CI, including
 standalone rhythm, tonality, music profile and integrated Playback checks.
 Earlier 29 Python tests and 1,000 matcher equivalence cases passed; R07/R08
 12 focused Python tests passed. New C# checks await CI. Historical Windows
 exports provide descriptive key coverage and intensity-region evidence.
 Full RWC scoring suite and local .NET execution remain unavailable.
-Next: R09/R10 energy and adaptive depth. Keep R05–R08 independent acceptance
+Next: R11/R12 resources and cache/version safety. Keep R05–R10 independent acceptance
 open; collect current-revision fresh exports and grouped independent labels
 before tuning confidence thresholds or promoting new semantic classifiers.

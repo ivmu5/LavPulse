@@ -22,6 +22,8 @@ internal static class MusicProfileModuleChecks
             "Distinct repeated accents did not produce the expected meter hypothesis.");
         CheckShortAndAmbiguousMeter();
         CheckConservativeStructure();
+        CheckDurationWeightedEnergy();
+        CheckLocalLoudnessCompatibility();
         var invalidMeter = waveform with { Rhythm = rhythm with { Sections = [rhythm.Sections[0] with { Bpm = double.NaN }] } };
         Require(TrackMusicProfileAnalyzer.Derive(invalidMeter).Meter.Length == 0,
             "A nonfinite tempo produced a meter hypothesis.");
@@ -229,6 +231,78 @@ internal static class MusicProfileModuleChecks
             (int)MusicSectionKind.Unknown == 7 &&
             JsonSerializer.Deserialize<TrackMusicProfile>(JsonSerializer.Serialize(derived))!.IsValid(input.TotalFrames),
             "Structural label serialization or legacy numeric values changed.");
+    }
+
+    private static void CheckDurationWeightedEnergy()
+    {
+        const int window = 4 * 48000;
+        MusicProfileInput shortTail = new([new(.5f,.5f,.5f,.5f),new(.02f,.02f,.02f,.02f)],window+1L,window);
+        var profile = TrackMusicProfileAnalyzer.Derive(shortTail);
+        Require(profile.IsValid(shortTail.TotalFrames) && profile.Energy.Length == 2 &&
+            profile.Energy[0].Energy == 1 && Math.Abs(profile.Energy[1].Energy - .04f) < 1e-6f,
+            "One frame controlled the percentile of a four-second track.");
+        MusicProfileInput loudTail = new([new(.1f,.1f,.1f,.1f),new(.9f,.9f,.9f,.9f)],window+1L,window);
+        var tail = TrackMusicProfileAnalyzer.Derive(loudTail);
+        Require(tail.IsValid(loudTail.TotalFrames) && tail.Energy[0].Energy == 1 && tail.Energy[1].Energy == 1,
+            "A one-frame loud tail changed the represented 90th percentile.");
+        var points = Enumerable.Range(1,10).Select(i => new WaveformPoint(i/10f,i/10f,i/10f,i/10f)).ToArray();
+        MusicProfileInput regular = new(points,10L*window,window);
+        var percentile = TrackMusicProfileAnalyzer.Derive(regular);
+        Require(Math.Abs(percentile.Energy[0].Energy - 1f/9) < 1e-6f &&
+            percentile.Energy[8].Energy == 1 && percentile.Energy[9].Energy == 1,
+            "Exact cumulative 90 percent did not select the ninth equal-duration interval.");
+
+        var keys = new TrackKeySection[] { new(0,shortTail.TotalFrames,null) };
+        var loudness = new TrackLoudness(-14,-4,null,[]);
+        var stale = profile with
+        {
+            EnergyVersion = 2,
+            Energy = [profile.Energy[0],profile.Energy[1] with { Energy=.64f }],
+            LocalKeyVersion = TrackMusicProfile.CurrentLocalKeyVersion, LocalKeys = keys,
+            LoudnessVersion = TrackLoudness.Version, Loudness = loudness
+        };
+        Require(stale.IsValid(shortTail.TotalFrames) && !stale.HasCurrentDerived,
+            "Previous energy revision became unreadable.");
+        var updated = TrackMusicProfileAnalyzer.Derive(shortTail,stale);
+        Require(updated.HasCurrentDerived && updated.IsValid(shortTail.TotalFrames) &&
+            updated.Energy.SequenceEqual(profile.Energy) &&
+            !ReferenceEquals(updated.Structure,stale.Structure) &&
+            ReferenceEquals(updated.Meter,stale.Meter) && ReferenceEquals(updated.LocalKeys,keys) &&
+            ReferenceEquals(updated.Loudness,loudness),
+            "Energy refresh failed to refresh dependent structure or discarded unrelated evidence.");
+    }
+
+    private static void CheckLocalLoudnessCompatibility()
+    {
+        const int second = 48000;
+        MusicProfileInput input = new([],5L*second,1920);
+        var profile = new TrackMusicProfile
+        {
+            LoudnessVersion = TrackLoudness.Version,
+            Loudness = new TrackLoudness(-11,-3,null,[new(3L*second,-20)]),
+            Energy = [new(0,5L*second,.5f,.4f,2)]
+        };
+        MusicProfileInput outgoing = input with { MusicProfile = profile };
+        MusicProfileInput incoming = input with
+        {
+            MusicProfile = profile with { Loudness = new TrackLoudness(-25,-6,null,[new(3L*second,-14)]) }
+        };
+        var comparison = MixCompatibilityAnalyzer.Compare(outgoing,second,incoming,second);
+        Require(comparison.LocalLoudnessDeltaDb == 6 &&
+            MixCompatibilityAnalyzer.Compare(incoming,second,outgoing,second).LocalLoudnessDeltaDb == -6 &&
+            comparison.Energy == 1 && comparison.Score == 1 && Math.Abs(comparison.Evidence-.2f) < 1e-6f,
+            "Local loudness was mixed into the relative-energy score or used integrated loudness.");
+        var missing = MixCompatibilityAnalyzer.Compare(outgoing,second,incoming,3L*second);
+        var floor = incoming with
+        {
+            MusicProfile = incoming.MusicProfile! with { Loudness = new TrackLoudness(-20,-6,null,[new(3L*second,-120)]) }
+        };
+        Require(missing.LocalLoudnessDeltaDb is null &&
+            MixCompatibilityAnalyzer.Compare(outgoing,second,floor,second).LocalLoudnessDeltaDb is null &&
+            MixCompatibilityAnalyzer.Compare(outgoing,second,
+                incoming with { MusicProfile = incoming.MusicProfile! with { LoudnessVersion = 0 } },second).LocalLoudnessDeltaDb is null &&
+            !JsonSerializer.Serialize(missing).Contains("LocalLoudnessDeltaDb",StringComparison.Ordinal),
+            "Unmeasured, stale or floor-limited loudness was promoted to exact evidence.");
     }
 
     private static void Require(bool value, string message)

@@ -62,10 +62,28 @@ public static class TrackMusicProfileAnalyzer
             rawPoints.Add((startFrame, endFrame, raw, (float)Math.Clamp(bass/Math.Max(1e-12,bands),0,1), density));
         }
         if (rawPoints.Count == 0) return [];
-        var sorted = new float[rawPoints.Count];
-        for (int i = 0; i < sorted.Length; i++) sorted[i] = rawPoints[i].Energy;
-        Array.Sort(sorted);
-        float reference = Math.Max(.025f, sorted[(int)((sorted.Length-1)*.9)]);
+        // A one-frame tail must not outweigh seconds of evidence.
+        // Select the first value reaching 90% of represented duration.
+        var sorted = new (float Energy, long Frames)[rawPoints.Count];
+        long represented = 0;
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            var p = rawPoints[i];
+            long frames = p.End - p.Start;
+            sorted[i] = (p.Energy, frames);
+            represented += frames;
+        }
+        Array.Sort(sorted, static (a,b) => a.Energy.CompareTo(b.Energy));
+        long target = represented - represented / 10;
+        long accumulated = 0;
+        float reference = .025f;
+        foreach (var p in sorted)
+        {
+            accumulated += p.Frames;
+            if (accumulated < target) continue;
+            reference = Math.Max(reference, p.Energy);
+            break;
+        }
         var result = new TrackEnergyPoint[rawPoints.Count];
         for (int i = 0; i < result.Length; i++)
         {

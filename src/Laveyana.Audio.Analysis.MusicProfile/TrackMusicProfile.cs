@@ -14,7 +14,7 @@ public sealed record TrackMeterSection(long StartFrame, long EndFrame, int Pulse
 /// Derived results can be rebuilt from saved waveform/rhythm without opening the audio.</summary>
 public sealed record TrackMusicProfile
 {
-    public const int CurrentMeterVersion = 2, CurrentEnergyVersion = 2, CurrentStructureVersion = 2,
+    public const int CurrentMeterVersion = 2, CurrentEnergyVersion = 3, CurrentStructureVersion = 2,
         CurrentLocalKeyVersion = 2;
     public int MeterVersion { get; init; }
     public int EnergyVersion { get; init; }
