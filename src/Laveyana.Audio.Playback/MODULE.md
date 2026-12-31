@@ -16,6 +16,15 @@ Existing LavPulse product license applies.
   preparation and storage I/O outside the render callback. QueuePlaybackSession
   supports an immediate visual delay or SetVisualDelayGradually for live
   deck/spectrum compensation; audio transport is unchanged.
+- `CachedTrack.AcceptedRhythm` is an explicit, atomically published runtime
+  snapshot validated against the PCM timeline. `EffectiveRhythm` falls back to
+  the original machine grid. Treat rhythm arrays as read-only; publication
+  copies candidate arrays on the control path, never during rendering. The
+  application owns consent, baseline/version matching and durable acceptance.
+  Manual overlays can retain clipped sections of one to three confirmed beats;
+  these are inherited fragments, not independently reliable mixing anchors.
+  The existing queue remains a time-based crossfade and seek remains an exact
+  frame request; neither silently acquires beat-matching behavior.
 - Existing legacy public namespaces, type forwards and persisted shapes are
   intentional compatibility surfaces, not duplicate implementations; retain
   them until an explicitly planned breaking version.
@@ -29,4 +38,5 @@ behavior, compatibility, diagnostics and resource usage. Native platform
 builds and real device acceptance require their own checks.
 
 The aggregate compatibility check verifies the entire explicit forwarding set and owners, and pins the migration-critical public signatures. See [module acceptance](../../docs/architecture/audio-module-acceptance.md).
+
 

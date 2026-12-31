@@ -113,8 +113,128 @@ internal static partial class Program
         Console.WriteLine("OK: device-head synchronized deck states, wrapped history and optional Bluetooth latency compensation.");
     }
 
+    private static void CheckAcceptedRhythmPublication(CachedTrack first, CachedTrack second)
+    {
+        long[] machineBeats = [0, 24000, 48000, 72000, 96000, 120000];
+        var machine = new TrackBeatGrid(120, 0, .8f, [.. machineBeats])
+        {
+            BeatFrames = machineBeats,
+            Sections = [new(0, 144000, 120, .8f, 6, 6)]
+        };
+        var baseline = new CachedTrack(first.Name, first.Path, first.Waveform with { Rhythm = machine });
+        var track = new CachedTrack(first.Name, first.Path, baseline.Waveform);
+        long[] candidateBeats = [1000, 25000, 49000, 73000, 97000, 121000];
+        var candidate = new TrackBeatGrid(120, 1000, .9f, [.. machineBeats])
+        {
+            BeatFrames = candidateBeats,
+            // A local correction may clip inherited sections to 1–3 beats.
+            Sections = [new(0, 72000, 120, .8f, 3, 3), new(72000, 144000, 120, .9f, 3, 3)]
+        };
+
+        Require(ReferenceEquals(track.EffectiveRhythm, machine) && track.AcceptedRhythm is null &&
+            track.CanUseAcceptedRhythm(candidate) && track.AcceptedRhythm is null,
+            "Validating a prospective grid changed active rhythm or rejected clipped fragments.");
+        Require(track.TrySetAcceptedRhythm(candidate), "Could not publish the explicitly accepted rhythm.");
+        var snapshot = track.AcceptedRhythm!;
+        Require(ReferenceEquals(track.EffectiveRhythm, snapshot) && !ReferenceEquals(snapshot, candidate) &&
+            ReferenceEquals(track.Waveform.Rhythm, machine) && snapshot.BeatFrames.SequenceEqual(candidateBeats),
+            "Acceptance replaced the source analysis or did not publish the full snapshot.");
+
+        candidate.BeatFrames[0] = -1;
+        candidate.TransientFrames[0] = -1;
+        candidate.Sections[0] = candidate.Sections[0] with { EndFrame = 0 };
+        Require(snapshot.BeatFrames[0] == 1000 && snapshot.TransientFrames[0] == 0 &&
+            snapshot.Sections[0].EndFrame == 72000 && !track.TrySetAcceptedRhythm(candidate) &&
+            ReferenceEquals(track.EffectiveRhythm, snapshot),
+            "Editing/rejecting a candidate corrupted the accepted timing.");
+
+        foreach (var invalid in new[]
+        {
+            snapshot with { BeatFrames = null! },
+            snapshot with { BeatFrames = [1000, 25000, 25000, 73000, 97000, 121000] },
+            snapshot with { BeatFrames = [1000, 25000, 49000, 73000, 97000, track.Waveform.TotalFrames] },
+            snapshot with { Sections = [snapshot.Sections[0], snapshot.Sections[1] with { StartFrame = 71000 }] },
+            snapshot with { Sections = [snapshot.Sections[0] with { MatchedBeats = 4 }, snapshot.Sections[1]] },
+            snapshot with { Sections = [snapshot.Sections[0] with { Confidence = float.NaN }, snapshot.Sections[1]] }
+        })
+            Require(!track.CanUseAcceptedRhythm(invalid) && !track.TrySetAcceptedRhythm(invalid) &&
+                ReferenceEquals(track.EffectiveRhythm, snapshot), "Invalid overlay replaced the active grid.");
+
+        // Readers observe a single published reference, never a partially
+        // edited grid, even while the control path accepts or clears a grid.
+        Parallel.Invoke(() =>
+        {
+            for (int i = 0; i < 128; i++)
+            {
+                Require(track.TrySetAcceptedRhythm(null) && track.TrySetAcceptedRhythm(snapshot),
+                    "Concurrent accepted-grid publication failed.");
+            }
+        },
+        () =>
+        {
+            for (int i = 0; i < 1024; i++)
+            {
+                var rhythm = track.EffectiveRhythm!;
+                Require(rhythm.BeatFrames.Length == 6 &&
+                    (rhythm.FirstBeatFrame == 0 && rhythm.BeatFrames[0] == 0 ||
+                     rhythm.FirstBeatFrame == 1000 && rhythm.BeatFrames[0] == 1000),
+                    "An active reader observed an incomplete rhythm snapshot.");
+            }
+        });
+
+        using (var queue = new QueueSource())
+        {
+            queue.SetAutoMix(false);
+            queue.SetFirst(track);
+            var pcm = new float[BlockSize * PlaybackFormat.Channels];
+            Require(queue.Read(pcm) == BlockSize, "Accepted grid interrupted PCM reading.");
+            Require(track.TrySetAcceptedRhythm(null) && ReferenceEquals(track.EffectiveRhythm, machine) &&
+                queue.Read(pcm) == BlockSize && queue.Snapshot.Current?.Position == 2 * BlockSize,
+                "Clearing accepted rhythm rewound or interrupted playback.");
+            Require(track.TrySetAcceptedRhythm(snapshot), "Could not restore the accepted grid.");
+            long requestedFrame = Rate / 2 + 17;
+            Require(queue.TrySeek(track, requestedFrame) && queue.Read(pcm) == BlockSize &&
+                queue.Snapshot.Current?.Position == requestedFrame + BlockSize,
+                "Exact seek changed to an implicit quantized seek.");
+        }
+
+        // No beat-matching transport exists yet. The safe fallback must
+        // keep the existing automatic crossfade and PCM exactly unchanged.
+        using (var normal = new QueueSource())
+        using (var corrected = new QueueSource())
+        {
+            normal.SetFirst(baseline);
+            corrected.SetFirst(track);
+            normal.SetCrossfadeDuration(100);
+            corrected.SetCrossfadeDuration(100);
+            Require(normal.SetNext(second) && corrected.SetNext(second), "Cannot stage the fallback crossfade.");
+            long frame = track.Waveform.TotalFrames - 2 * BlockSize;
+            Require(normal.TrySeek(baseline, frame) && corrected.TrySeek(track, frame),
+                "Cannot stage the fallback crossfade near the end.");
+            var left = new float[BlockSize * PlaybackFormat.Channels];
+            var right = new float[left.Length];
+            for (int i = 0; i < 4; i++)
+            {
+                Require(normal.Read(left) == BlockSize && corrected.Read(right) == BlockSize &&
+                    left.SequenceEqual(right) &&
+                    normal.Snapshot.Current?.Position == corrected.Snapshot.Current?.Position &&
+                    normal.Snapshot.Incoming?.Position == corrected.Snapshot.Incoming?.Position,
+                    "An accepted grid changed the existing time-based crossfade fallback.");
+            }
+            Require(normal.Snapshot.Current?.Track == second && corrected.Snapshot.Current?.Track == second,
+                "The fallback crossfade did not complete.");
+        }
+
+        var withoutMachine = new CachedTrack(first.Name, first.Path, first.Waveform with { Rhythm = null });
+        Require(withoutMachine.EffectiveRhythm is null && withoutMachine.TrySetAcceptedRhythm(snapshot) &&
+            withoutMachine.EffectiveRhythm is not null && withoutMachine.TrySetAcceptedRhythm(null) &&
+            withoutMachine.EffectiveRhythm is null, "Missing machine rhythm did not fall back safely.");
+        Console.WriteLine("OK: explicit rhythm acceptance, isolated snapshots, exact seek and time-based crossfade fallback.");
+    }
+
     private static async Task CheckAudibleQueueSnapshot(CachedTrack first, CachedTrack second)
     {
+        CheckAcceptedRhythmPublication(first, second);
         using var session = new QueuePlaybackSession();
         session.SetFirst(first);
         session.SetAutoMix(false);
@@ -453,3 +573,4 @@ internal static partial class Program
         Console.WriteLine("OK: concurrent queue rendering and transport control.");
     }
 }
+

@@ -127,11 +127,11 @@ internal static class TrackReportArchive
                     $"Bundle schema: {(compact ? 4 : 3)}. Original audio included: {(includeAudio ? "yes" : "no")}.\n" +
                     (annotationsOnly
                         ? "Report mode: annotations-only. Saved analysis text, raw/effective tap history and comments are included.\n" +
-                          "Fresh diagnostic tables and derived grid data are omitted in this mode.\n"
+                          "Fresh diagnostic tables and unaccepted proposals are omitted in this mode; explicitly accepted snapshots are retained.\n"
                         : "Each track folder contains recorded analysis, comments and exact annotations. Original audio is optional.\n") +
                     "diagnostics/ contains a fresh export-time analysis, not necessarily the historical grid.\n" +
                     "PCM frame coordinates are at 48000 Hz; the 10 ms envelope contains filter-band mean absolute amplitudes, not instrument stems.\n" +
-                    "Tap positions are approximate human observations, never ground truth.\n" +
+                    "Tap positions are approximate human observations, never ground truth. Accepted grid snapshots are user selections, not ground truth or fresh analysis.\n" +
                     "No system file paths or device identifiers are intentionally included; this ZIP is not uploaded automatically.\n" +
                     $"App version: {appVersion ?? "unknown"}; platform: {platform ?? "unknown"}; exported UTC: {DateTimeOffset.UtcNow:O}\n", token);
                 for (int i = 0; i < reports.Count; i++)
@@ -281,3 +281,4 @@ internal static class TrackReportArchive
         await writer.WriteAsync(content.AsMemory(), token).ConfigureAwait(false);
     }
 }
+

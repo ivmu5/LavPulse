@@ -1,3 +1,5 @@
+using Laveyana.Audio.Analysis.Rhythm;
+
 namespace Laveyana.Audio.Playback;
 
 /// <summary>Owns a seekable PCM file and the waveform generated from it.</summary>
@@ -25,6 +27,93 @@ public sealed class CachedTrack
     public TrackAudioInfo? AudioInfo { get; }
     internal string Path { get; }
     public TrackWaveform Waveform { get; }
+    private TrackBeatGrid? _acceptedRhythm;
+
+    /// <summary>
+    /// Explicitly accepted rhythm snapshot, independent of the machine analysis.
+    /// Treat the returned grid and its arrays as read-only, like Waveform.
+    /// </summary>
+    public TrackBeatGrid? AcceptedRhythm => Volatile.Read(ref _acceptedRhythm);
+
+    /// <summary>The accepted grid when present; otherwise the unmodified analysis grid.</summary>
+    public TrackBeatGrid? EffectiveRhythm => AcceptedRhythm ?? Waveform.Rhythm;
+
+    /// <summary>
+    /// Checks an accepted-grid candidate against the canonical rhythm contract
+    /// and this track's PCM timeline. Does not change the active grid.
+    /// </summary>
+    public bool CanUseAcceptedRhythm(TrackBeatGrid grid)
+    {
+        if (grid is null || grid.Sections is not { Length: <= 4096 } sections) return false;
+        long totalFrames = Waveform.TotalFrames;
+        if (RhythmAnalyzer.IsValid(grid, totalFrames)) return grid.HasBeatGrid;
+
+        // A manual overlay can clip a previously validated rhythmic region to
+        // fewer than four beats. Preserve those confirmed beats as fragments,
+        // not as independently validated regions or transition anchors. Reuse
+        // the canonical validator for everything except section coverage.
+        if (sections.Length == 0 ||
+            !RhythmAnalyzer.IsValid(grid with { Sections = [] }, totalFrames) ||
+            !grid.HasBeatGrid)
+            return false;
+
+        int cursor = 0;
+        long previousEnd = 0;
+        foreach (var section in sections)
+        {
+            if (section is null || section.StartFrame < previousEnd ||
+                section.StartFrame >= section.EndFrame || section.EndFrame > totalFrames ||
+                !double.IsFinite(section.Bpm) || section.Bpm is < 40 or > 240 ||
+                !float.IsFinite(section.Confidence) || section.Confidence is < 0 or > 1 ||
+                section.OnsetCount < 0 || section.MatchedBeats < 0 ||
+                section.SubdivisionFactor is < 1 or > 4)
+                return false;
+
+            previousEnd = section.EndFrame;
+            if (cursor < grid.BeatFrames.Length && grid.BeatFrames[cursor] < section.StartFrame)
+                return false;
+            int first = cursor;
+            while (cursor < grid.BeatFrames.Length && grid.BeatFrames[cursor] < section.EndFrame)
+                cursor++;
+            int count = cursor - first;
+            if (count == 0 || section.MatchedBeats > count) return false;
+        }
+        return cursor == grid.BeatFrames.Length;
+    }
+
+    /// <summary>
+    /// Publishes an explicitly accepted grid on the control path. A null value
+    /// restores the machine grid; a malformed value leaves the old grid intact.
+    /// The caller must not edit a candidate concurrently with publication.
+    /// </summary>
+    public bool TrySetAcceptedRhythm(TrackBeatGrid? grid)
+    {
+        if (grid is null)
+        {
+            Volatile.Write(ref _acceptedRhythm, null);
+            return true;
+        }
+
+        if (!CanUseAcceptedRhythm(grid)) return false;
+        // The report/editor owns the candidate arrays, so isolate them before
+        // sharing the immutable-by-contract snapshot with playback/UI readers.
+        var snapshot = grid with
+        {
+            BeatFrames = [.. grid.BeatFrames],
+            TransientFrames = [.. grid.TransientFrames],
+            PredictedBeatFrames = [.. grid.PredictedBeatFrames],
+            BeatEstimates = [.. grid.BeatEstimates],
+            Sections = [.. grid.Sections],
+            Windows = [.. grid.Windows],
+            OnsetDiagnostics = [.. grid.OnsetDiagnostics],
+            RhythmHypotheses = grid.RhythmHypotheses.Select(x =>
+                x with { CandidateFrames = [.. x.CandidateFrames] }).ToArray()
+        };
+        if (!CanUseAcceptedRhythm(snapshot)) return false;
+        Volatile.Write(ref _acceptedRhythm, snapshot);
+        return true;
+    }
+
     public long PcmSizeBytes => Waveform.TotalFrames * PlaybackFormat.Pcm16FrameBytes;
 
     /// <summary>Removes this cache entry after active playback has stopped.</summary>
@@ -48,3 +137,4 @@ public sealed class CachedTrack
     }
 
 }
+

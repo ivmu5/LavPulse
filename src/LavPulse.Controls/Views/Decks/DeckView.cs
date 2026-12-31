@@ -47,7 +47,10 @@ public sealed partial class DeckView : Border
     private Guid _tapPassId;
     private long _lastTappedFrame;
     private bool _canTapBeats;
-    private TrackBeatGrid? _adaptiveGrid;
+    private TrackBeatGrid? _previewGrid;
+    private TrackBeatGrid? _drawnRhythm;
+    private bool _hasSavedAcceptedGrid;
+    private int _shownGridKind = -1;
     private int _adaptiveTapCount = -1;
     private long _position;
     private double _shownBpm = double.NaN;
@@ -99,14 +102,32 @@ public sealed partial class DeckView : Border
         async Task OpenDeckActionsAsync()
         {
             if (_track is not { } track) return;
-            var choice = await PlayerView.ChooseDropdownAsync(_name, "Действия деки",
-                [new("report", "Добавить в отчёт"), new("auto", "Исходная сетка"),
-                 new("adaptive", "Адаптивная сетка"), new("new-pass", "Начать новую разметку")]);
+            // Capture the exact proposal at menu open. A late recalculation
+            // is not implicitly accepted by the gesture.
+            var preview = _previewGrid;
+            var options = new List<ActionMenuOption>
+            {
+                new("report", "Добавить в отчёт"),
+                new("auto", track.AcceptedRhythm is null ? "Рабочая сетка (исходная)" : "Рабочая сетка (принята)",
+                    Selected: preview is null),
+                new("adaptive", "Предпросмотр адаптивной сетки", Selected: preview is not null),
+                new("new-pass", "Начать новую разметку")
+            };
+            if (preview is not null)
+                options.Add(new("accept", "Принять показанную сетку"));
+            if (track.AcceptedRhythm is not null || _hasSavedAcceptedGrid)
+                options.Add(new("reset", track.AcceptedRhythm is not null
+                    ? "Отменить принятую сетку" : "Удалить устаревшую принятую сетку"));
+            var choice = await PlayerView.ChooseDropdownAsync(_name, "Действия деки", options);
             if (!ReferenceEquals(track, _track)) return;
             if (choice == "new-pass") BeginNewTapPass();
             else if (choice == "report") ReportMarkRequested?.Invoke(track, _displayPosition, TrackMarkMode.Problem);
             else if (choice is "auto" or "adaptive")
                 AdaptiveGridRequested?.Invoke(track, choice == "adaptive");
+            else if (choice == "accept" && preview is not null)
+                AcceptedGridRequested?.Invoke(track, preview);
+            else if (choice == "reset")
+                AcceptedGridRequested?.Invoke(track, null);
         }
         _markRhythm.Pressed += (_, _) => TapBeatNow();
         var header = new Grid
@@ -163,26 +184,77 @@ public sealed partial class DeckView : Border
     public event Action<CachedTrack, long, TrackMarkMode>? ReportMarkRequested;
     public event Action<CachedTrack, long, Guid>? BassBeatTapped;
     public event Action<CachedTrack, bool>? AdaptiveGridRequested;
+    /// <summary>Explicitly accept this exact preview, or reset the accepted grid with null.</summary>
+    public event Action<CachedTrack, TrackBeatGrid?>? AcceptedGridRequested;
     public event Action<CachedTrack>? DisplayedTrackChanged;
 
-    public void SetAdaptiveGrid(CachedTrack track, TrackBeatGrid? grid, int tapCount, IReadOnlyList<long> activeMarkers)
+    public void SetAdaptiveGrid(CachedTrack track, TrackBeatGrid? grid, int tapCount, IReadOnlyList<long> activeMarkers) =>
+        SetAdaptiveGridState(track, grid, tapCount, activeMarkers, track.AcceptedRhythm is not null);
+
+    public void SetAdaptiveGridState(CachedTrack track, TrackBeatGrid? grid, int tapCount,
+        IReadOnlyList<long> activeMarkers, bool hasSavedAcceptedGrid)
     {
         if (!ReferenceEquals(track, _track) || tapCount < _adaptiveTapCount) return;
         _adaptiveTapCount = tapCount;
+        _hasSavedAcceptedGrid = hasSavedAcceptedGrid;
         _manualTaps.Clear();
         foreach (long marker in activeMarkers)
             if (marker >= 0 && marker <= track.Waveform.TotalFrames) _manualTaps.Add(marker);
         UpdateVisibleTapMarks();
-        _adaptiveGrid = grid;
-        _detailDrawable.AdaptiveRhythm = _overviewDrawable.AdaptiveRhythm = grid;
+        _previewGrid = grid;
+        RefreshDisplayRhythm(track);
+        UpdateTempoLabel(track, _position);
+    }
+
+    private void RefreshDisplayRhythm(CachedTrack track)
+    {
+        var grid = _previewGrid ?? track.AcceptedRhythm;
+        if (ReferenceEquals(grid, _drawnRhythm)) return;
+        _drawnRhythm = _detailDrawable.AdaptiveRhythm = _overviewDrawable.AdaptiveRhythm = grid;
         InvalidateWaveGeometry();
+    }
+
+    private void UpdateTempoLabel(CachedTrack track, long position, bool force = false)
+    {
+        double localBpm = (_drawnRhythm ?? track.Waveform.Rhythm) is { HasBeatGrid: true } rhythm
+            ? rhythm.DisplayBpmAt(position) : 0;
+        // The label displays whole BPM. A period interpolation within that
+        // number does not need another string or native label update.
+        localBpm = double.IsFinite(localBpm) && localBpm > 0
+            ? Math.Round(localBpm, MidpointRounding.AwayFromZero) : 0;
+        var localKey = track.Waveform.MusicalKey;
+        bool localUnknown = false;
+        if (track.Waveform.MusicProfile is { } profile && profile.TryGetLocalKey(position, out var estimated))
+        {
+            localKey = estimated;
+            localUnknown = estimated is null;
+        }
+        int kind = _previewGrid is not null ? 2 : _drawnRhythm is not null ? 1 : 0;
+        if (localBpm != _shownBpm || force || kind != _shownGridKind ||
+            localKey != _shownKey || localUnknown != _shownUnknownKey)
+        {
+            _shownBpm = localBpm;
+            _shownGridKind = kind;
+            _shownKey = localKey;
+            _shownUnknownKey = localUnknown;
+            string tempo = localBpm > 0 ? $"≈{localBpm:0}\u00a0BPM" : "";
+            if (localKey is { IsValid: true } key)
+                tempo += (tempo.Length == 0 ? "" : " · ") + $"{key.Name} / {key.Camelot}";
+            if (localUnknown) tempo += (tempo.Length == 0 ? "" : " · ") + "Key ?";
+            if (kind != 0)
+                tempo += (tempo.Length == 0 ? "" : " · ") + (kind == 2 ? "Предпросм." : "Принята");
+            _bpm.Text = tempo;
+            _bpm.IsVisible = tempo.Length != 0;
+        }
     }
 
     private void ResetAdaptiveGrid()
     {
         BeginNewTapPass();
         _adaptiveTapCount = -1;
-        _adaptiveGrid = _detailDrawable.AdaptiveRhythm = _overviewDrawable.AdaptiveRhythm = null;
+        _hasSavedAcceptedGrid = false;
+        _previewGrid = _drawnRhythm = _detailDrawable.AdaptiveRhythm = _overviewDrawable.AdaptiveRhythm = null;
+        _shownGridKind = -1;
     }
 
     private void BeginNewTapPass()
@@ -227,6 +299,12 @@ public sealed partial class DeckView : Border
         ResetAdaptiveGrid();
         _manualTaps.Clear();
         UpdateVisibleTapMarks();
+        if (_track is { } track)
+        {
+            RefreshDisplayRhythm(track);
+            UpdateTempoLabel(track, _position);
+        }
+        InvalidateWaveGeometry();
     }
 
     private void UpdateVisibleTapMarks()
@@ -365,31 +443,8 @@ public sealed partial class DeckView : Border
         bool snap = trackChanged || _snapPlayhead || !_animatePlayhead;
         _snapPlayhead = false;
         _position = Math.Clamp(deck.Position, 0, Math.Max(0, deck.Track.Waveform.TotalFrames));
-        double localBpm = (_adaptiveGrid ?? deck.Track.Waveform.Rhythm) is { HasBeatGrid: true } rhythm
-            ? rhythm.DisplayBpmAt(_position) : 0;
-        // The label displays whole BPM. A period interpolation within that
-        // number does not need another string or native label update.
-        localBpm = double.IsFinite(localBpm) && localBpm > 0
-            ? Math.Round(localBpm, MidpointRounding.AwayFromZero) : 0;
-        var localKey = deck.Track.Waveform.MusicalKey;
-        bool localUnknown = false;
-        if (deck.Track.Waveform.MusicProfile is { } profile && profile.TryGetLocalKey(_position, out var estimated))
-        {
-            localKey = estimated;
-            localUnknown = estimated is null;
-        }
-        if (localBpm != _shownBpm || trackChanged || localKey != _shownKey || localUnknown != _shownUnknownKey)
-        {
-            _shownBpm = localBpm;
-            _shownKey = localKey;
-            _shownUnknownKey = localUnknown;
-            string tempo = localBpm > 0 ? $"≈{localBpm:0}\u00a0BPM" : "";
-            if (localKey is { IsValid: true } key)
-                tempo += (tempo.Length == 0 ? "" : " · ") + $"{key.Name} / {key.Camelot}";
-            if (localUnknown) tempo += (tempo.Length == 0 ? "" : " · ") + "Key ?";
-            _bpm.Text = tempo;
-            _bpm.IsVisible = tempo.Length != 0;
-        }
+        RefreshDisplayRhythm(deck.Track);
+        UpdateTempoLabel(deck.Track, _position, trackChanged);
         double time = DeckPlayhead.Now;
         _playhead.Observe(_position, deck.Speed, time, snap);
         long display = snap ? _position : _playhead.DisplayPosition;
@@ -560,3 +615,4 @@ public sealed partial class DeckView : Border
         return $"{seconds / 60}:{seconds % 60:00}";
     }
 }
+

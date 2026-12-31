@@ -29,16 +29,17 @@ cache schema change.
 | R10 | Measurement and parity gate implemented; adaptive acceptance pending | Standard/diagnostic full-result parity, opt-in paired encoded benchmark; historical audit overhead measured. No new fast-accept gate or runtime threshold changes. |
 | R11 | Cancellation fix implemented; device acceptance pending | Independent worker errors and disposal preserved when cancellation callbacks throw; bounded PCM-buffer drain. Historical Windows resource evidence is low-load only; new CI and high-load Windows/Android evaluation pending. |
 | R12 | Compatibility/recovery fix implemented; device/fault acceptance pending | Recover readable profile features independently, invalidate dependent structure, preserve raw forward-version data when rebinding PCM, and recover core from incompatible optional JSON. Tests cover partial refresh, malformed data, rejected/cancelled rebind and host reuse. |
-| R13 | Preview ownership fix implemented; acceptance/promotion pending | Reject stale same-duration feedback proposals after reanalysis; retain raw/effective taps and display preference when deriving a new preview is impossible. Explicit accepted-grid lifecycle remains open. |
-| R14 | Presentation integration fix implemented; automix/effective-grid integration pending | Stabilized route estimates, native-head fallback, gradual shared presentation-clock adjustment; no change to mix or transport decisions. Native device acceptance and accepted-grid consumers remain open. |
+| R13 | Explicit acceptance lifecycle implemented; acceptance tests pending | Separate proposal, accepted snapshot/revision and source baseline; gesture-conflict rejection, atomic persistent selection, restoration, reset/clear and raw/effective tap preservation. Device validation pending. |
+| R14 | Effective visual grid and presentation integration implemented; beat-aware transport pending | Stabilized route estimates and gradual shared presentation clock; decks use accepted rhythm except explicit preview. Real queue audit: time-based crossfade and exact seek only; no beat-aware sync/planner consumer to migrate. Native validation and adaptive transition design remain open. |
 | R15 | Not started | Diagnostics. |
 | R16 | Not started | Bounded independent research. |
 | R17 | Not started | Final acceptance. |
 
-Verification: #361 and #362 through 767c889 passed fast CI, including
+Verification: #361 and #362 through a8cd21f passed fast CI, including
 standalone rhythm, tonality, music profile and integrated Playback checks.
 Earlier 29 Python tests and 1,000 matcher equivalence cases passed; R07/R08
 12 focused Python tests passed. New C# checks await CI. Historical Windows
 exports provide descriptive key coverage and intensity-region evidence.
 Full RWC scoring suite and local .NET execution remain unavailable.
-Next: complete R13/R14 accepted-grid ownership and consumer/automix integration, then R15/R16 diagnostics and research. Keep R05–R14 independent acceptance open; collect current-revision fresh exports and grouped independent labels before tuning confidence thresholds or promoting new semantic classifiers.
+Next: R14 conservative beat-aware transition planner and safety gates, then R15/R16 diagnostics and research. Keep R05–R14 independent acceptance open; collect current-revision fresh exports and grouped independent labels before tuning confidence thresholds or promoting new semantic classifiers.
+

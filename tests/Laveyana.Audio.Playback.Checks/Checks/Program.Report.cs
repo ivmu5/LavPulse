@@ -587,17 +587,112 @@ internal static partial class Program
             DateTimeOffset.UnixEpoch.AddMilliseconds(500 * i)) { PassId = pass }).ToArray();
         foreach (var tap in taps.Take(7))
             await reports.AppendBeatTapAsync(id, "Track.mp3", "Track", null, "baseline", tap, default, waveform);
-        var saved = await new TrackReportStore(storage).ReadTrackAsync(id, default);
+        var saved = await reports.ReadTrackAsync(id, default);
         Require(saved?.AdaptiveGrid is not null &&
             AdaptiveGridAnalyzer.GetDisplayGrid(waveform, saved.AdaptiveGrid, true) is not null,
             "Persisted adaptive proposal could not be restored on its original baseline.");
 
+        var track = new CachedTrack("Track.mp3", Path.Combine(root, "preview.pcm"), waveform);
+        var duplicate = new CachedTrack("Track.mp3", track.Path, waveform);
+        await reports.RestoreAcceptedGridAsync(id, track, default);
+        await reports.RestoreAcceptedGridAsync(id, duplicate, default);
+        Require(track.AcceptedRhythm is null && duplicate.AcceptedRhythm is null &&
+            ReferenceEquals(track.EffectiveRhythm, baseline), "Existing preview preference implicitly accepted a grid.");
+        var preview = saved!.AdaptiveGrid!.Grid;
+        Require(await reports.SetAcceptedGridAsync(id, track, preview, default) &&
+            track.AcceptedRhythm is not null && duplicate.AcceptedRhythm is not null &&
+            track.EffectiveRhythm!.BeatFrames.SequenceEqual(preview.BeatFrames) &&
+            duplicate.EffectiveRhythm!.BeatFrames.SequenceEqual(preview.BeatFrames) &&
+            ReferenceEquals(track.Waveform.Rhythm, baseline),
+            "Explicit acceptance failed to publish the same revision to live prepared instances.");
+        var active = track.AcceptedRhythm;
+        saved = await reports.ReadTrackAsync(id, default);
+        Require(saved is { AcceptedGridRevision: 1, AcceptedGridAtUtc: not null, UseAdaptiveGrid: false } &&
+            saved.AcceptedGrid is not null, "Accepted revision was not independently persisted.");
+
+        // A failed disk replace may not change either the published grid
+        // or the in-memory report. Simulate an obstructed target on this temp path.
+        string backup = storage + ".bak";
+        File.Move(storage, backup);
+        Directory.CreateDirectory(storage);
+        try
+        {
+            bool failed = false;
+            try { await reports.SetAcceptedGridAsync(id, track, null, default); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed = true; }
+            Require(failed && ReferenceEquals(track.AcceptedRhythm, active) &&
+                (await reports.ReadTrackAsync(id, default))?.AcceptedGridRevision == 1,
+                "Failed persistent reset changed the published or saved revision.");
+        }
+        finally
+        {
+            Directory.Delete(storage);
+            File.Move(backup, storage);
+        }
+
+        await reports.SetAdaptiveGridEnabledAsync(id, true, default);
+        await reports.AppendBeatTapAsync(id, "Track.mp3", "Track", null, "baseline", taps[^1], default, waveform);
+        var revisedProposal = await reports.ReadTrackAsync(id, default);
+        Require(revisedProposal?.AdaptiveGrid is not null &&
+            !ReferenceEquals(revisedProposal.AdaptiveGrid.Grid, preview) &&
+            ReferenceEquals(track.AcceptedRhythm, active) &&
+            !await reports.SetAcceptedGridAsync(id, track, preview, default),
+            "A new proposal altered the accepted grid or allowed an old gesture to adopt it.");
+        ManualBeatTap[] expectedTaps = [.. taps, new ManualBeatTap(218400,
+            DateTimeOffset.UnixEpoch.AddMilliseconds(4000)) { PassId = pass }];
+        await reports.AppendBeatTapAsync(id, "Track.mp3", "Track", null, "baseline", expectedTaps[^1], default);
         await reports.SetAdaptiveGridEnabledAsync(id, false, default);
-        await reports.AppendBeatTapAsync(id, "Track.mp3", "Track", null, "baseline", taps[^1], default);
-        saved = await new TrackReportStore(storage).ReadTrackAsync(id, default);
+        saved = await reports.ReadTrackAsync(id, default);
         Require(saved is not null && saved.AdaptiveGrid is null && !saved.UseAdaptiveGrid &&
-            saved.BeatTaps.SequenceEqual(taps) && saved.EffectiveBeatTaps!.SequenceEqual(taps),
-            "Appending without waveform retained a stale proposal or lost user evidence/preference.");
+            saved.AcceptedGridRevision == 1 && saved.AcceptedGrid is not null &&
+            saved.BeatTaps.SequenceEqual(expectedTaps) && saved.EffectiveBeatTaps!.SequenceEqual(expectedTaps),
+            "Appending without waveform lost user evidence, preference or accepted snapshot.");
+
+        string acceptedZip = Path.Combine(root, "accepted-annotations.zip");
+        await TrackReportArchive.CreateAsync([saved!], acceptedZip,
+            _ => throw new InvalidOperationException("Annotations-only export accessed audio."), default,
+            annotationsOnly: true);
+        using (var zip = ZipFile.OpenRead(acceptedZip))
+        using (var entry = zip.Entries.Single(e => e.Name == "annotations.json").Open())
+        {
+            var exported = JsonSerializer.Deserialize(entry, TrackReportJson.Default.ListTrackIssueReport)!.Single();
+            Require(exported.AcceptedGridRevision == 1 && exported.AcceptedGrid is not null &&
+                exported.AdaptiveGrid is null && exported.BeatTaps.SequenceEqual(expectedTaps),
+                "Annotations-only export lost an explicit grid selection or raw taps.");
+        }
+
+        // Restore from a fresh store, and fall back without deleting a stale
+        // accepted revision after a same-duration baseline reanalysis.
+        var restarted = new TrackReportStore(storage);
+        var restored = new CachedTrack("Track.mp3", track.Path, waveform);
+        var newer = new CachedTrack("Track.mp3", track.Path, waveform with
+        {
+            Rhythm = baseline with { BeatFrames = baselineBeats.Select(x => x + 120).ToArray(),
+                FirstBeatFrame = baselineBeats[0] + 120 }
+        });
+        await restarted.RestoreAcceptedGridAsync(id, restored, default);
+        await restarted.RestoreAcceptedGridAsync(id, newer, default);
+        Require(restored.AcceptedRhythm is not null &&
+            restored.EffectiveRhythm!.BeatFrames.SequenceEqual(preview.BeatFrames) &&
+            newer.AcceptedRhythm is null && ReferenceEquals(newer.EffectiveRhythm, newer.Waveform.Rhythm) &&
+            (await restarted.ReadTrackAsync(id, default))?.AcceptedGridRevision == 1,
+            "Accepted snapshot failed restart or stale-baseline fallback.");
+        Require(await restarted.SetAcceptedGridAsync(id, restored, null, default) &&
+            restored.AcceptedRhythm is null && newer.AcceptedRhythm is null &&
+            (await restarted.ReadTrackAsync(id, default)) is { AcceptedGrid: null, AcceptedGridRevision: 2 } reset &&
+            reset.BeatTaps.SequenceEqual(expectedTaps), "Explicit reset lost raw evidence or failed to restore machine timing.");
+
+        // Clear is also a publication, including already prepared tracks.
+        var clearStore = new TrackReportStore(Path.Combine(root, "accepted-clear.json"));
+        foreach (var tap in taps.Take(7))
+            await clearStore.AppendBeatTapAsync(id, "Track.mp3", "Track", null, "baseline", tap, default, waveform);
+        var clearReport = await clearStore.ReadTrackAsync(id, default);
+        await clearStore.RestoreAcceptedGridAsync(id, restored, default);
+        Require(await clearStore.SetAcceptedGridAsync(id, restored, clearReport!.AdaptiveGrid!.Grid, default),
+            "Could not stage clear acceptance.");
+        await clearStore.ClearAsync(default);
+        Require(restored.AcceptedRhythm is null && (await clearStore.ReadAllAsync(default)).Length == 0,
+            "Clearing reports retained a prepared accepted grid.");
     }
 
     private static void CheckFullAnalysisTraceParity()
@@ -660,3 +755,4 @@ internal static partial class Program
         Console.WriteLine("OK: tap-tempo range and skipped-beat counts use consistent evidence.");
     }
 }
+
