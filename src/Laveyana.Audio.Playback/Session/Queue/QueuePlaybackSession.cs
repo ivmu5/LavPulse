@@ -71,6 +71,16 @@ public sealed class QueuePlaybackSession : IDisposable
     /// <summary>Session-lifetime counts of actual automatic transitions begun while intelligent mode was enabled.</summary>
     public (long AlignedStarted, long FallbackStarted) IntelligentAutoMixCounts => _queue.IntelligentAutoMixCounts;
 
+    /// <summary>Enables a bounded in-memory trace of subsequent intelligent automatic starts.
+    /// Session-lifetime reason counters are independent of this diagnostic option.</summary>
+    public void SetIntelligentAutoMixTraceEnabled(bool enabled) => _queue.SetIntelligentAutoMixTraceEnabled(enabled);
+
+    /// <summary>Excludes previously recorded detailed trace entries without resetting operational counters.</summary>
+    public void ClearIntelligentAutoMixTrace() => _queue.ClearIntelligentAutoMixTrace();
+
+    /// <summary>Copies coherent reason counts and recent numeric transition evidence on the caller's thread.</summary>
+    public IntelligentAutoMixDiagnostics CaptureIntelligentAutoMixDiagnostics() => _queue.CaptureIntelligentAutoMixDiagnostics();
+
     /// <summary>Applies the measured per-deck gain, with a short render-owned ramp on changes.</summary>
     public void SetLoudnessNormalization(bool enabled) => _queue.SetLoudnessNormalization(enabled);
 
@@ -185,4 +195,5 @@ public sealed class QueuePlaybackSession : IDisposable
 
 /// <summary>Output frames with source PCM, frames filled with silence, and shortfall chunks.</summary>
 public readonly record struct PcmPrefetchStatistics(long SourceFrames, long SilenceFrames, long StarvedReads);
+
 

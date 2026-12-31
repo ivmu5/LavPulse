@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Laveyana.LavPulse.Diagnostics;
+using Laveyana.Audio.Playback;
 
 internal static partial class Program
 {
@@ -95,6 +96,7 @@ internal static partial class Program
         Require(!File.Exists(log) && (await session.InspectAsync(selection, default)).Events == 0, "Cleared events remained accessible.");
         await CheckDiagnosticFailureSourcesAsync(directory);
         await CheckCombinedDiagnosticArchiveAsync(directory);
+        await CheckIntelligentAutoMixArchiveAsync(directory);
         await CheckDiagnosticRecoveryAsync(directory);
         await CheckDiagnosticCaptureLimitAsync(directory);
         CheckDiagnosticAnomalyWindows();
@@ -126,6 +128,57 @@ internal static partial class Program
             using var nested = zip.GetEntry("analyzer/track-report.zip")!.Open();
             Require(SHA256.HashData(nested).SequenceEqual(SHA256.HashData(File.ReadAllBytes(evidence))),
                 "Unified export changed the standalone track report bytes.");
+        }
+    }
+
+    private static async Task CheckIntelligentAutoMixArchiveAsync(string directory)
+    {
+        var trace = new IntelligentAutoMixTrace();
+        trace.SetTraceEnabled(true);
+        trace.Record(IntelligentAutoMixStartReason.MissingOrInvalidGrid, 120000, 120000,
+            480000, 360000, 0, 1, false, null, false, false);
+        var evidence = trace.ReadSnapshot();
+        var context = new DiagnosticArchiveContext(DiagnosticEnvironment.Read("test"), new(), evidence);
+        var journal = new DiagnosticSession(Path.Combine(directory, "automix-journal"), "test", new(DiagnosticLevel.Basic));
+        await journal.DisposeAsync();
+        var selection = new DiagnosticSelection(DiagnosticCategory.Audio, Session: journal.Id);
+        string archive = Path.Combine(directory, "automix-evidence.zip");
+        await journal.ExportAsync(archive, selection, default, context);
+        using (var zip = ZipFile.OpenRead(archive))
+        {
+            var entry = zip.GetEntry(DiagnosticSession.IntelligentAutoMixTracePath)!;
+            using var stream = entry.Open();
+            using var reader = new StreamReader(stream);
+            string csv = await reader.ReadToEndAsync();
+            string[] lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Require(lines.Length == 2 && lines[0].StartsWith("traceSequence,startSequence,startAgeMs,reason,") &&
+                lines[1].Split(',').Length == 20 && lines[1].Contains(",MissingOrInvalidGrid,120000,120000,480000,360000,0,1,False,") &&
+                !csv.Contains("test-version") && !csv.Contains(".mp3"),
+                "The archive did not publish bounded numeric transition evidence.");
+            using var manifest = JsonDocument.Parse(zip.GetEntry("manifest.json")!.Open());
+            var inventory = manifest.RootElement.GetProperty("entries").EnumerateArray()
+                .Single(item => item.GetProperty("path").GetString() == DiagnosticSession.IntelligentAutoMixTracePath);
+            Require(inventory.GetProperty("bytes").GetInt64() == entry.Length &&
+                inventory.GetProperty("sha256").GetString() == Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(csv))),
+                "The automix snapshot is missing an authentic inventory hash.");
+        }
+        DiagnosticSelection[] filtered =
+        [
+            selection with { Categories = DiagnosticCategory.System },
+            selection with { Session = Guid.NewGuid() },
+            selection with { Capture = Guid.NewGuid() },
+            selection with { Operation = Guid.NewGuid() },
+            selection with { Since = DateTimeOffset.UtcNow.AddDays(-1) },
+            selection with { Tracks = new HashSet<string> { new('a', 64) } },
+            selection with { ErrorsOnly = true }
+        ];
+        for (int i = 0; i < filtered.Length; i++)
+        {
+            string path = Path.Combine(directory, $"automix-filtered-{i}.zip");
+            await journal.ExportAsync(path, filtered[i], default, context);
+            using var zip = ZipFile.OpenRead(path);
+            Require(zip.GetEntry(DiagnosticSession.IntelligentAutoMixTracePath) is null,
+                "Unfiltered playback-session evidence escaped the requested diagnostic scope.");
         }
     }
 
@@ -321,3 +374,4 @@ internal static partial class Program
         public void Report(DiagnosticExportProgress value) => action(value);
     }
 }
+

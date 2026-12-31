@@ -4,6 +4,10 @@ namespace Laveyana.Audio.Playback;
 internal sealed record IntelligentAutoMixPlan(TrackBeatGrid OutgoingRhythm, TrackBeatGrid IncomingRhythm,
     int FadeFrames, int MatchedBeats, double MeanPhaseErrorFrames, double SelectionScore)
 {
+    internal double OutgoingBpm { get; init; }
+    internal double IncomingBpm { get; init; }
+    internal long MaximumPhaseErrorFrames { get; init; }
+
     internal bool IsCurrent(CachedTrack outgoing, CachedTrack incoming) =>
         ReferenceEquals(OutgoingRhythm, outgoing.EffectiveRhythm) &&
         ReferenceEquals(IncomingRhythm, incoming.EffectiveRhythm);
@@ -22,22 +26,37 @@ internal static class IntelligentAutoMixPlanner
     private const double MaximumTempoDifference = .035;
 
     internal static IntelligentAutoMixPlan? Plan(CachedTrack outgoing, CachedTrack incoming,
-        TrackBeatGrid? outGrid, TrackBeatGrid? inGrid, int maximumFadeFrames)
+        TrackBeatGrid? outGrid, TrackBeatGrid? inGrid, int maximumFadeFrames) =>
+        Plan(outgoing, incoming, outGrid, inGrid, maximumFadeFrames, out _);
+
+    internal static IntelligentAutoMixPlan? Plan(CachedTrack outgoing, CachedTrack incoming,
+        TrackBeatGrid? outGrid, TrackBeatGrid? inGrid, int maximumFadeFrames, out IntelligentAutoMixStartReason rejection)
     {
         long end = outgoing.Waveform.TotalFrames;
         long inEnd = incoming.Waveform.TotalFrames;
         // Do not alter the existing short-track, disabled-fade or short-successor policy.
         if (maximumFadeFrames < Rate || maximumFadeFrames > 12 * Rate ||
-            end <= maximumFadeFrames || inEnd <= maximumFadeFrames ||
-            outGrid is null || inGrid is null ||
-            !outgoing.CanUseAcceptedRhythm(outGrid) || !incoming.CanUseAcceptedRhythm(inGrid))
+            end <= maximumFadeFrames || inEnd <= maximumFadeFrames)
+        {
+            rejection = IntelligentAutoMixStartReason.UnsupportedOverlap;
             return null;
+        }
+        if (outGrid is null || inGrid is null ||
+            !outgoing.CanUseAcceptedRhythm(outGrid) || !incoming.CanUseAcceptedRhythm(inGrid))
+        {
+            rejection = IntelligentAutoMixStartReason.MissingOrInvalidGrid;
+            return null;
+        }
 
         var outBeats = outGrid.BeatFrames;
         var inBeats = inGrid.BeatFrames;
         long firstIncoming = inBeats[0];
         // Never skip an intro or claim an alignment on a distant/unsupported first beat.
-        if (firstIncoming > Math.Min(Rate * 3 / 4, maximumFadeFrames / 3)) return null;
+        if (firstIncoming > Math.Min(Rate * 3 / 4, maximumFadeFrames / 3))
+        {
+            rejection = IntelligentAutoMixStartReason.DistantIntro;
+            return null;
+        }
 
         bool outAccepted = !ReferenceEquals(outGrid, outgoing.Waveform.Rhythm);
         bool inAccepted = !ReferenceEquals(inGrid, incoming.Waveform.Rhythm);
@@ -48,7 +67,11 @@ internal static class IntelligentAutoMixPlanner
         int first = LowerBound(outBeats, firstAnchor);
         int last = LowerBound(outBeats, lastStart + firstIncoming + 1);
         // No unbounded candidate search, even on an unusual cached grid.
-        if (last <= first || last - first > MaximumCandidates) return null;
+        if (last <= first || last - first > MaximumCandidates)
+        {
+            rejection = IntelligentAutoMixStartReason.NoBoundedAnchor;
+            return null;
+        }
 
         // Compatibilities borrow immutable collections. Strip independently
         // unreadable profile portions once, outside the realtime path.
@@ -57,6 +80,9 @@ internal static class IntelligentAutoMixPlanner
         var inWave = incoming.Waveform with { Rhythm = inGrid,
             MusicProfile = incoming.Waveform.MusicProfile?.RecoverValidFeatures(inEnd) };
         IntelligentAutoMixPlan? best = null;
+        // Report the deepest gate reached by any candidate, not an arbitrary
+        // first rejection. This is diagnostic evidence, not a new ranking rule.
+        rejection = IntelligentAutoMixStartReason.InsufficientPairs;
         for (int anchor = first; anchor < last; anchor++)
         {
             long start = outBeats[anchor] - firstIncoming;
@@ -67,13 +93,16 @@ internal static class IntelligentAutoMixPlanner
             int pairs = Math.Min(inCount, outCount);
             if (pairs < 4 || pairs > MaximumPairs || Math.Abs(inCount - outCount) > 1) continue;
 
-            long outFirst = outBeats[anchor], outLast = outBeats[anchor + pairs - 1];
+            long outLast = outBeats[anchor + pairs - 1];
             long inLast = inBeats[pairs - 1];
+            rejection = Furthest(rejection, IntelligentAutoMixStartReason.WeakLocalRhythm);
             if (!MixRhythmEvidence.TrySupportedTempo(outGrid, outAccepted, anchor, anchor + pairs - 1, out double outBpm) ||
-                !MixRhythmEvidence.TrySupportedTempo(inGrid, inAccepted, 0, pairs - 1, out double inBpm) ||
-                Math.Abs(outBpm / inBpm - 1) > MaximumTempoDifference)
+                !MixRhythmEvidence.TrySupportedTempo(inGrid, inAccepted, 0, pairs - 1, out double inBpm))
                 continue;
+            rejection = Furthest(rejection, IntelligentAutoMixStartReason.IncompatibleTempo);
+            if (Math.Abs(outBpm / inBpm - 1) > MaximumTempoDifference) continue;
 
+            rejection = Furthest(rejection, IntelligentAutoMixStartReason.UnmeteredBoundary);
             double period = Rate * 60d / inBpm;
             // Do not align a late beat after an unrelated introductory passage,
             // or rely on a few beats followed by a long unmetered tail.
@@ -81,7 +110,9 @@ internal static class IntelligentAutoMixPlanner
                 end - outLast > period * 1.25 || anchor - LowerBound(outBeats, start) > 1)
                 continue;
 
+            rejection = Furthest(rejection, IntelligentAutoMixStartReason.PhaseMismatch);
             double meanError = 0;
+            long maxError = 0;
             bool aligned = true;
             double tolerance = Math.Min(PhaseToleranceFrames, period * .10);
             for (int i = 0; i < pairs; i++)
@@ -89,6 +120,7 @@ internal static class IntelligentAutoMixPlanner
                 long error = Math.Abs(outBeats[anchor + i] - (start + inBeats[i]));
                 if (error > tolerance) { aligned = false; break; }
                 meanError += error;
+                maxError = Math.Max(maxError, error);
             }
             if (!aligned) continue;
             meanError /= pairs;
@@ -97,6 +129,7 @@ internal static class IntelligentAutoMixPlanner
             // Check the whole shared span at three observed beats. A known
             // harmonic clash rejects a candidate; unknown features confer no
             // artificial confidence. Tempo still requires direct 1:1 phase.
+            rejection = Furthest(rejection, IntelligentAutoMixStartReason.HarmonyClash);
             double compatibility = 0;
             bool clash = false;
             for (int probe = 0; probe < 3; probe++)
@@ -125,9 +158,16 @@ internal static class IntelligentAutoMixPlanner
             double score = 1 - meanError / tolerance + compatibility / 3 + meter -
                 .15 * (start - nominal) / Math.Max(1, maximumShift);
             if (best is null || score > best.SelectionScore)
-                best = new(outGrid, inGrid, fade, pairs, meanError, score);
+                best = new(outGrid, inGrid, fade, pairs, meanError, score)
+                {
+                    OutgoingBpm = outBpm, IncomingBpm = inBpm, MaximumPhaseErrorFrames = maxError
+                };
         }
+        if (best is not null) rejection = IntelligentAutoMixStartReason.Aligned;
         return best;
+
+        static IntelligentAutoMixStartReason Furthest(IntelligentAutoMixStartReason first,
+            IntelligentAutoMixStartReason second) => (int)first >= (int)second ? first : second;
     }
 
     private static int LowerBound(long[] frames, long value)

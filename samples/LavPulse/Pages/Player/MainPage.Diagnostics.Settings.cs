@@ -213,7 +213,9 @@ public sealed partial class MainPage
                 new DiagnosticSelection(DiagnosticCategory.None, IncludeComments: notes.IsChecked);
             var preview = await Task.Run(() => diagnostic.InspectAsync(selection, _lifetime.Token));
             TrackIssueReport[] reports = includeTracks ? await ReadDiagnosticReportTracksAsync(selected, selection.IncludeComments, annotationsOnly) : [];
-            if (preview.Events == 0 && reports.Length == 0)
+            bool includeTrace = diagnostic.IncludesCurrentAutomixTrace(selection) &&
+                _playback.CaptureIntelligentAutoMixDiagnostics().RecentStarts.Length > 0;
+            if (preview.Events == 0 && reports.Length == 0 && !includeTrace)
             {
                 status.Text = "По заданным условиям событий и отчётов нет.";
                 return;
@@ -221,6 +223,8 @@ public sealed partial class MainPage
             string description = $"Событий: {preview.Events:N0}\nЖурнал до сжатия: ≈ {preview.SelectedBytes / 1024d:F1} КиБ";
             if (reports.Length > 0) description += $"\n{(annotationsOnly ? "Отметки" : compactTracks ? "Компактный анализ LPTR" : "Полный анализ")} {reports.Length} треков включают названия и ID.";
             if (includeTracks && reports.Length == 0) description += "\nОтчётов треков нет; в архив попадёт только журнал.";
+            if (includeTrace)
+                description += "\nДо 64 недавних запусков интеллектуального автомикса (числовые данные, без названий и аудио).";
             bool includeAudio = requestedAudio && reports.Length > 0;
             if (includeAudio)
             {
@@ -370,6 +374,7 @@ public sealed partial class MainPage
             if (selected == DiagnosticCategory.None ||
                 !await _view.ConfirmActionAsync("Очистка диагностики", "Удалить записанные события выбранных категорий?", "Очистить")) return;
             await Task.Run(() => diagnostic.ClearAsync(selected, _lifetime.Token));
+            if ((selected & DiagnosticCategory.Audio) != 0) _playback.ClearIntelligentAutoMixTrace();
             status.Text = "Категории очищены.";
         });
 
@@ -479,3 +484,4 @@ public sealed partial class MainPage
         _ => category.ToString()
     };
 }
+

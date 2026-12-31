@@ -256,6 +256,13 @@ internal static partial class Program
         IntelligentAutoMixPlan? Plan(CachedTrack a, CachedTrack b, int frames = maximum) =>
             IntelligentAutoMixPlanner.Plan(a, b, a.EffectiveRhythm, b.EffectiveRhythm, frames);
 
+        void Rejected(CachedTrack a, CachedTrack b, IntelligentAutoMixStartReason expected, int frames = maximum)
+        {
+            Require(IntelligentAutoMixPlanner.Plan(a, b, a.EffectiveRhythm, b.EffectiveRhythm, frames,
+                    out var reason) is null && reason == expected,
+                $"Expected planning rejection {expected}, got {reason}.");
+        }
+
         var plan = Plan(outgoing, incoming);
         Require(plan is { MatchedBeats: >= 4, MeanPhaseErrorFrames: 0 } && plan.FadeFrames == maximum - 6000,
             "A supported phase-aligned tail did not get the longest aligned fade.");
@@ -270,6 +277,13 @@ internal static partial class Program
             Plan(outgoing, Regrid(incoming, MixTestRhythm(end, 0, 12000))) is null &&
             Plan(outgoing, Regrid(incoming, MixTestRhythm(end, 72000))) is null,
             "Missing/weak rhythm, distant intro, incompatible or octave-only tempo did not fall back.");
+        Rejected(outgoing, incoming, IntelligentAutoMixStartReason.UnsupportedOverlap, 0);
+        Rejected(Regrid(outgoing, null), incoming, IntelligentAutoMixStartReason.MissingOrInvalidGrid);
+        Rejected(Regrid(outgoing, MixTestRhythm(end, 6000, confidence: .2f)), incoming,
+            IntelligentAutoMixStartReason.WeakLocalRhythm);
+        Rejected(outgoing, Regrid(incoming, MixTestRhythm(end, 0, 22000)),
+            IntelligentAutoMixStartReason.IncompatibleTempo);
+        Rejected(outgoing, Regrid(incoming, MixTestRhythm(end, 72000)), IntelligentAutoMixStartReason.DistantIntro);
 
         var clipped = outgoing.EffectiveRhythm!;
         long boundary = clipped.BeatFrames[^3];
@@ -285,6 +299,7 @@ internal static partial class Program
         var tonalA = new CachedTrack(outgoing.Name, outgoing.Path, outgoing.Waveform with { MusicalKey = keyA });
         var tonalB = new CachedTrack(incoming.Name, incoming.Path, incoming.Waveform with { MusicalKey = keyB });
         Require(Plan(tonalA, tonalB) is null, "A known harmonic clash was accepted.");
+        Rejected(tonalA, tonalB, IntelligentAutoMixStartReason.HarmonyClash);
 
         // Drive actual queue PCM to the first overlapping block, including
         // a non-block-aligned boundary. Incoming source must start at zero.
@@ -295,6 +310,7 @@ internal static partial class Program
             queue.SetCrossfadeDuration(fadeMs);
             Require(queue.SetNext(b), "Cannot stage successor.");
             queue.SetIntelligentAutoMix(enable);
+            queue.SetIntelligentAutoMixTraceEnabled(true);
             return queue;
         }
 
@@ -313,14 +329,37 @@ internal static partial class Program
             throw new InvalidOperationException("The transition did not begin.");
         }
 
+        IntelligentAutoMixStart Observed(QueueSource queue, IntelligentAutoMixStartReason reason)
+        {
+            var evidence = queue.CaptureIntelligentAutoMixDiagnostics();
+            Require(evidence.AlignedStarted + evidence.FallbackStarted == 1 &&
+                evidence.Reasons.Sum(item => item.Count) == 1 &&
+                evidence.Reasons.Single(item => item.Reason == reason).Count == 1 &&
+                evidence.TraceCount == 1 && evidence.RecentStarts.Length == 1 &&
+                evidence.RecentStarts[0].Reason == reason,
+                $"The actual transition was not attributed to {reason} exactly once.");
+            return evidence.RecentStarts[0];
+        }
+
         using (var ordinary = Stage(outgoing, incoming, false))
             Require(Start(ordinary, outgoing, nominal) == nominal && ordinary.IntelligentAutoMixCounts == (0L, 0L),
                 "The default time fade changed or was counted as an intelligent attempt.");
         using (var intelligent = Stage(outgoing, incoming, true))
         {
+            intelligent.RefreshIntelligentAutoMixPlan();
+            Require(intelligent.IntelligentAutoMixCounts == (0L, 0L) &&
+                intelligent.CaptureIntelligentAutoMixDiagnostics().TraceCount == 0,
+                "Planning or replanning was counted as an actual transition.");
             Require(Start(intelligent, outgoing, nominal) == plannedStart &&
                 intelligent.IntelligentAutoMixCounts == (1L, 0L),
                 "The PCM render path ignored the precomputed phase boundary.");
+            var evidence = Observed(intelligent, IntelligentAutoMixStartReason.Aligned);
+            Require(evidence is { PlannedMatchedBeats: >= 4, PlannedMeanPhaseErrorFrames: 0,
+                    PlannedMaximumPhaseErrorFrames: 0, PlannedOutgoingBpm: 120, PlannedIncomingBpm: 120,
+                    IncomingStartFrame: 0, PlannedOutgoingAccepted: false, PlannedIncomingAccepted: false } &&
+                evidence.ActualFadeFrames == plan.FadeFrames && evidence.OutgoingStartFrame == plannedStart &&
+                evidence.OutgoingTotalFrames == end && evidence.ConfiguredFadeFrames == maximum,
+                "Trace does not describe the exact executed aligned boundary and stored plan.");
             // Settings changes during a running fade must preserve its cursors
             // and length; finish exactly at the original track end.
             intelligent.SetIntelligentAutoMix(false);
@@ -339,6 +378,22 @@ internal static partial class Program
             Require(Start(manual, outgoing, nominal - 1000, manual: true) == nominal - 1000 &&
                 manual.IntelligentAutoMixCounts == (0L, 0L),
                 "Intelligent automix changed an explicit manual mix.");
+        using (var missing = Stage(Regrid(outgoing, null), incoming, true))
+        {
+            var machineMissing = missing.Snapshot.Current!.Value.Track;
+            Require(Start(missing, machineMissing, nominal) == nominal,
+                "Missing rhythm did not retain the legacy transition.");
+            var evidence = Observed(missing, IntelligentAutoMixStartReason.MissingOrInvalidGrid);
+            Require(evidence.PlannedFadeFrames is null && evidence.ActualFadeFrames == maximum,
+                "A planner rejection leaked invented aligned metrics.");
+        }
+        using (var speed = Stage(outgoing, incoming, true))
+        {
+            Require(speed.TrySetSpeed(outgoing, 1.05), "Cannot stage changed playback speed.");
+            Start(speed, outgoing, nominal);
+            Require(Observed(speed, IntelligentAutoMixStartReason.SpeedChanged).Speed == 1.05,
+                "Changed speed did not explain the legacy fallback.");
+        }
         using (var disabled = Stage(outgoing, incoming, true))
         {
             disabled.SetAutoMix(false);
@@ -355,6 +410,9 @@ internal static partial class Program
                 "Accepted rhythm did not invalidate the original plan.");
             Require(Start(stale, outgoing, nominal) == nominal && stale.IntelligentAutoMixCounts == (0L, 1L),
                 "A stale plan affected playback after the accepted grid changed.");
+            var evidence = Observed(stale, IntelligentAutoMixStartReason.RhythmChanged);
+            Require(evidence.PlannedFadeFrames == plan.FadeFrames && evidence.ActualFadeFrames == maximum,
+                "Stale plan evidence was confused with the actual fallback length.");
         }
         var revised = Plan(outgoing, incoming);
         Require(revised is not null && revised.FadeFrames == maximum - 12000, "The accepted rhythm was not used for planning.");
@@ -364,12 +422,82 @@ internal static partial class Program
             Require(outgoing.TrySetAcceptedRhythm(null), "Could not reset accepted rhythm.");
             refreshed.RefreshIntelligentAutoMixPlan();
             Require(Start(refreshed, outgoing, nominal) == plannedStart, "Explicit refresh ignored the reset source grid.");
+            Require(Observed(refreshed, IntelligentAutoMixStartReason.Aligned).PlannedOutgoingAccepted == false,
+                "Reset acceptance left stale provenance in the transition evidence.");
         }
         using (var missed = Stage(outgoing, incoming, true))
             Require(Start(missed, outgoing, plannedStart + 123) == plannedStart + 123 &&
                 missed.IntelligentAutoMixCounts == (0L, 1L),
                 "A seek past the boundary caused a rewind or delayed ordinary fallback.");
+            Require(!Observed(missed, IntelligentAutoMixStartReason.MissedBoundary).WaitedForAlignedSuccessor,
+                "An explicit seek was misreported as successor readiness.");
+        CheckIntelligentTraceRetention(plan);
         Console.WriteLine("OK: opt-in phase-aligned automix, default/manual/unsafe fallback, live edits and exact PCM continuity.");
+    }
+
+    private static void CheckIntelligentTraceRetention(IntelligentAutoMixPlan plan)
+    {
+        var trace = new IntelligentAutoMixTrace();
+        RecordMany(trace, plan, 1);
+        Require(trace.ReadSnapshot() is { TraceCount: 0, RecentStarts.Length: 0, AlignedStarted: 1 },
+            "Disabled detailed tracing should retain only cumulative operational counts.");
+        trace.SetTraceEnabled(true);
+        const int iterations = 100_000;
+        RecordMany(trace, plan, iterations);
+        long bytes = RecordMany(trace, plan, iterations);
+        Require(bytes == 0, $"Render-side automix trace writes allocated {bytes} managed bytes.");
+
+        Parallel.Invoke(() => RecordMany(trace, plan, iterations), () =>
+        {
+            for (int i = 0; i < 1000; i++) CheckSnapshot(trace.ReadSnapshot());
+        });
+        var snapshot = trace.ReadSnapshot();
+        CheckSnapshot(snapshot);
+        Require(snapshot.TraceCount == iterations * 3 && snapshot.RecentStarts.Length == IntelligentAutoMixTrace.HistoryCapacity &&
+            snapshot.RecentStarts[0].TraceSequence == snapshot.TraceCount - IntelligentAutoMixTrace.HistoryCapacity + 1,
+            "Trace history was not bounded or overwrote the wrong entries.");
+
+        trace.SetTraceEnabled(false);
+        RecordMany(trace, plan, 1);
+        Require(trace.ReadSnapshot() is { } off && off.TraceCount == snapshot.TraceCount &&
+            off.AlignedStarted == snapshot.AlignedStarted + 1,
+            "Disabled tracing appended events or stopped the cumulative counter.");
+        trace.ClearTrace();
+        Require(trace.ReadSnapshot() is { RecentStarts.Length: 0 } cleared &&
+            cleared.TraceClearedThrough == cleared.TraceCount && cleared.AlignedStarted == snapshot.AlignedStarted + 1,
+            "Clearing detailed evidence exposed obsolete events or reset operational counters.");
+        trace.SetTraceEnabled(true);
+        RecordMany(trace, plan, 1);
+        Require(trace.ReadSnapshot() is { RecentStarts.Length: 1 } resumed &&
+            resumed.RecentStarts[0].TraceSequence == resumed.TraceClearedThrough + 1,
+            "A cleared trace did not restart from its watermark.");
+        Console.WriteLine($"OK: coherent bounded automix diagnostics, {iterations} warm trace writes allocated {bytes} bytes.");
+
+        static void CheckSnapshot(IntelligentAutoMixDiagnostics evidence)
+        {
+            Require(evidence.Reasons.Sum(item => item.Count) == evidence.AlignedStarted + evidence.FallbackStarted &&
+                evidence.RecentStarts.Length <= IntelligentAutoMixTrace.HistoryCapacity,
+                "Concurrent reader observed inconsistent diagnostic totals.");
+            for (int i = 0; i < evidence.RecentStarts.Length; i++)
+            {
+                var item = evidence.RecentStarts[i];
+                Require(item.TraceSequence == evidence.TraceCount - evidence.RecentStarts.Length + i + 1 &&
+                    item.StartSequence == item.TraceSequence + 1 &&
+                    item.Reason is IntelligentAutoMixStartReason.Aligned or IntelligentAutoMixStartReason.MissedBoundary &&
+                    item.PlannedFadeFrames.HasValue,
+                    "Concurrent reader observed a torn trace entry.");
+            }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static long RecordMany(IntelligentAutoMixTrace trace, IntelligentAutoMixPlan plan, int count)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < count; i++)
+                trace.Record(i % 2 == 0 ? IntelligentAutoMixStartReason.Aligned : IntelligentAutoMixStartReason.MissedBoundary,
+                    plan.FadeFrames, plan.FadeFrames, plan.FadeFrames * 2, plan.FadeFrames, 0, 1, false, plan, false, false);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
     }
 
     private static async Task CheckAudibleQueueSnapshot(CachedTrack first, CachedTrack second)
@@ -714,5 +842,6 @@ internal static partial class Program
         Console.WriteLine("OK: concurrent queue rendering and transport control.");
     }
 }
+
 
 

@@ -1,0 +1,107 @@
+import contextlib
+import csv
+import hashlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from audit_automix_trace import COLUMNS, PREFIX, REASONS, TRACE, audit, main
+
+
+def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False):
+    row = row or [1, 1, 10.25, "Aligned", 120000, 114000, 384000, 270000, 0, 1,
+                  "False", 114000, 5, 0, 0, 120, 120, .985, "False", "False"]
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(COLUMNS)
+    writer.writerow(row)
+    configuration = {
+        "sampleRateHz": "48000",
+        PREFIX + "TraceSchema": "1",
+        PREFIX + "CountsScope": "exporting-playback-session-lifetime",
+        PREFIX + "AlignedStarted": "1" if row[3] == "Aligned" else "0",
+        PREFIX + "FallbackStarted": "0" if row[3] == "Aligned" else "1",
+        PREFIX + "TraceCount": "1",
+        PREFIX + "TraceClearedThrough": "0",
+        PREFIX + "TraceRetained": "1",
+        **{PREFIX + "Reason." + reason: str(int(reason == row[3])) for reason in REASONS},
+    }
+    if bad_count:
+        configuration[PREFIX + "AlignedStarted"] = "2"
+    entries = {"configuration.json": json.dumps(configuration).encode()}
+    if not counts_only:
+        entries[TRACE] = output.getvalue().encode()
+    manifest = {"entries": [{"path": path, "bytes": len(data),
+                            "sha256": hashlib.sha256(data).hexdigest() if not bad_hash else "bad"}
+                           for path, data in entries.items()]}
+    memory = io.BytesIO()
+    with zipfile.ZipFile(memory, "w") as archive:
+        for path, data in entries.items():
+            archive.writestr(path, data)
+        archive.writestr("manifest.json", json.dumps(manifest))
+    return zipfile.ZipFile(memory)
+
+
+class AuditAutomixTraceTests(unittest.TestCase):
+    def test_exact_aligned_tail(self):
+        with fixture() as archive:
+            result = audit(archive)
+        self.assertEqual(result["auditedTraceRows"], 1)
+        self.assertEqual(result["alignedStarted"], 1)
+
+    def test_fallback_without_plan(self):
+        row = [1, 1, 1.5, "MissingOrInvalidGrid", 120000, 120000, 384000, 264000, 0, 1, "False"] + [""] * 9
+        with fixture(row) as archive:
+            self.assertEqual(audit(archive)["fallbackStarted"], 1)
+
+    def test_scoped_counts_without_trace(self):
+        with fixture(counts_only=True) as archive:
+            result = audit(archive)
+        self.assertFalse(result["tracePresent"])
+        self.assertEqual(result["retainedTraceRows"], 1)
+        self.assertEqual(result["auditedTraceRows"], 0)
+
+    def test_detect_phase_gate_violation(self):
+        row = [1, 1, 2, "Aligned", 120000, 114000, 384000, 270000, 0, 1,
+               "False", 114000, 5, 1, 5000, 120, 120, .985, "False", "False"]
+        with fixture(row) as archive, self.assertRaisesRegex(ValueError, "phase evidence"):
+            audit(archive)
+
+    def test_detect_aligned_geometry_mismatch(self):
+        row = [1, 1, 2, "Aligned", 120000, 113999, 384000, 270000, 0, 1,
+               "False", 114000, 5, 0, 0, 120, 120, .985, "False", "False"]
+        with fixture(row) as archive, self.assertRaisesRegex(ValueError, "exact planned tail"):
+            audit(archive)
+
+    def test_detect_tampered_inventory(self):
+        with fixture(bad_hash=True) as archive, self.assertRaisesRegex(ValueError, "manifest mismatch"):
+            audit(archive)
+
+    def test_detect_inconsistent_counts(self):
+        with fixture(bad_count=True) as archive, self.assertRaisesRegex(ValueError, "inconsistent outcome"):
+            audit(archive)
+
+    def test_cli_reports_missing_schema_without_traceback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = directory + "/historical.zip"
+            config = b"{}"
+            manifest = {"entries": [{"path": "configuration.json", "bytes": len(config),
+                                     "sha256": hashlib.sha256(config).hexdigest()}]}
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("configuration.json", config)
+                archive.writestr("manifest.json", json.dumps(manifest))
+            error = io.StringIO()
+            with patch.object(sys, "argv", ["audit_automix_trace.py", path]), contextlib.redirect_stderr(error):
+                with self.assertRaises(SystemExit) as result:
+                    main()
+            self.assertEqual(result.exception.code, 2)
+            self.assertIn("unsupported or absent automix trace schema", error.getvalue())
+            self.assertNotIn("Traceback", error.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

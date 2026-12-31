@@ -9,6 +9,7 @@ R07/R08: [tonality state and conservative structure](docs/analyzer-v2-r07-r08.md
 R09/R10: [energy normalization and analysis-depth measurement](docs/analyzer-v2-r09-r10.md).
 R11/R12: [resource cancellation and cache recovery](docs/analyzer-v2-r11-r12.md).
 R13/R14: [feedback ownership and presentation integration](docs/analyzer-v2-r13-r14.md).
+R15: [intelligent automix diagnostic evidence](docs/analyzer-v2-r15.md).
 Production fixes cover phase evidence, short ternary meter eligibility,
 tonal state safety, coarse structure without invented semantic labels, duration-weighted energy, bounded worker teardown and independent profile recovery.
 Meter and structure derived revisions are 2; energy derived revision is 3. Unknown is an additive enum
@@ -31,17 +32,17 @@ cache schema change.
 | R12 | Compatibility/recovery fix implemented; device/fault acceptance pending | Recover readable profile features independently, invalidate dependent structure, preserve raw forward-version data when rebinding PCM, and recover core from incompatible optional JSON. Tests cover partial refresh, malformed data, rejected/cancelled rebind and host reuse. |
 | R13 | Explicit acceptance lifecycle implemented; acceptance tests pending | Separate proposal, accepted snapshot/revision and source baseline; gesture-conflict rejection, atomic persistent selection, restoration, reset/clear and raw/effective tap preservation. Device validation pending. |
 | R14 | Opt-in bounded beat-aware transition and presentation implemented; acceptance pending | Effective rhythm, native-head presentation, separately persisted intelligent tail alignment with strict phase/tempo gates and safe legacy fallback; local compatibility and coarse meter/intensity advisory; shared rhythm-evidence markers in track lists with bounded lazy manifest lookup and accepted-grid invalidation. No time stretching, phrase/vocal classifier or implicit quantized seek. Native and independent perceptual validation remain open. |
-| R15 | Not started | Diagnostics. |
+| R15 | Bounded transition decision tracing and numeric replay implemented; full acceptance pending | Actual aligned/fallback reason counts, opt-in 64-start history, archived numeric geometry and phase/tempo evidence, hashed export and bounded offline audit; no PCM/perceptual reconstruction. Broader analyzer replay and current-revision device/corpus validation remain open. |
 | R16 | Not started | Bounded independent research. |
 | R17 | Not started | Final acceptance. |
 
-Verification: #361 and #362 through 666ff1e passed fast CI, including
+Verification: #361 and #362 through 666ff1e, and #363 through 7e51d6c (rhythm markers) passed fast CI, including
 standalone rhythm, tonality, music profile and integrated Playback checks.
 Earlier 29 Python tests and 1,000 matcher equivalence cases passed; R07/R08
-12 focused Python tests passed. New C# checks await CI. Historical Windows
+12 focused Python tests passed. R15: 8 focused numeric archive audit tests passed. New R15 C# checks await CI. Historical Windows
 exports provide descriptive key coverage and intensity-region evidence.
 Full RWC scoring suite and local .NET execution remain unavailable.
-Next: R15/R16 diagnostics and bounded research (including opt-in transition outcomes), then final R17 acceptance. Keep R05–R14 independent acceptance open; collect current-revision fresh exports and grouped independent labels before tuning confidence thresholds or promoting new semantic classifiers.
+Next: collect current-revision R15 transition exports, continue broader diagnostic replay and R16 bounded independent research, then final R17 acceptance. Keep R05–R14 independent acceptance open; collect current-revision fresh exports and grouped independent labels before tuning confidence thresholds or promoting new semantic classifiers.
 
 
 
