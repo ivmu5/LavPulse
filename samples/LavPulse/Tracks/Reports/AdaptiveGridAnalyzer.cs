@@ -117,6 +117,28 @@ internal static class AdaptiveGridAnalyzer
 
     public static bool IsDisplayCompatible(int version) => version is 2 or Version;
 
+    // A report may outlive its cached machine analysis. Equal duration alone
+    // cannot establish that its local corrections still refer to the current
+    // baseline. Check the rhythm inputs used by Analyze (not object identity),
+    // since persisted reports and waveforms are deserialized independently.
+    // This selects a diagnostic preview only; the playback grid is unchanged.
+    public static TrackBeatGrid? GetDisplayGrid(TrackWaveform waveform, AdaptiveGridResult? result, bool enabled)
+    {
+        if (!enabled || result is null || result.TotalFrames != waveform.TotalFrames ||
+            !IsDisplayCompatible(result.Version) ||
+            waveform.Rhythm is not { } current || result.OriginalGrid is not { } baseline)
+            return null;
+
+        return ReferenceEquals(current, baseline) ||
+            (current.Bpm == baseline.Bpm && current.FirstBeatFrame == baseline.FirstBeatFrame &&
+             current.Confidence == baseline.Confidence &&
+             baseline.BeatFrames is not null && current.BeatFrames.SequenceEqual(baseline.BeatFrames) &&
+             baseline.TransientFrames is not null && current.TransientFrames.SequenceEqual(baseline.TransientFrames) &&
+             baseline.Sections is not null && current.Sections.SequenceEqual(baseline.Sections) &&
+             baseline.OnsetDiagnostics is not null && current.OnsetDiagnostics.SequenceEqual(baseline.OnsetDiagnostics))
+            ? result.Grid : null;
+    }
+
     private static (TrackTempoSection Section, long[] Beats, AdaptiveTapMatch[] Matches)? Fit(
         List<ManualBeatTap> taps, TrackOnsetDiagnostic[] events, long total)
     {

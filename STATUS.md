@@ -8,6 +8,7 @@ R05/R06: [tempo continuity and meter correctness](docs/analyzer-v2-r05-r06.md).
 R07/R08: [tonality state and conservative structure](docs/analyzer-v2-r07-r08.md).
 R09/R10: [energy normalization and analysis-depth measurement](docs/analyzer-v2-r09-r10.md).
 R11/R12: [resource cancellation and cache recovery](docs/analyzer-v2-r11-r12.md).
+R13/R14: [feedback ownership and presentation integration](docs/analyzer-v2-r13-r14.md).
 Production fixes cover phase evidence, short ternary meter eligibility,
 tonal state safety, coarse structure without invented semantic labels, duration-weighted energy, bounded worker teardown and independent profile recovery.
 Meter and structure derived revisions are 2; energy derived revision is 3. Unknown is an additive enum
@@ -28,18 +29,16 @@ cache schema change.
 | R10 | Measurement and parity gate implemented; adaptive acceptance pending | Standard/diagnostic full-result parity, opt-in paired encoded benchmark; historical audit overhead measured. No new fast-accept gate or runtime threshold changes. |
 | R11 | Cancellation fix implemented; device acceptance pending | Independent worker errors and disposal preserved when cancellation callbacks throw; bounded PCM-buffer drain. Historical Windows resource evidence is low-load only; new CI and high-load Windows/Android evaluation pending. |
 | R12 | Compatibility/recovery fix implemented; device/fault acceptance pending | Recover readable profile features independently, invalidate dependent structure, preserve raw forward-version data when rebinding PCM, and recover core from incompatible optional JSON. Tests cover partial refresh, malformed data, rejected/cancelled rebind and host reuse. |
-| R13 | Not started | Feedback and effective grid ownership. |
-| R14 | Not started | Integration / automix. |
+| R13 | Preview ownership fix implemented; acceptance/promotion pending | Reject stale same-duration feedback proposals after reanalysis; retain raw/effective taps and display preference when deriving a new preview is impossible. Explicit accepted-grid lifecycle remains open. |
+| R14 | Presentation integration fix implemented; automix/effective-grid integration pending | Stabilized route estimates, native-head fallback, gradual shared presentation-clock adjustment; no change to mix or transport decisions. Native device acceptance and accepted-grid consumers remain open. |
 | R15 | Not started | Diagnostics. |
 | R16 | Not started | Bounded independent research. |
 | R17 | Not started | Final acceptance. |
 
-Verification: #361 and #362 through 8f342fe passed fast CI, including
+Verification: #361 and #362 through 767c889 passed fast CI, including
 standalone rhythm, tonality, music profile and integrated Playback checks.
 Earlier 29 Python tests and 1,000 matcher equivalence cases passed; R07/R08
 12 focused Python tests passed. New C# checks await CI. Historical Windows
 exports provide descriptive key coverage and intensity-region evidence.
 Full RWC scoring suite and local .NET execution remain unavailable.
-Next: R13/R14 effective BeatGrid ownership and integration/automix. Keep R05–R12 independent acceptance
-open; collect current-revision fresh exports and grouped independent labels
-before tuning confidence thresholds or promoting new semantic classifiers.
+Next: complete R13/R14 accepted-grid ownership and consumer/automix integration, then R15/R16 diagnostics and research. Keep R05–R14 independent acceptance open; collect current-revision fresh exports and grouped independent labels before tuning confidence thresholds or promoting new semantic classifiers.

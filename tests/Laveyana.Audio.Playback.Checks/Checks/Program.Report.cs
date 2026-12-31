@@ -138,6 +138,7 @@ internal static partial class Program
     {
         string root = Path.Combine(directory, "report-check");
         Directory.CreateDirectory(root);
+        await CheckAdaptiveProposalPersistenceAsync(root);
         string id = new string('A', 64);
         string mp3 = Path.Combine(root, id + ".mp3");
         byte[] original = Enumerable.Range(0, 8192).Select(n => (byte)(n % 251)).ToArray();
@@ -566,6 +567,37 @@ internal static partial class Program
         Require((await new TrackReportStore(storage).ReadAllAsync(default)).Length == 0 &&
             File.Exists(mp3), "Clearing reports deleted the original audio or failed to clear marks.");
         Console.WriteLine("OK: automatic manual-BPM enrollment, persistent sections and original-MP3 ZIP export.");
+    }
+
+    private static async Task CheckAdaptiveProposalPersistenceAsync(string root)
+    {
+        string storage = Path.Combine(root, "adaptive-report.json");
+        var reports = new TrackReportStore(storage);
+        string id = new string('C', 64);
+        long[] actual = Enumerable.Range(1, 8).Select(i => 24000L * i).ToArray();
+        long[] baselineBeats = actual.Select(x => x + 4800).ToArray();
+        var baseline = new TrackBeatGrid(120, baselineBeats[0], .9f, actual)
+        {
+            BeatFrames = baselineBeats,
+            OnsetDiagnostics = actual.Select(x => new TrackOnsetDiagnostic(x, .9f, .9f)).ToArray()
+        };
+        var waveform = new TrackWaveform([], 240000, 1920) { Rhythm = baseline };
+        var pass = Guid.NewGuid();
+        var taps = actual.Select((x, i) => new ManualBeatTap(x + 2400,
+            DateTimeOffset.UnixEpoch.AddMilliseconds(500 * i)) { PassId = pass }).ToArray();
+        foreach (var tap in taps.Take(7))
+            await reports.AppendBeatTapAsync(id, "Track.mp3", "Track", null, "baseline", tap, default, waveform);
+        var saved = await new TrackReportStore(storage).ReadTrackAsync(id, default);
+        Require(saved?.AdaptiveGrid is not null &&
+            AdaptiveGridAnalyzer.GetDisplayGrid(waveform, saved.AdaptiveGrid, true) is not null,
+            "Persisted adaptive proposal could not be restored on its original baseline.");
+
+        await reports.SetAdaptiveGridEnabledAsync(id, false, default);
+        await reports.AppendBeatTapAsync(id, "Track.mp3", "Track", null, "baseline", taps[^1], default);
+        saved = await new TrackReportStore(storage).ReadTrackAsync(id, default);
+        Require(saved is not null && saved.AdaptiveGrid is null && !saved.UseAdaptiveGrid &&
+            saved.BeatTaps.SequenceEqual(taps) && saved.EffectiveBeatTaps!.SequenceEqual(taps),
+            "Appending without waveform retained a stale proposal or lost user evidence/preference.");
     }
 
     private static void CheckFullAnalysisTraceParity()

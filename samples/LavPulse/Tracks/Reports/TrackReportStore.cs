@@ -119,7 +119,10 @@ internal sealed class TrackReportStore(string filePath)
                 Analysis = index < 0 ? analysis : item.Analysis,
                 BeatTaps = taps,
                 EffectiveBeatTaps = ManualTapPasses.Effective(taps),
-                AdaptiveGrid = waveform is null ? item.AdaptiveGrid : AdaptiveGridAnalyzer.Analyze(waveform, taps)
+                // The old proposal was derived from a different tap history.
+                // Keep all user evidence, but do not publish stale derived data
+                // if the current waveform is unavailable for recomputation.
+                AdaptiveGrid = waveform is null ? null : AdaptiveGridAnalyzer.Analyze(waveform, taps)
             };
             if (index < 0) _items.Add(item);
             else _items[index] = item;

@@ -43,6 +43,10 @@ public sealed class QueuePlaybackSession : IDisposable
     public QueueSnapshot PresentedSnapshot => Volatile.Read(ref _mix)?.PresentedSnapshot ?? _queue.Snapshot;
     public ISpectrumSource? Spectrum => Volatile.Read(ref _mix);
 
+    /// <summary>Current additional presentation delay, including any in-progress adjustment.</summary>
+    public int EffectiveVisualDelayMilliseconds => Volatile.Read(ref _mix)?.EffectiveVisualDelayMilliseconds ??
+        Volatile.Read(ref _visualDelayMilliseconds);
+
     /// <summary>Sets the initial track if the playback queue is empty.</summary>
     public void SetFirst(CachedTrack track) => _queue.SetFirst(track);
 
@@ -84,14 +88,19 @@ public sealed class QueuePlaybackSession : IDisposable
     public void SetCrossfadeDuration(int milliseconds) => _queue.SetCrossfadeDuration(milliseconds);
 
     /// <summary>Delays spectrum and presented deck state without touching audio playback.</summary>
-    public void SetVisualDelay(int milliseconds)
+    public void SetVisualDelay(int milliseconds) => SetVisualDelayCore(milliseconds, smooth: false);
+
+    /// <summary>Converges on a new delay using the actual output clock without rewinding presentation.</summary>
+    public void SetVisualDelayGradually(int milliseconds) => SetVisualDelayCore(milliseconds, smooth: true);
+
+    private void SetVisualDelayCore(int milliseconds, bool smooth)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(milliseconds);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(milliseconds, 1500);
         lock (_spectrumSettings)
         {
-            _visualDelayMilliseconds = milliseconds;
-            Volatile.Read(ref _mix)?.SetVisualDelay(milliseconds);
+            Volatile.Write(ref _visualDelayMilliseconds, milliseconds);
+            Volatile.Read(ref _mix)?.SetVisualDelay(milliseconds, smooth);
         }
     }
 

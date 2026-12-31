@@ -135,6 +135,11 @@ internal static partial class Program
             Require(session.PresentedSnapshot.Current?.Position == 0,
                 "Queue presentation did not follow the changed latency setting.");
             session.SetVisualDelay(0);
+            session.SetVisualDelayGradually(100);
+            Require(session.EffectiveVisualDelayMilliseconds == 0 &&
+                session.PresentedSnapshot.Current?.Position == BlockSize,
+                "Live compensation target rewound the presented deck.");
+            session.SetVisualDelayGradually(0);
             Require(session.RequestMix() && source.Render(block) == BlockSize && session.Snapshot.Current?.Track == second,
                 "Audio did not complete the immediate track transition.");
             Require(session.PresentedSnapshot.Current?.Track == first,

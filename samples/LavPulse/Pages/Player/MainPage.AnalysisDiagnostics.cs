@@ -51,7 +51,7 @@ public sealed partial class MainPage
         }
         // Capture the timestamp and calibration before any asynchronous work or queueing.
         var tap = ManualBeatTap.Capture(frame, DateTimeOffset.UtcNow,
-            _settings.VisualDelayMilliseconds, track.Waveform, DiagnosticAppVersion) with { PassId = passId };
+            _playback.EffectiveVisualDelayMilliseconds, track.Waveform, DiagnosticAppVersion) with { PassId = passId };
         _pendingBeatWrites = SaveBassTapAsync(_pendingBeatWrites, track, frame, tap);
     }
 
@@ -172,9 +172,7 @@ public sealed partial class MainPage
 
     private void ShowAdaptiveGrid(CachedTrack track, TrackIssueReport report)
     {
-        var result = report.AdaptiveGrid;
-        var grid = report.UseAdaptiveGrid && result is not null && result.TotalFrames == track.Waveform.TotalFrames &&
-            AdaptiveGridAnalyzer.IsDisplayCompatible(result.Version) ? result.Grid : null;
+        var grid = AdaptiveGridAnalyzer.GetDisplayGrid(track.Waveform, report.AdaptiveGrid, report.UseAdaptiveGrid);
         int count = report.BeatTaps?.Count ?? 0;
         long[] markers = (report.EffectiveBeatTaps ?? ManualTapPasses.Effective(report.BeatTaps ?? []))
             .Select(tap => tap.Frame).ToArray();
