@@ -113,7 +113,7 @@ Analysis is automatic when needed and can be refreshed manually in the library.
 | Meter | Estimated repeating three- or four-pulse cycles; sufficiently confident downbeats appear as thicker lines in beat-grid mode. These are not verified musical time signatures. |
 | Musical key | Major/minor estimate, Camelot notation, local tonal windows (~8.2 s at 48 kHz); Key ? means insufficient local evidence. |
 | Loudness | Integrated and short-term LUFS, estimated loudness range, sample peak and proposed normalization gain. Sample peak is not true peak. |
-| Energy and structure | Relative intensity, bass share and attack density; heuristic intro/outro, buildup, breakdown, silence and high/steady-energy regions in diagnostics. |
+| Energy and structure | Relative intensity, bass share and attack density; coarse intensity regions in diagnostics. HighEnergy and Silence describe measured relative/zero energy; Unknown preserves boundaries without guessing musical phrases. |
 | Mix compatibility | Advisory API combining tempo, key and relative energy; it does not reorder the queue or choose harmonic transitions automatically. |
 
 The analyzer is deterministic C# DSP, with heuristic confidence rather than calibrated probabilities. It does not yet identify chords, verified time signatures, swing, semantic verse/chorus labels or true peak. Difficult tracks can contain missing or shifted beats and uncertain tonality.

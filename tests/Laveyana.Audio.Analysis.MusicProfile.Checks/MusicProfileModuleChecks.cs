@@ -21,6 +21,7 @@ internal static class MusicProfileModuleChecks
             profile.Meter[0].PulsesPerBar==4&&profile.Meter[0].Downbeats.SequenceEqual(beats.Where((_,i)=>i%4==0)),
             "Distinct repeated accents did not produce the expected meter hypothesis.");
         CheckShortAndAmbiguousMeter();
+        CheckConservativeStructure();
         var invalidMeter = waveform with { Rhythm = rhythm with { Sections = [rhythm.Sections[0] with { Bpm = double.NaN }] } };
         Require(TrackMusicProfileAnalyzer.Derive(invalidMeter).Meter.Length == 0,
             "A nonfinite tempo produced a meter hypothesis.");
@@ -158,6 +159,76 @@ internal static class MusicProfileModuleChecks
             ReferenceEquals(updated.Energy,stale.Energy) && ReferenceEquals(updated.Structure,stale.Structure) &&
             ReferenceEquals(updated.LocalKeys,stale.LocalKeys) && ReferenceEquals(updated.Loudness,stale.Loudness),
             "Updating the meter unnecessarily discarded or recalculated unrelated profile features.");
+    }
+
+    private static void CheckConservativeStructure()
+    {
+        const int second = 48000;
+        static TrackEnergyPoint Point(int start, int end, float energy, float bass = .4f, float attacks = 2) =>
+            new(start * 48000L, end * 48000L, energy, bass, attacks);
+        var energy = new TrackEnergyPoint[]
+        {
+            Point(0,4,.2f), Point(4,8,.3f), Point(8,12,.45f),
+            Point(12,16,.8f), Point(16,17,.9f), Point(17,21,.01f),
+            Point(21,25,0,0,0), Point(25,29,0,0,1), Point(33,37,.02f)
+        };
+        var localKeys = new TrackKeySection[] { new(0, 37L * second, null) };
+        var loudness = new TrackLoudness(-12,-3,5,[]);
+        // Simulate a previous profile: semantic guesses are stale, all other
+        // derived/audio features are valid and need not be recomputed.
+        var stale = new TrackMusicProfile
+        {
+            MeterVersion = TrackMusicProfile.CurrentMeterVersion,
+            EnergyVersion = TrackMusicProfile.CurrentEnergyVersion,
+            StructureVersion = 1,
+            Energy = energy,
+            Structure = [new(0, 4L * second, MusicSectionKind.Intro, .2f)],
+            LocalKeyVersion = TrackMusicProfile.CurrentLocalKeyVersion,
+            LocalKeys = localKeys,
+            LoudnessVersion = TrackLoudness.Version,
+            Loudness = loudness
+        };
+        MusicProfileInput input = new([],37L * second,1920);
+        Require(stale.IsValid(input.TotalFrames) && !stale.HasCurrentDerived,
+            "Legacy structural labels are no longer readable as stale results.");
+        var derived = TrackMusicProfileAnalyzer.Derive(input,stale);
+        Require(derived.IsValid(input.TotalFrames) && derived.HasCurrentDerived &&
+            ReferenceEquals(derived.Energy,energy) && ReferenceEquals(derived.Meter,stale.Meter) &&
+            ReferenceEquals(derived.LocalKeys,localKeys) && ReferenceEquals(derived.Loudness,loudness),
+            "Refreshing structure unnecessarily recomputed unrelated features.");
+        var sections = derived.Structure;
+        Require(sections.Select(section => (section.StartFrame / second,section.EndFrame / second,section.Kind))
+            .SequenceEqual(new (long,long,MusicSectionKind)[]
+            {
+                (0,8,MusicSectionKind.Unknown), (8,12,MusicSectionKind.Unknown),
+                (12,17,MusicSectionKind.HighEnergy), (17,21,MusicSectionKind.Unknown),
+                (21,25,MusicSectionKind.Silence), (25,29,MusicSectionKind.Unknown),
+                (33,37,MusicSectionKind.Unknown)
+            }), "Coarse boundaries were erased, a gap was bridged, or an unsupported semantic label was emitted.");
+        Require(Math.Abs(sections[0].Energy - .25f) < 1e-6f &&
+            Math.Abs(sections[2].Energy - .82f) < 1e-6f,
+            "Section mean ignored represented duration.");
+        Require(ReferenceEquals(derived,TrackMusicProfileAnalyzer.Derive(input,derived)),
+            "A current structural profile was rebuilt.");
+        // A labelled magnitude-only control checks exact transitions using
+        // raw waveform input, not a second implementation of the segmenter.
+        var points = new float[] { 0,0,.1f,.1f,.45f,.45f,.8f,.8f,.1f }
+            .Select(v => new WaveformPoint(v,v,v,v)).ToArray();
+        const int window = 4 * second;
+        MusicProfileInput fresh = new(points,(long)points.Length * window,window);
+        var freshProfile = TrackMusicProfileAnalyzer.Derive(fresh);
+        Require(freshProfile.IsValid(fresh.TotalFrames) && freshProfile.Structure
+            .Select(section => (section.StartFrame / window,section.EndFrame / window,section.Kind))
+            .SequenceEqual(new (long,long,MusicSectionKind)[]
+            {
+                (0,2,MusicSectionKind.Silence), (2,4,MusicSectionKind.Unknown),
+                (4,6,MusicSectionKind.Unknown), (6,8,MusicSectionKind.HighEnergy),
+                (8,9,MusicSectionKind.Unknown)
+            }), "Known intensity transitions were lost or given invented musical semantics.");
+        Require((int)MusicSectionKind.Silence == 0 && (int)MusicSectionKind.Steady == 6 &&
+            (int)MusicSectionKind.Unknown == 7 &&
+            JsonSerializer.Deserialize<TrackMusicProfile>(JsonSerializer.Serialize(derived))!.IsValid(input.TotalFrames),
+            "Structural label serialization or legacy numeric values changed.");
     }
 
     private static void Require(bool value, string message)

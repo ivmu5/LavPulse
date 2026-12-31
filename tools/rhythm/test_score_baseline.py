@@ -98,6 +98,31 @@ class FreshBaselineTests(unittest.TestCase):
             self.assertEqual(stats["key"]["accuracy"], 1.)
             self.assertFalse(stats["excluded_no_full_reference"])
 
+    def test_structure_only_annotation_does_not_require_rhythm_labels(self):
+        with TemporaryDirectory() as directory:
+            manifest, annotation, output = self.fixture(directory)
+            m = json.loads(manifest.read_text())
+            m["recordings"][0]["labels"] = ["structure"]
+            a = json.loads(annotation.read_text())
+            del a["beat_frames"], a["downbeat_frames"], a["key"]
+            a["structure_sections"] = [dict(start_frame=0,end_frame=480000,label="intro"),
+                                       dict(start_frame=480000,end_frame=960000,label=None)]
+            annotation.write_text(json.dumps(a), encoding="utf-8")
+            m["recordings"][0]["annotation_sha256"] = digest(annotation)
+            manifest.write_text(json.dumps(m), encoding="utf-8")
+            output["manifestSha256"] = digest(manifest)
+            output["recordings"][0]["annotationSha256"] = digest(annotation)
+            del output["recordings"][0]["rhythm"]
+            output["recordings"][0]["musicProfile"]["Structure"] = [
+                dict(StartFrame=0,EndFrame=480000,Kind=7),
+                dict(StartFrame=480000,EndFrame=960000,Kind=7)]
+            stats = score(manifest, output)
+            structure = stats["structure_by_annotation_origin"]["synthetic"]
+            self.assertEqual(structure["boundary_tolerances_ms"][500]["micro_f1"],1.)
+            self.assertEqual(structure["semantic"]["coverage"],0.)
+            self.assertIsNone(stats["beats"])
+            self.assertFalse(stats["excluded_no_full_reference"])
+
     def test_mismatched_results_rejected(self):
         with TemporaryDirectory() as directory:
             manifest, _, output = self.fixture(directory)

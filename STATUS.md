@@ -5,7 +5,12 @@ R01/R02: [architecture audit and baseline protocol](docs/analyzer-v2-r01-r02.md)
 R02B/R03: [diagnostic regression and confidence audit](docs/analyzer-v2-r02b-r03.md).
 R03/R04: [event reliability and candidate coverage](docs/analyzer-v2-r03-r04.md).
 R05/R06: [tempo continuity and meter correctness](docs/analyzer-v2-r05-r06.md).
-Production fixes are limited to phase evidence preservation and short ternary meter eligibility. No public API, physical cache schema or package version change; the derived meter revision is now 2.
+R07/R08: [tonality state and conservative structure](docs/analyzer-v2-r07-r08.md).
+Production fixes cover phase evidence, short ternary meter eligibility,
+tonal state safety and coarse structure without invented semantic labels.
+Meter and structure derived revisions are 2; Unknown is an additive enum
+value preserving legacy numeric identities. No package version or physical
+cache schema change.
 
 | Stage | Status | Evidence / remaining acceptance |
 |---|---|---|
@@ -15,8 +20,8 @@ Production fixes are limited to phase evidence preservation and short ternary me
 | R04 | Historical audit and fresh diagnostic coverage / acceptance pending | Prior TCN and hybrid deployment gates fail on some external domains; exact synthetic test shows existing DSP candidate coverage. No new TCN weights or deployment, no current-master quality/resource comparison on independent groups. |
 | R05 | Correctness fix implemented; independent acceptance pending | Preserve unconfirmed estimates during section phase alignment; interval-level tempo-family and phase diagnostics. Current-revision replay and variable-tempo / swing validation pending. |
 | R06 | Correctness fix implemented; independent acceptance pending | Admit five complete ternary bars and selectively refresh stale derived meter. Decompose downbeat misses; independent meter/phase acceptance and current-revision replay pending. |
-| R07 | Not started | Tonality. |
-| R08 | Not started | Phrases and structure. |
+| R07 | Correctness fix implemented; independent acceptance pending | Non-mutating local snapshots, coherent cancellation at committed FFT-window boundaries. Prior anti-alias, detuning, silence and anti-phase tests passed CI; historical key coverage is descriptive, not accuracy. New tests / independent labels pending. |
+| R08 | Conservative implementation and evaluation adapter; independent acceptance pending | Separate coarse intensity boundaries from unsupported semantic labels; selective structure refresh. Boundary and semantic metrics for full-track independent/synthetic labels; no self-similarity/novelty classifier promoted. |
 | R09 | Not started | Energy and profile. |
 | R10 | Not started | Adaptive depth. |
 | R11 | Not started | Resources. |
@@ -27,10 +32,12 @@ Production fixes are limited to phase evidence preservation and short ternary me
 | R16 | Not started | Bounded independent research. |
 | R17 | Not started | Final acceptance. |
 
-Verification: #361 and prior #362 head c92ea4c passed fast CI. 29 available
-Python tests and 1,000 prior-matcher equivalence cases passed locally. New C# checks await CI. The
-Windows report and generated pack were replayed with per-event and candidate
-metrics. Full RWC scoring suite and local .NET execution remain unavailable.
-Next: R07/R08 tonality and structure. Keep R05/R06 acceptance open for
-current-revision fresh exports, negative controls and independent grouped
-validation before changing confidence or tempo-family selection thresholds.
+Verification: #361 and #362 through 16e974c passed fast CI, including
+standalone rhythm, tonality, music profile and integrated Playback checks.
+Earlier 29 Python tests and 1,000 matcher equivalence cases passed; R07/R08
+12 focused Python tests passed. New C# checks await CI. Historical Windows
+exports provide descriptive key coverage and intensity-region evidence.
+Full RWC scoring suite and local .NET execution remain unavailable.
+Next: R09/R10 energy and adaptive depth. Keep R05–R08 independent acceptance
+open; collect current-revision fresh exports and grouped independent labels
+before tuning confidence thresholds or promoting new semantic classifiers.

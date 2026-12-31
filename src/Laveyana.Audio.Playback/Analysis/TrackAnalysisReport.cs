@@ -47,7 +47,7 @@ public static class TrackAnalysisReport
             Add("METER HYPOTHESES (pulses per bar, not verified time signature)");
             foreach (var section in Sample(profile.Meter, 400))
                 Add($"{Time(section.StartFrame)}..{Time(section.EndFrame)} | {section.PulsesPerBar} | confidence={Number(section.Confidence)} | downbeats={FormatTimes(section.Downbeats, 64)}");
-            Add("STRUCTURE (heuristic intensity regions, not semantic chorus/verse)");
+            Add("STRUCTURE (coarse intensity regions; Unknown means no supported semantic label)");
             foreach (var section in Sample(profile.Structure, 400))
                 Add($"{Time(section.StartFrame)}..{Time(section.EndFrame)} | {section.Kind} | energy={Number(section.Energy)}");
             Add("ENERGY (relative to this track)");

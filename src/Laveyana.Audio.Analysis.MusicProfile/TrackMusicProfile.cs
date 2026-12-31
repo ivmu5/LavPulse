@@ -3,7 +3,9 @@ using System.Text.Json.Serialization;
 namespace Laveyana.Audio.Playback;
 
 public sealed record TrackEnergyPoint(long StartFrame, long EndFrame, float Energy, float BassShare, float AttacksPerSecond);
-public enum MusicSectionKind { Silence, Intro, Outro, BuildUp, Breakdown, HighEnergy, Steady }
+/// <summary>Coarse intensity labels, not verified musical phrases.
+/// Legacy semantic kinds remain readable; Unknown is used when semantics are not supported.</summary>
+public enum MusicSectionKind { Silence, Intro, Outro, BuildUp, Breakdown, HighEnergy, Steady, Unknown }
 public sealed record TrackMusicSection(long StartFrame, long EndFrame, MusicSectionKind Kind, float Energy);
 /// <summary>Number of observed pulses per repeating accent cycle; not a notated time signature.</summary>
 public sealed record TrackMeterSection(long StartFrame, long EndFrame, int PulsesPerBar, float Confidence, long[] Downbeats);
@@ -12,7 +14,7 @@ public sealed record TrackMeterSection(long StartFrame, long EndFrame, int Pulse
 /// Derived results can be rebuilt from saved waveform/rhythm without opening the audio.</summary>
 public sealed record TrackMusicProfile
 {
-    public const int CurrentMeterVersion = 2, CurrentEnergyVersion = 2, CurrentStructureVersion = 1,
+    public const int CurrentMeterVersion = 2, CurrentEnergyVersion = 2, CurrentStructureVersion = 2,
         CurrentLocalKeyVersion = 2;
     public int MeterVersion { get; init; }
     public int EnergyVersion { get; init; }

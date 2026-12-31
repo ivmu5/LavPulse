@@ -23,7 +23,7 @@ public static class TrackMusicProfileAnalyzer
                 ? existing.Meter : BuildMeter(waveform, token),
             Structure = existing.StructureVersion == TrackMusicProfile.CurrentStructureVersion &&
                 existing.EnergyVersion == TrackMusicProfile.CurrentEnergyVersion
-                ? existing.Structure : BuildStructure(energy)
+                ? existing.Structure : BuildStructure(energy, token)
         };
     }
 
@@ -75,36 +75,48 @@ public static class TrackMusicProfileAnalyzer
         return result;
     }
 
-    private static TrackMusicSection[] BuildStructure(TrackEnergyPoint[] energy)
+    // Keep magnitude transitions separate from semantic interpretation:
+    // a quiet first window is not necessarily an intro, nor is rising energy
+    // sufficient evidence for a buildup. Preserve coarse intensity boundaries
+    // even when adjacent regions must both have an unknown semantic label.
+    private enum EnergyRegion { Zero, NearZero, Low, Medium, High }
+
+    private static EnergyRegion Region(TrackEnergyPoint point) =>
+        point.Energy == 0 && point.BassShare == 0 && point.AttacksPerSecond == 0 ? EnergyRegion.Zero :
+        point.Energy < .035f ? EnergyRegion.NearZero :
+        point.Energy < .38f ? EnergyRegion.Low :
+        point.Energy > .76f ? EnergyRegion.High : EnergyRegion.Medium;
+
+    private static MusicSectionKind Label(EnergyRegion region) => region switch
     {
+        EnergyRegion.Zero => MusicSectionKind.Silence,
+        EnergyRegion.High => MusicSectionKind.HighEnergy,
+        _ => MusicSectionKind.Unknown
+    };
+
+    private static TrackMusicSection[] BuildStructure(TrackEnergyPoint[] energy, CancellationToken token)
+    {
+        if (energy.Length == 0) return [];
         var sections = new List<TrackMusicSection>();
-        long start=0,end=0;
-        float mean=0;
-        MusicSectionKind previousKind=default;
-        for(int i=0;i<energy.Length;i++)
+        long start = 0, end = 0;
+        double weightedEnergy = 0;
+        EnergyRegion previous = default;
+        for (int i = 0; i < energy.Length; i++)
         {
-            var e=energy[i];
-            float previous=i>0?energy[i-1].Energy:e.Energy;
-            float next=i+1<energy.Length?energy[i+1].Energy:e.Energy;
-            var kind=e.Energy<.035f?MusicSectionKind.Silence:
-                i<Math.Max(1,energy.Length/8)&&e.Energy<.55f?MusicSectionKind.Intro:
-                i>=energy.Length-Math.Max(1,energy.Length/8)&&e.Energy<.55f?MusicSectionKind.Outro:
-                next-previous>.28f&&e.Energy>previous?MusicSectionKind.BuildUp:
-                e.Energy<.38f?MusicSectionKind.Breakdown:
-                e.Energy>.76f?MusicSectionKind.HighEnergy:MusicSectionKind.Steady;
-            if(i>0&&previousKind==kind&&end==e.StartFrame)
+            if ((i & 255) == 0) token.ThrowIfCancellationRequested();
+            var point = energy[i];
+            var region = Region(point);
+            if (i == 0 || region != previous || end != point.StartFrame)
             {
-                double frames=e.EndFrame-e.StartFrame;
-                mean=(float)((mean*(end-start)+e.Energy*frames)/(e.EndFrame-start));
-                end=e.EndFrame;
+                if (i > 0) sections.Add(new(start, end, Label(previous), (float)(weightedEnergy / (end - start))));
+                start = point.StartFrame;
+                weightedEnergy = 0;
+                previous = region;
             }
-            else
-            {
-                if(i>0)sections.Add(new(start,end,previousKind,mean));
-                start=e.StartFrame;end=e.EndFrame;mean=e.Energy;previousKind=kind;
-            }
+            end = point.EndFrame;
+            weightedEnergy += point.Energy * (double)(end - point.StartFrame);
         }
-        if(energy.Length>0)sections.Add(new(start,end,previousKind,mean));
+        sections.Add(new(start, end, Label(previous), (float)(weightedEnergy / (end - start))));
         return sections.ToArray();
     }
 
