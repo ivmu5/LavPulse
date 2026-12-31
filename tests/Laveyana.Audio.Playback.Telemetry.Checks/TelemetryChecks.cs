@@ -11,6 +11,7 @@ internal static partial class TelemetryChecks
         CheckSampleRateAndBounds();
         CheckConcurrentProducers();
         CheckPresentationHistory();
+        CheckGradualPresentationDelay();
         Console.WriteLine("OK: standalone playback telemetry, native head, deadlines, concurrent metrics, presentation history and allocation-free recording.");
     }
 
@@ -131,6 +132,46 @@ internal static partial class TelemetryChecks
             });
     }
 
+    private static void CheckGradualPresentationDelay()
+    {
+        var clock = new AudioPresentationHistory<FrameState>(new(0, 0));
+        clock.ReportOutputPosition(0);
+        for (int i = 1; i <= 20; i++) clock.Append(100, new(i * 100, -i * 100));
+        clock.ReportOutputPosition(400);
+        clock.SetDelayGradually(100);
+        Require(clock.PresentedFrame == 400 && clock.DelayFrames == 0,
+            "Changing delay immediately rewound the deck.");
+        clock.ReportOutputPosition(500);
+        Require(clock.PresentedFrame == 475 && clock.DelayFrames == 25,
+            "Delay did not converge using actual device progress.");
+        clock.ReportOutputPosition(500);
+        clock.Append(100, new(2100, -2100));
+        Require(clock.DelayFrames == 25, "Rendering ahead or a stalled device advanced the correction.");
+        clock.ReportOutputPosition(800);
+        Require(clock.PresentedFrame == 700 && clock.Read().Frame == 700 && clock.DelayFrames == 100,
+            "Gradual correction never reached its target.");
+        clock.SetDelayGradually(0);
+        clock.ReportOutputPosition(900);
+        Require(clock.PresentedFrame == 825 && clock.DelayFrames == 75,
+            "Reducing delay skipped an excessive region.");
+        clock.ReportOutputPosition(1200);
+        Require(clock.PresentedFrame == 1200 && clock.Read().Frame == 1200 && clock.DelayFrames == 0,
+            "Compensation did not converge back to the device head.");
+        clock.SetDelayGradually(1);
+        for (int i = 1201; i <= 1204; i++) clock.ReportOutputPosition(i);
+        Require(clock.DelayFrames == 1 && clock.PresentedFrame == 1203,
+            "Sub-block reports lost the fractional slew allowance.");
+        clock.SetDelay(42);
+        Require(clock.DelayFrames == 42 && clock.PresentedFrame == 1162,
+            "Existing immediate delay API changed semantics.");
+
+        var fallback = new AudioPresentationHistory<FrameState>(new(0, 0));
+        fallback.SetDelayGradually(50);
+        fallback.Append(200, new(200, -200));
+        Require(fallback.DelayFrames == 50 && fallback.PresentedFrame == 150,
+            "Render-only backend could not converge on additional delay.");
+    }
+
     private readonly record struct FrameState(long Frame, long Inverse);
 
     private static void Reject<T>(Action action) where T : Exception
@@ -143,3 +184,4 @@ internal static partial class TelemetryChecks
     private static void Require(bool value, string message)
     { if (!value) throw new InvalidOperationException(message); }
 }
+

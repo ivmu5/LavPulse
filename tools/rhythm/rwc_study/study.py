@@ -13,7 +13,7 @@ from .models import (RATE, HOP, candidate_features, choose_candidate, event_evid
                     evidence, fit_events, fit_ranker, label_samples, onset_signals, phase_refine)
 from .partition import PARTS, partition
 from .cache import read_cache, track_arrays
-from rhythm_metrics import timing_errors
+from rhythm_metrics import local_tempos, timing_errors
 
 TOLS = (30, 50, 70, 100, 180)
 CONTROLS = (
@@ -133,13 +133,6 @@ def select_configs(train, dev, data):
              "rank_dev": [{"params": p, "macro_f1_70": float(np.mean(v))} for p,v in rank_dev.items()],
              "phase_dev": [{"params": p, "macro_f1_30_50_70": v.tolist()} for p,v in phase_scores.items()]},
             event, rankers[rank_config[:2]])
-
-
-def local_tempos(x, centers):
-    steps = np.diff(x)
-    middle = (x[1:] + x[:-1]) * .5
-    left, right = np.searchsorted(middle, centers-4), np.searchsorted(middle, centers+4)
-    return np.array([60/np.median(steps[a:b]) if b-a>=4 else np.nan for a,b in zip(left,right,strict=True)])
 
 
 def measure(track, grid, ref_tempo, centers, *, reference_frames=None):

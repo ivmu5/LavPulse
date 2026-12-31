@@ -24,7 +24,11 @@ internal sealed record TrackIssueReport(
     public List<ManualBeatTap> BeatTaps { get; init; } = [];
     // Null on older reports; raw taps always remain in BeatTaps.
     public ManualBeatTap[]? EffectiveBeatTaps { get; init; }
+    // Proposal and explicitly accepted snapshot have independent lifetimes.
     public AdaptiveGridResult? AdaptiveGrid { get; init; }
+    public AdaptiveGridResult? AcceptedGrid { get; init; }
+    public long AcceptedGridRevision { get; init; }
+    public DateTimeOffset? AcceptedGridAtUtc { get; init; }
     public bool UseAdaptiveGrid { get; init; } = true;
     public TrackAnalysisFeedback[] Feedback { get; init; } = [];
     public AnalysisFeedbackSnapshot[] FeedbackSnapshots { get; init; } = [];
@@ -39,7 +43,7 @@ internal sealed record AnalysisFeedbackSnapshot(string Id, string Analysis, long
 internal sealed record ManualBeatTap(long Frame, DateTimeOffset PressedAtUtc,
     int TimingToleranceMilliseconds = 180, int VisualDelayMilliseconds = 0)
 {
-    // These values describe the grid visible at press time, not a later rescan.
+    // These values describe the working grid at press time, not a later rescan.
     // Older reports omit them and deserialize with null values.
     public Guid? PassId { get; init; }
     public string? AppVersion { get; init; }
@@ -76,3 +80,4 @@ internal sealed record ManualBeatTap(long Frame, DateTimeOffset PressedAtUtc,
 
 [JsonSerializable(typeof(List<TrackIssueReport>))]
 internal sealed partial class TrackReportJson : JsonSerializerContext;
+

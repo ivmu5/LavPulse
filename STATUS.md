@@ -2,31 +2,45 @@
 
 Audit source: `353053367ad0f5f72fdce1e61c69834b6a7e994d` (master after #360).
 R01/R02: [architecture audit and baseline protocol](docs/analyzer-v2-r01-r02.md).
-No production algorithm, public API, package/version or persisted data change.
+R02B/R03: [diagnostic regression and confidence audit](docs/analyzer-v2-r02b-r03.md).
+R03/R04: [event reliability and candidate coverage](docs/analyzer-v2-r03-r04.md).
+R05/R06: [tempo continuity and meter correctness](docs/analyzer-v2-r05-r06.md).
+R07/R08: [tonality state and conservative structure](docs/analyzer-v2-r07-r08.md).
+R09/R10: [energy normalization and analysis-depth measurement](docs/analyzer-v2-r09-r10.md).
+R11/R12: [resource cancellation and cache recovery](docs/analyzer-v2-r11-r12.md).
+R13/R14: [feedback ownership and presentation integration](docs/analyzer-v2-r13-r14.md).
+Production fixes cover phase evidence, short ternary meter eligibility,
+tonal state safety, coarse structure without invented semantic labels, duration-weighted energy, bounded worker teardown and independent profile recovery.
+Meter and structure derived revisions are 2; energy derived revision is 3. Unknown is an additive enum
+value preserving legacy numeric identities. Local loudness query and advisory delta are additive API. No package version or physical
+cache schema change.
 
 | Stage | Status | Evidence / remaining acceptance |
 |---|---|---|
 | R01 | Static audit documented; runtime verification pending | Component map, data owners, consumers, overlap/risk and source SHA recorded; historical work distinguished. Native and integrated checks not executed locally. |
-| R02 | Implementation / blocked on fresh measurements | Manifest schema and validator, portable production exporter, full-reference scoring adapter and additive metrics implemented. Real corpus inventory and independent holdout not supplied, no measured fresh baseline/variance, full drift/transition/meter/local-key scoring or frozen production gates yet. |
-| R03 | Not started | Confidence, separate calibration and coverage after target-area baseline. |
-| R04 | Not started | DSP / alternatives to TCN. |
-| R05 | Not started | Variable tempo / BeatGrid. |
-| R06 | Not started | Meter / downbeat. |
-| R07 | Not started | Tonality. |
-| R08 | Not started | Phrases and structure. |
-| R09 | Not started | Energy and profile. |
-| R10 | Not started | Adaptive depth. |
-| R11 | Not started | Resources. |
-| R12 | Not started | Cache and versions. |
-| R13 | Not started | Feedback and effective grid ownership. |
-| R14 | Not started | Integration / automix. |
+| R02 | Partial baseline measured | #361 merged; fast build succeeded. Fresh-on-export Windows and historical Android diagnostics scored separately, Windows generated-pack identity matched against synthetic references. Current-master independent corpus, repeated resource measurements, negative controls and frozen gates still pending. |
+| R03 | Descriptive audit / independent calibration pending | Track and event-level score reliability, missed-reference accounting, and local spectral margin measured; whole-track and local candidate oracles kept separate. Missing independent validation, phase/meter/structure targets and acoustic support calibration. |
+| R04 | Historical audit and fresh diagnostic coverage / acceptance pending | Prior TCN and hybrid deployment gates fail on some external domains; exact synthetic test shows existing DSP candidate coverage. No new TCN weights or deployment, no current-master quality/resource comparison on independent groups. |
+| R05 | Correctness fix implemented; independent acceptance pending | Preserve unconfirmed estimates during section phase alignment; interval-level tempo-family and phase diagnostics. Current-revision replay and variable-tempo / swing validation pending. |
+| R06 | Correctness fix implemented; independent acceptance pending | Admit five complete ternary bars and selectively refresh stale derived meter. Decompose downbeat misses; independent meter/phase acceptance and current-revision replay pending. |
+| R07 | Correctness fix implemented; independent acceptance pending | Non-mutating local snapshots, coherent cancellation at committed FFT-window boundaries. Prior anti-alias, detuning, silence and anti-phase tests passed CI; historical key coverage is descriptive, not accuracy. New tests / independent labels pending. |
+| R08 | Conservative implementation and evaluation adapter; independent acceptance pending | Separate coarse intensity boundaries from unsupported semantic labels; selective structure refresh. Boundary and semantic metrics for full-track independent/synthetic labels; no self-similarity/novelty classifier promoted. |
+| R09 | Correctness and advisory feature implemented; acceptance pending | Duration-weighted P90 energy; local short-term LUFS lookup, explicit delta separate from compatibility score; historical replay and C# regressions. Independent practical/quality verification pending. |
+| R10 | Measurement and parity gate implemented; adaptive acceptance pending | Standard/diagnostic full-result parity, opt-in paired encoded benchmark; historical audit overhead measured. No new fast-accept gate or runtime threshold changes. |
+| R11 | Cancellation fix implemented; device acceptance pending | Independent worker errors and disposal preserved when cancellation callbacks throw; bounded PCM-buffer drain. Historical Windows resource evidence is low-load only; new CI and high-load Windows/Android evaluation pending. |
+| R12 | Compatibility/recovery fix implemented; device/fault acceptance pending | Recover readable profile features independently, invalidate dependent structure, preserve raw forward-version data when rebinding PCM, and recover core from incompatible optional JSON. Tests cover partial refresh, malformed data, rejected/cancelled rebind and host reuse. |
+| R13 | Explicit acceptance lifecycle implemented; acceptance tests pending | Separate proposal, accepted snapshot/revision and source baseline; gesture-conflict rejection, atomic persistent selection, restoration, reset/clear and raw/effective tap preservation. Device validation pending. |
+| R14 | Opt-in bounded beat-aware transition and presentation implemented; acceptance pending | Effective rhythm, native-head presentation, separately persisted intelligent tail alignment with strict phase/tempo gates and safe legacy fallback; local compatibility and coarse meter/intensity advisory. No time stretching, phrase/vocal classifier or implicit quantized seek. Native and independent perceptual validation remain open. |
 | R15 | Not started | Diagnostics. |
 | R16 | Not started | Bounded independent research. |
 | R17 | Not started | Final acceptance. |
 
-Verification: Python corpus contract tests passed; additive RWC aggregation
-checked in isolation with NumPy. No local .NET SDK or mir_eval; C# and full
-research suite execution pending. Do not use prior RWC or user tap figures
-as the current baseline. Next: populate authorized regression/dev recordings
-and run the documented fresh export/scoring, then establish actual baseline
-metrics and selection limits before changing analyzer confidence or algorithms.
+Verification: #361 and #362 through 34948ba passed fast CI, including
+standalone rhythm, tonality, music profile and integrated Playback checks.
+Earlier 29 Python tests and 1,000 matcher equivalence cases passed; R07/R08
+12 focused Python tests passed. New C# checks await CI. Historical Windows
+exports provide descriptive key coverage and intensity-region evidence.
+Full RWC scoring suite and local .NET execution remain unavailable.
+Next: R15/R16 diagnostics and bounded research (including opt-in transition outcomes), then final R17 acceptance. Keep R05–R14 independent acceptance open; collect current-revision fresh exports and grouped independent labels before tuning confidence thresholds or promoting new semantic classifiers.
+
+

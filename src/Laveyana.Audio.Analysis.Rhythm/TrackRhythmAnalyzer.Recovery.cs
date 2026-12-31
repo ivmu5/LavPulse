@@ -79,7 +79,27 @@ public static partial class RhythmAnalyzer
         beats.AddRange(predicted.Where(e => e.Confirmed).Select(e => e.Frame));
     }
 
-    private sealed record SectionPhaseCandidate(TrackBeatEstimate[] Beats, double Score, double Shift);
+    private sealed record SectionPhaseCandidate(TrackBeatEstimate[] Beats, double Score, double Shift,
+        TrackBeatEstimate[]? Replacement = null);
+
+    // Replacing a confirmed phase lane is not permission to discard or promote
+    // unconfirmed evidence. Both sequences are already sorted and disjoint
+    // internally. An exact cross-sequence collision makes this candidate invalid.
+    internal static TrackBeatEstimate[]? MergePhaseReplacement(
+        TrackBeatEstimate[] replacement, TrackBeatEstimate[] unconfirmed)
+    {
+        if (unconfirmed.Length == 0) return replacement;
+        var merged = new TrackBeatEstimate[replacement.Length + unconfirmed.Length];
+        int a = 0, b = 0;
+        for (int i = 0; i < merged.Length; i++)
+        {
+            if (a < replacement.Length && b < unconfirmed.Length &&
+                replacement[a].Frame == unconfirmed[b].Frame) return null;
+            merged[i] = b == unconfirmed.Length || a < replacement.Length &&
+                replacement[a].Frame < unconfirmed[b].Frame ? replacement[a++] : unconfirmed[b++];
+        }
+        return merged;
+    }
 
     // Offline two-state/three-state path across compatible sections. A candidate
     // may only replace confirmed beats if it has comparable independent support.
@@ -101,9 +121,14 @@ public static partial class RhythmAnalyzer
             int from = cursor;
             while (cursor < predicted.Count && predicted[cursor].Frame < section.EndFrame) cursor++;
             var originalList = new List<TrackBeatEstimate>(cursor-from);
+            List<TrackBeatEstimate>? unconfirmedList = null;
             for(int j=from;j<cursor;j++)
+            {
                 if(predicted[j].Confirmed) originalList.Add(predicted[j]);
+                else (unconfirmedList ??= new()).Add(predicted[j]);
+            }
             var original=originalList.ToArray();
+            var unconfirmed=unconfirmedList?.ToArray() ?? [];
             if (original.Length < 4) return; // inconsistent source; retain existing grid
             double period = 60d * PlaybackFormat.SampleRate / section.Bpm;
             double radius = Math.Min(.10 * period / hopFrames, .065 * hopsPerSecond);
@@ -158,7 +183,12 @@ public static partial class RhythmAnalyzer
                             : originalScore - .03;
                         if (score >= .25 && score >= minimum &&
                             alternative.Count(e => e.MatchedOnset) >= Math.Ceiling(alternative.Count * .55))
-                            options.Add(new(alternative.ToArray(), score, shift));
+                        {
+                            var candidate = alternative.ToArray();
+                            var replacement = MergePhaseReplacement(candidate, unconfirmed);
+                            if (replacement is not null)
+                                options.Add(new(candidate, score, shift, replacement));
+                        }
                     }
                 }
             }
@@ -205,7 +235,7 @@ public static partial class RhythmAnalyzer
             if (replacements.TryGetValue(i, out var choice))
             {
                 while (cursor < predicted.Count && predicted[cursor].Frame < section.EndFrame) cursor++;
-                rebuilt.AddRange(choice.Beats);
+                rebuilt.AddRange(choice.Replacement ?? choice.Beats);
                 sections[i] = section with { MatchedBeats = choice.Beats.Count(e => e.MatchedOnset) };
             }
             else

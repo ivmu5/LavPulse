@@ -22,10 +22,10 @@ CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 string target = args.Length == 0 ? "all" : args[0];
 if (target == "stress") return QueueLoadBenchmark.Run(args);
 if (target == "analysis-memory") return QueueLoadBenchmark.RunMemory(args);
-if (args.Length > 1 || target is not ("all" or "tempo" or "equalizer" or "queue" or "analysis" or "archive" or
-    "fft" or "audit" or "crossfade" or "mixer" or "encoded"))
+if ((target == "analysis-pair" ? args.Length != 2 : args.Length > 1) || target is not ("all" or "tempo" or "equalizer" or "queue" or "analysis" or "archive" or
+    "fft" or "audit" or "crossfade" or "mixer" or "encoded" or "analysis-pair"))
 {
-    Console.Error.WriteLine("Usage — LavPulse.Benchmarks [all|tempo|equalizer|queue|analysis|archive|fft|audit|crossfade|mixer|encoded|stress|analysis-memory]");
+    Console.Error.WriteLine("Usage — LavPulse.Benchmarks [all|tempo|equalizer|queue|analysis|archive|fft|audit|crossfade|mixer|encoded|stress|analysis-memory|analysis-pair <path>]");
     return 2;
 }
 var version = typeof(TrackPreparation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
@@ -42,6 +42,7 @@ if (target is "all" or "audit") RunAudit();
 if (target is "all" or "crossfade") RunCrossfade();
 if (target is "all" or "mixer") RunMixer();
 if (target == "encoded") RunEncoded();
+if (target == "analysis-pair") RunAnalysisPair(args[1]);
 return 0;
 
 static void RunFft()
@@ -249,6 +250,7 @@ static void RunAnalysis()
         pcm[2 * frame] = (float)(.7 * Math.Exp(-60 * t) * Math.Sin(Math.Tau * 90 * t));
         pcm[2 * frame + 1] = (float)(.45 * Math.Exp(-40 * t) * Math.Sin(Math.Tau * 740 * t));
     }
+    string? baseline = null;
     foreach (bool diagnostic in new[] { false, true })
     {
         TrackWaveform? result = null;
@@ -256,8 +258,45 @@ static void RunAnalysis()
         {
             var source = new RepeatPcm(pcm, rate * seconds);
             result = TrackWaveform.Analyze(source, default, diagnostic ? new TrackRhythmTrace() : null);
-        }, () => Hash<long>(result!.Rhythm!.BeatFrames), inputSeconds: seconds);
+        }, () => WaveformSignature(result!), inputSeconds: seconds);
+        string signature = WaveformSignature(result!);
+        if (!diagnostic) baseline = signature;
+        else if (baseline != signature)
+            throw new InvalidOperationException("Diagnostic analysis changed persisted waveform evidence.");
     }
+}
+
+static string WaveformSignature(TrackWaveform waveform) =>
+    Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(waveform)));
+
+static void RunAnalysisPair(string path)
+{
+    path = Path.GetFullPath(path);
+    if (!File.Exists(path)) throw new FileNotFoundException("Analysis input not found.", path);
+    string directory = Directory.CreateTempSubdirectory("lavpulse-analysis-pair-").FullName;
+    try
+    {
+        var preparation = new TrackPreparation(directory);
+        var ordinary = preparation.AnalyzeAsync(path, default).GetAwaiter().GetResult();
+        string reference = WaveformSignature(ordinary.Waveform);
+        double seconds = ordinary.Waveform.TotalFrames / (double)rate;
+        TrackDiagnosticSnapshot? audit = null;
+        string StandardSignature() => WaveformSignature(ordinary.Waveform);
+        string AuditSignature() => WaveformSignature(audit!.Waveform);
+        // Same input, inline analysis and decoder; hashes outside timed loops.
+        Measure("encoded-analysis-standard", 1, 5,
+            () => ordinary = preparation.AnalyzeAsync(path, default).GetAwaiter().GetResult(),
+            StandardSignature, inputSeconds: seconds);
+        Measure("encoded-analysis-diagnostic", 1, 5,
+            () => audit = preparation.AnalyzeDiagnosticAsync(path, default).GetAwaiter().GetResult(),
+            AuditSignature, inputSeconds: seconds);
+        if (reference != StandardSignature() || reference != AuditSignature() ||
+            System.Text.Json.JsonSerializer.Serialize(ordinary.Info) != System.Text.Json.JsonSerializer.Serialize(audit!.Info) ||
+            audit.Trace.StageTimings.Length == 0)
+            throw new InvalidOperationException("Analysis modes diverged or diagnostic evidence is absent.");
+        Console.Error.WriteLine($"Parity passed; diagnostic spectral frames={audit.Trace.AuditFlux.Count}, timing stages={audit.Trace.StageTimings.Length}");
+    }
+    finally { Directory.Delete(directory, recursive: true); }
 }
 
 static void RunEncoded()

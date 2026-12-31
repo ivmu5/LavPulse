@@ -37,8 +37,18 @@ public static class MixCompatibilityAnalyzer
         float sum=0,weight=0;
         void Add(float? score,float w){if(score is float s){sum+=s*w;weight+=w;}}
         Add(tempo,.45f);Add(harmony,.35f);Add(energy,.2f);
-        return new(weight>0?sum/weight:null,weight,tempo,harmony,energy);
+        // Keep measured local loudness separate from relative energy.
+        var la = LocalLoudness(outgoing.MusicProfile, outFrame);
+        var lb = LocalLoudness(incoming.MusicProfile, inFrame);
+        return new(weight>0?sum/weight:null,weight,tempo,harmony,energy)
+        {
+            LocalLoudnessDeltaDb = la is float x && lb is float y ? y - x : null
+        };
     }
+
+    private static float? LocalLoudness(TrackMusicProfile? profile, long frame) =>
+        profile is { LoudnessVersion: TrackLoudness.Version, Loudness: { } loudness } &&
+        loudness.ShortTermAt(frame) is { Lufs: > -120 } point ? point.Lufs : null;
 
     private static TrackMusicalKey? KeyForMix(in MusicProfileInput waveform,long frame)
     {

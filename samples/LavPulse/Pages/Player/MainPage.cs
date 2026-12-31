@@ -74,7 +74,7 @@ public sealed partial class MainPage : ContentPage
 #else
         var preparation = new TrackPreparation(_trackStore.PcmDirectory);
 #endif
-        _library = new PlayerLibrary(preparation, _trackStore, _lifetime.Token);
+        _library = new PlayerLibrary(preparation, _trackStore, _lifetime.Token, _reports);
         InitializeDiagnostics();
         _trackStore.TrackStorageChanged += OnTrackStorageChanged;
         if (AppLibraryStorage.StartupError is { } storageError)
@@ -135,6 +135,8 @@ public sealed partial class MainPage : ContentPage
         _view.IncomingDeck.AnalysisFeedbackRequested += RecordAnalysisFeedback;
         _view.CurrentDeck.AdaptiveGridRequested += SelectAdaptiveGrid;
         _view.IncomingDeck.AdaptiveGridRequested += SelectAdaptiveGrid;
+        _view.CurrentDeck.AcceptedGridRequested += SetAcceptedGrid;
+        _view.IncomingDeck.AcceptedGridRequested += SetAcceptedGrid;
         _view.CurrentDeck.DisplayedTrackChanged += RestoreDeckGrid;
         _view.IncomingDeck.DisplayedTrackChanged += RestoreDeckGrid;
 
@@ -165,3 +167,4 @@ public sealed partial class MainPage : ContentPage
     }
 
 }
+

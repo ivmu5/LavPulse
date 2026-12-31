@@ -12,7 +12,10 @@ from pathlib import Path
 import numpy as np
 
 from baseline_corpus import read_manifest, unique_object, validate
-from rwc_study.study import RATE, aggregate, f1_counts, local_tempos, measure
+from confidence_audit import describe, GRID_SUCCESS_F1, score_value
+from event_confidence import beat_scores, event_row, summarize_events
+from rhythm_metrics import RATE
+from structure_metrics import reference_sections, estimate_sections, measure_structure, aggregate_structure
 
 
 def frames(value, total, name):
@@ -43,7 +46,9 @@ def annotation(path, record, total):
     if "key" in record["labels"] and (not isinstance(key, dict) or type(key.get("tonic")) is not int
             or not 0 <= key["tonic"] <= 11 or key.get("mode") not in ("major", "minor")):
         raise ValueError(f"{record['id']}: invalid reference key")
-    return beats, down, key
+    structure = (reference_sections(data.get("structure_sections"), total)
+                 if "structure" in record["labels"] else None)
+    return beats, down, key, structure
 
 
 def count_summary(rows):
@@ -82,6 +87,9 @@ def score(manifest_path, result):
     by_genre = defaultdict(list)
     by_genre_residuals = defaultdict(list)
     beat20_counts, downbeat_counts, key_results, skipped, negatives, downbeat_negatives = [], [], [], [], [], []
+    confidence = defaultdict(lambda: defaultdict(list))
+    local_confidence = defaultdict(lambda: defaultdict(list))
+    structure_results = defaultdict(list)
     for output in output_rows:
         record = selected[output["id"]]
         total = output["totalFrames"]
@@ -89,30 +97,65 @@ def score(manifest_path, result):
                 or output["annotationSha256"] != record["annotation_sha256"]):
             raise ValueError(f"{record['id']}: result identity or duration mismatch")
         if (record["annotation_origin"] not in ("independent", "synthetic")
-                or not {"beats", "key"}.intersection(record["labels"])):
+                or not {"beats", "key", "structure"}.intersection(record["labels"])):
             skipped.append(record["id"])
             continue
-        ref, down, key = annotation(manifest_path.parent / record["annotation_path"], record, total)
-        rhythm = output["rhythm"]
-        confirmed = frames(rhythm["BeatFrames"], total, "confirmed beat")
-        # No unverified predictions or hypotheses may enter production scores.
-        if not rhythm["HasBeatGrid"]:
-            confirmed = np.empty(0, dtype=np.int64)
+        ref, down, key, structure = annotation(manifest_path.parent / record["annotation_path"], record, total)
+        if structure is not None:
+            predicted_structure = estimate_sections((output.get("musicProfile") or {}).get("Structure", []), total)
+            structure_results[record["annotation_origin"]].append(
+                measure_structure(structure, predicted_structure, total))
+        signals = confidence[record["annotation_origin"]]
         if key is not None:
             estimated = output.get("musicalKey")
             correct = estimated is not None and estimated["Tonic"] == key["tonic"] and estimated["Mode"] == (
                 0 if key["mode"] == "major" else 1)
             key_results.append((estimated is not None, correct))
+            signals["key_exact"].append((score_value(estimated.get("Confidence")) if estimated else None, correct))
+        if ref is None:
+            continue
+        # Key-only and structure-only annotations do not require the RWC
+        # research stack. Keep the existing beat metrics on the same path.
+        from rwc_study.study import TOLS, aggregate, f1_counts, local_tempos, measure
+
+        rhythm = output["rhythm"]
+        event_signals = local_confidence[record["annotation_origin"]]
+        rhythm_score = score_value(rhythm.get("Confidence")) if rhythm["HasBeatGrid"] else None
+        raw_confirmed = frames(rhythm["BeatFrames"], total, "confirmed beat")
+        confirmed = raw_confirmed
+        if not rhythm["HasBeatGrid"]:
+            confirmed = np.empty(0, dtype=np.int64)
         if down is not None:
             meter = (output.get("musicProfile") or {}).get("Meter", [])
             starts = sorted({x for section in meter for x in section["Downbeats"]})
             predicted_down = frames(starts, total, "estimated downbeat")
+            # This is the meter section's shared score, not a local probability.
+            down_scores = {}
+            for section in meter:
+                value = score_value(section.get("Confidence"))
+                for frame in section["Downbeats"]:
+                    if frame in down_scores and down_scores[frame] != value:
+                        down_scores[frame] = None
+                    else:
+                        down_scores[frame] = value
+            event_signals["meter_section_score_on_downbeats70"].append(
+                event_row(down, predicted_down, down_scores, 70*RATE//1000))
             if len(down):
-                downbeat_counts.append(f1_counts(down/RATE, predicted_down, 70, reference_frames=down))
+                down_count = f1_counts(down/RATE, predicted_down, 70, reference_frames=down)
+                downbeat_counts.append(down_count)
+                # No distinct downbeat confidence currently exported. Report outcome
+                # and missing score rather than substituting the rhythm score.
+                hits, refs, preds = down_count
+                signals["downbeat_f1_70"].append((None, 2*hits/(refs+preds) >= GRID_SUCCESS_F1))
             else:
                 downbeat_negatives.append({"id": record["id"], "false_downbeats": int(len(predicted_down))})
-        if ref is None:
-            continue
+        predicted = frames(rhythm["PredictedBeatFrames"], total, "predicted beat")
+        scores = beat_scores(rhythm.get("BeatEstimates"), predicted, raw_confirmed)
+        for ms in (20, 70):
+            event_signals[f"confirmed_beats{ms}"].append(
+                event_row(ref, confirmed, scores, ms*RATE//1000))
+            event_signals[f"all_predicted_beats{ms}"].append(
+                event_row(ref, predicted, scores, ms*RATE//1000))
         if not len(ref):
             negatives.append({"id": record["id"], "false_confirmed_beats": int(len(confirmed))})
             continue
@@ -125,6 +168,17 @@ def score(manifest_path, result):
         stats["grid_median_bpm"] = stats["bpm"]
         stats["bpm"] = rhythm["Bpm"] if rhythm["HasBeatGrid"] and rhythm["Bpm"] > 0 else None
         stats["reference_bpm"] = 60/float(np.median(np.diff(seconds)))
+        hits, refs, preds = stats["counts"][TOLS.index(70)]
+        signals["confirmed_grid_f1_70"].append((rhythm_score, 2*hits/(refs+preds) >= GRID_SUCCESS_F1))
+        # A global BPM success event is only meaningful for approximately
+        # constant reference tempo. The 90%/4% criterion is descriptive and
+        # is deliberately not applied to the variable-tempo recordings.
+        intervals = np.diff(ref)
+        median = np.median(intervals)
+        if np.mean(abs(intervals/median-1) <= .04) >= .9:
+            bpm = stats["bpm"]
+            correct = bpm is not None and abs(bpm/stats["reference_bpm"]-1) <= .04
+            signals["stable_global_tempo_shared_rhythm_score"].append((rhythm_score, correct))
         stats.update(id=record["id"], group=record["group"], genre=record["genre"])
         measured.append(stats)
         residuals.append(errors)
@@ -141,6 +195,21 @@ def score(manifest_path, result):
         "key": {"labeled": len(key_results), "available": sum(x[0] for x in key_results),
                 "correct": sum(x[1] for x in key_results),
                 "accuracy": sum(x[1] for x in key_results)/len(key_results)} if key_results else None,
+        "structure_by_annotation_origin": {origin: aggregate_structure(items)
+                                           for origin, items in sorted(structure_results.items())},
+        "confidence_audit": {
+            "semantics": "descriptive heuristic scores, not calibrated probabilities",
+            "whole_track_grid_success_f1": GRID_SUCCESS_F1,
+            "stable_global_tempo_tolerance": .04,
+            "reference_stable_interval_fraction": .9,
+            "by_annotation_origin": {origin: {name: describe(items) for name, items in sorted(signals.items())}
+                                     for origin, signals in sorted(confidence.items())},
+        },
+        "event_confidence_audit": {
+            "semantics": "micro reliability of emitted events, not calibrated probabilities; predictions are diagnostic only",
+            "by_annotation_origin": {origin: {name: summarize_events(items) for name, items in sorted(signals.items())}
+                                     for origin, signals in sorted(local_confidence.items())},
+        },
         "negative_controls": negatives, "downbeat_negative_controls": downbeat_negatives,
         "excluded_no_full_reference": skipped
     }

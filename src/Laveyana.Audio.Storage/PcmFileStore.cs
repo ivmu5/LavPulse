@@ -16,10 +16,12 @@ public sealed class PcmFileStore(QueueLibraryStore library)
     public string DirectoryPath { get; } = Path.Combine(library.Root, "pcm-v1");
 
     /// <summary>Resolves an owned basename without opening the file. This is a lexical ownership check.</summary>
-    public string? ResolveReference(string? name) => name is not null && name == Path.GetFileName(name) &&
+    public string? ResolveReference(string? name) => IsOwnedName(name)
+        ? Path.Combine(DirectoryPath, name!) : null;
+
+    internal static bool IsOwnedName(string? name) => name is not null && name == Path.GetFileName(name) &&
         name.IndexOfAny(InvalidNameChars) < 0 && !name.Contains('\\') && !name.Contains('/') &&
-        name.StartsWith("lavpulse-", StringComparison.Ordinal) && name.EndsWith(".pcm", StringComparison.Ordinal)
-        ? Path.Combine(DirectoryPath, name) : null;
+        name.StartsWith("lavpulse-", StringComparison.Ordinal) && name.EndsWith(".pcm", StringComparison.Ordinal);
 
     public string RequireOwnedPath(string pcm)
     {

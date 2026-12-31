@@ -66,7 +66,30 @@ internal static class LoudnessChecks
             restored.ShortTerm.SequenceEqual(a.ShortTerm) && restored.IsValid(288000),
             "Persisted loudness result did not round-trip.");
 
-        Console.WriteLine("OK: standalone 48 kHz stereo loudness, chunking, gain, malformed PCM and JSON.");
+        CheckShortTermLookup();
+        Console.WriteLine("OK: standalone 48 kHz stereo loudness, chunking, gain, local lookup, malformed PCM and JSON.");
+    }
+
+    private static void CheckShortTermLookup()
+    {
+        const int second = 48000;
+        var measured = new TrackLoudness(-15,-4,8,
+            [new(3L*second,-20), new(4L*second,-16), new(5L*second,-14), new(10L*second,-120)]);
+        Require(measured.IsValid(11L*second) &&
+            measured.ShortTermAt(0) == measured.ShortTerm[0] &&
+            measured.ShortTermAt(2L*second) == measured.ShortTerm[0] &&
+            measured.ShortTermAt(2L*second+1) == measured.ShortTerm[1] &&
+            measured.ShortTermAt(7L*second/2) == measured.ShortTerm[2],
+            "Local loudness did not choose the nearest covering window center.");
+        Require(measured.ShortTermAt(-1) is null && measured.ShortTermAt(5L*second) is null &&
+            measured.ShortTermAt(6L*second) is null && measured.ShortTermAt(10L*second) is null &&
+            measured.ShortTermAt(long.MaxValue) is null &&
+            measured.ShortTermAt(7L*second) == measured.ShortTerm[3],
+            "Window lookup extrapolated across a coverage gap, tail or invalid coordinate.");
+        Require(new TrackLoudness(-12,-3,null,[]).ShortTermAt(0) is null &&
+            (measured with { ShortTerm = [new(1,-12)] }).ShortTermAt(0) is null &&
+            (measured with { ShortTerm = [new(3L*second,float.NaN)] }).ShortTermAt(0) is null,
+            "Missing or malformed local loudness became a measured window.");
     }
 
     private static void Require(bool value, string message)

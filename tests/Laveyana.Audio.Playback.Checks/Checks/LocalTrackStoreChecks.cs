@@ -118,6 +118,19 @@ internal static class LocalTrackStoreChecks
         string manifestPath = Path.Combine(root, "analysis-v13",
             Path.GetFileNameWithoutExtension(tracks[1].LocalPath) + ".json");
         string currentJson = await File.ReadAllTextAsync(manifestPath);
+        var forward = System.Text.Json.Nodes.JsonNode.Parse(currentJson)!.AsObject();
+        forward["MusicProfile"]!["EnergyVersion"] = int.MaxValue;
+        forward["MusicProfile"]!["FutureFeature"] = "retain";
+        await File.WriteAllTextAsync(manifestPath, forward.ToJsonString());
+        var recovered = await reopened.ReadAnalysisAsync(tracks[1], default);
+        Require(recovered?.MusicProfile is { HasCurrentDerived: true, LoudnessVersion: 1,
+            LocalKeyVersion: TrackMusicProfile.CurrentLocalKeyVersion } &&
+            recovered.LastAnalysis == measured, "A new energy revision lost independent analyses on read.");
+        await reopened.SaveAnalysisAsync(tracks[1], recovered!.ToWaveform(), recovered.AudioInfo, ready.Path,
+            default, reuseAnalysis: true);
+        Require(System.Text.Json.Nodes.JsonNode.DeepEquals(forward,
+            System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))),
+            "Reusing saved analysis during PCM preparation downgraded a future feature.");
         var legacy = System.Text.Json.Nodes.JsonNode.Parse(currentJson)!.AsObject();
         legacy.Remove("MusicProfile");
         legacy.Remove("LastAnalysis");

@@ -100,6 +100,14 @@ Each recording in the manifest has:
   strictly increasing integer `beat_frames` in that domain when beats are labeled;
   optional `downbeat_frames` (subset of beats) and `key`
   (`tonic` integer 0..11 C through B, `mode` "major" or "minor") when labeled.
+  For R08 structure-labeled records, `structure_sections` is a nonempty
+  full-track contiguous partition: objects with integer `start_frame`,
+  exclusive `end_frame` and `label` (one of `intro`, `outro`, `build_up`,
+  `breakdown`, `drop`, or null for unannotated semantic meaning). Boundaries
+  at track endpoints are excluded. Boundary matching at 500/3000 ms and
+  duration-weighted semantic coverage/accuracy are reported separately by
+  annotation origin; single-section controls report false internal boundaries.
+  Descriptive intensity kinds and Unknown are not semantic predictions.
   Empty beats are a labeled negative control, not a missing annotation.
   One to three beats are rejected in this full-series adapter. Sparse manual
   taps use the existing report replay; do not convert them to whole-track labels.

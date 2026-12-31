@@ -1,5 +1,7 @@
-"""Metrics for sparse manual observations on the LavPulse PCM clock."""
+"""Matching and local-tempo metrics on the LavPulse PCM clock."""
 import numpy as np
+
+RATE = 48000
 
 
 def series_counts(beats, taps, tolerance, rate, *, observation_padding=None):
@@ -35,15 +37,15 @@ def series_counts(beats, taps, tolerance, rate, *, observation_padding=None):
     return matches, predicted, len(taps)
 
 
-def timing_errors(beats, taps, tolerance):
-    """Signed tap-minus-beat residuals for minimum-error maximum matching.
+def matching_pairs(beats, taps, tolerance):
+    """Return (prediction index, reference index) for minimum-error maximum matching.
 
     Process each legal (beat, tap) edge once. The Fenwick tree stores the
     best chain ending in a prefix of taps. Decreasing tap order within
     a beat prevents an edge from reusing that same beat.
     """
     tree = [0] * (len(taps) + 1)
-    counts, costs, previous, errors = [0], [0], [0], [0]
+    counts, costs, previous, pairs = [0], [0], [0], [None]
 
     def better(a, b):
         return (counts[a], -costs[a]) > (counts[b], -costs[b])
@@ -57,7 +59,7 @@ def timing_errors(beats, taps, tolerance):
         return best
 
     lower = upper = 0
-    for beat in beats:
+    for i, beat in enumerate(beats):
         while lower < len(taps) and taps[lower] < beat - tolerance:
             lower += 1
         upper = max(lower, upper)
@@ -66,11 +68,11 @@ def timing_errors(beats, taps, tolerance):
         for j in range(upper - 1, lower - 1, -1):
             parent = query(j)
             delta = int(taps[j] - beat)
-            node = len(errors)
+            node = len(pairs)
             counts.append(counts[parent] + 1)
             costs.append(costs[parent] + abs(delta))
             previous.append(parent)
-            errors.append(delta)
+            pairs.append((i, j))
             k = j + 1
             while k < len(tree):
                 if better(node, tree[k]):
@@ -80,6 +82,19 @@ def timing_errors(beats, taps, tolerance):
     result = []
     node = query(len(taps))
     while node:
-        result.append(errors[node])
+        result.append(pairs[node])
         node = previous[node]
-    return np.asarray(result[::-1], dtype=np.int64)
+    return result[::-1]
+
+
+def timing_errors(beats, taps, tolerance):
+    """Signed tap-minus-beat residuals, using the same one-to-one assignment."""
+    return np.asarray([int(taps[j])-int(beats[i])
+                       for i, j in matching_pairs(beats, taps, tolerance)], dtype=np.int64)
+
+
+def local_tempos(x, centers):
+    steps = np.diff(x)
+    middle = (x[1:] + x[:-1]) * .5
+    left, right = np.searchsorted(middle, centers-4), np.searchsorted(middle, centers+4)
+    return np.array([60/np.median(steps[a:b]) if b-a>=4 else np.nan for a,b in zip(left,right,strict=True)])

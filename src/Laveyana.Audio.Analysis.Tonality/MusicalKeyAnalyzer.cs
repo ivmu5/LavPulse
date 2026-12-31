@@ -89,12 +89,15 @@ public sealed class MusicalKeyAnalyzer
             _fft[Fft.Reverse(_count)] = new Complex(a * Hann[_count], b * Hann[_count]);
             if (++_count == Size)
             {
-                token.ThrowIfCancellationRequested();
+                // Commit the bounded window before observing cancellation.
+                // Throwing with _count == Size leaves an invalid FFT index
+                // for a later Add, even if the caller discards the old block.
                 AnalyzeWindow(_inputPower * SpectralPowerScale);
                 _inputPower = 0;
                 _localTotal++;
                 if (_localTotal == LocalWindows) FlushLocal();
                 _count = 0;
+                token.ThrowIfCancellationRequested();
             }
         }
     }
@@ -204,23 +207,28 @@ public sealed class MusicalKeyAnalyzer
 
     public TrackMusicalKey? Finish() => Estimate(_aggregate, _tonal, _total);
 
-    private void FlushLocal()
+    private TrackKeySection? SnapshotLocal()
     {
         long end = (long)_total * Size * Decimation;
         // Reserve the final slot for explicit unknown coverage when the
         // bounded local timeline is exhausted; TrackWaveform appends it.
-        if (_localKeys.Count < 8191 && end > _localStart)
-            _localKeys.Add(new(_localStart, end, Estimate(_local, _localTonal, _localTotal)));
-        _localStart = end;
+        return _localKeys.Count < 8191 && end > _localStart
+            ? new(_localStart, end, Estimate(_local, _localTonal, _localTotal))
+            : null;
+    }
+
+    private void FlushLocal()
+    {
+        if (SnapshotLocal() is { } section) _localKeys.Add(section);
+        _localStart = (long)_total * Size * Decimation;
         _localTotal = _localTonal = 0;
         Array.Clear(_local);
     }
 
-    public TrackKeySection[] FinishLocal()
-    {
-        if (_localTotal > 0) FlushLocal();
-        return _localKeys.ToArray();
-    }
+    // Snapshot the final partial group without changing the persistent
+    // 12-window boundaries if a caller continues adding PCM afterward.
+    public TrackKeySection[] FinishLocal() =>
+        SnapshotLocal() is { } section ? [.._localKeys, section] : _localKeys.ToArray();
 
     private static TrackMusicalKey? Estimate(double[] chroma, int tonal, int total)
     {

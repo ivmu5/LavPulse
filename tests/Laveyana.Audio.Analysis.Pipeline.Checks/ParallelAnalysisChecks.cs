@@ -100,7 +100,44 @@ internal static class ParallelAnalysisChecks
             try { emptyPipeline.Submit([0,0]); throw new InvalidOperationException("Disposed worker accepted PCM."); }
             catch (ObjectDisposedException) { }
         }
+        await CheckCancellationCallbackFaultAsync(timeout.Token);
         Console.WriteLine("OK: two-lane analysis equivalence, bounded buffer, consumer and producer failures and cancellation.");
+    }
+
+    private static async Task CheckCancellationCallbackFaultAsync(CancellationToken timeout)
+    {
+        // A throwing cancellation callback is not the worker's fault.
+        // Join must still expose the original exception.
+        using (var pipeline = new ParallelKeyAnalysis((_, _, _) =>
+            throw new InvalidDataException("original worker fault"), () => null, CancellationToken.None))
+        using (pipeline.Token.Register(() => throw new InvalidOperationException("callback fault")))
+        {
+            pipeline.Submit([0, 0]);
+            try { pipeline.Join(); throw new InvalidOperationException("Worker fault was hidden by cancellation."); }
+            catch (InvalidDataException ex) when (ex.Message == "original worker fault") { }
+        }
+
+        // Cancellation must still join the active consumer before returning
+        // or draining/disposal can race with the consumer's pooled buffer.
+        using var entered = new ManualResetEventSlim();
+        using var workerExited = new ManualResetEventSlim();
+        using var stopping = new ParallelKeyAnalysis((_, _, token) =>
+        {
+            entered.Set();
+            try
+            {
+                token.WaitHandle.WaitOne();
+                token.ThrowIfCancellationRequested();
+            }
+            finally { workerExited.Set(); }
+        }, () => null, CancellationToken.None);
+        using var callback = stopping.Token.Register(() => throw new InvalidOperationException("callback fault"));
+        stopping.Submit([0, 0]);
+        Require(entered.Wait(TimeSpan.FromSeconds(5)), "Consumer did not take ownership of PCM.");
+        for (int i = 0; i < ParallelKeyAnalysis.Capacity; i++) stopping.Submit([i, i]);
+        await Task.Run(stopping.Dispose).WaitAsync(timeout);
+        Require(workerExited.IsSet, "Dispose returned before the cancelled worker drained.");
+        stopping.Dispose();
     }
 
     private sealed class ToneSource(bool fail = false, int sampleRate = 48000) : IPcmSource

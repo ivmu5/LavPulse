@@ -329,12 +329,17 @@ public sealed partial class MainPage
     {
         if (!_diagnostics.IsEnabled(DiagnosticCategory.System, DiagnosticLevel.Minimal)) return;
         var snapshot = _playback.PresentedSnapshot;
+        var transitions = _playback.IntelligentAutoMixCounts;
         _diagnostics.Record(DiagnosticCategory.System, "player.state", detail: reason, level: DiagnosticLevel.Minimal, metrics: new()
         {
             ["playing"] = _worker is null ? 0 : 1, ["visible"] = _windowVisible ? 1 : 0, ["queueTracks"] = _queue.Tracks.Count,
             ["currentFrames"] = snapshot.Current?.Position ?? 0, ["incomingFrames"] = snapshot.Incoming?.Position ?? 0,
             ["incomingDeckActive"] = snapshot.Incoming.HasValue ? 1 : 0, ["sampleRateHz"] = PlaybackFormat.SampleRate,
-            ["autoMix"] = _settings.AutoMix ? 1 : 0, ["crossfadeMs"] = _settings.CrossfadeMilliseconds
+            ["autoMix"] = _settings.AutoMix ? 1 : 0, ["crossfadeMs"] = _settings.CrossfadeMilliseconds,
+            ["intelligentAutoMix"] = _settings.IntelligentAutoMix ? 1 : 0,
+            ["intelligentAutoMixEnabled"] = _settings.AutoMix && _settings.IntelligentAutoMix ? 1 : 0,
+            ["intelligentAutoMixAlignedStarted"] = transitions.AlignedStarted,
+            ["intelligentAutoMixFallbackStarted"] = transitions.FallbackStarted
         });
     }
 
@@ -443,7 +448,7 @@ public sealed partial class MainPage
 
     private DiagnosticArchiveContext ReadDiagnosticContext()
     {
-        static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+        static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
         var assembly = typeof(MainPage).Assembly;
         string? commit = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == "LavPulseCommit")?.Value;
@@ -473,6 +478,7 @@ public sealed partial class MainPage
                 ["Laveyana.Audio.Playback"] = typeof(PlaybackFormat).Assembly.GetName().Version?.ToString() ?? "unknown",
                 ["Laveyana.Maui.UI"] = typeof(Laveyana.Maui.UI.Controls.Ui).Assembly.GetName().Version?.ToString() ?? "unknown"
             });
+        var transitions = _playback.IntelligentAutoMixCounts;
         return new(environment, new()
         {
             ["diagnosticLevel"] = _diagnostics.Options.Level.ToString(),
@@ -488,7 +494,17 @@ public sealed partial class MainPage
             ["maxBlockFrames"] = Number(PlaybackFormat.BlockFrames), ["spectrumFftLength"] = "4096",
             ["spectrumLimitFps"] = _settings.SpectrumFrameRate.ToString(), ["spectrumEnabled"] = _settings.ShowSpectrum.ToString(),
             ["autoMix"] = _settings.AutoMix.ToString(), ["crossfadeMs"] = Number(_settings.CrossfadeMilliseconds),
-            ["visualDelayMs"] = Number(_settings.VisualDelayMilliseconds), ["normalizeLoudness"] = _settings.NormalizeLoudness.ToString(),
+            ["intelligentAutoMix"] = _settings.IntelligentAutoMix.ToString(),
+            ["intelligentAutoMixEnabled"] = (_settings.AutoMix && _settings.IntelligentAutoMix).ToString(),
+            ["intelligentAutoMixAlignedStarted"] = Number(transitions.AlignedStarted),
+            ["intelligentAutoMixFallbackStarted"] = Number(transitions.FallbackStarted),
+            ["visualDelayMs"] = Number(_settings.VisualDelayMilliseconds),
+            ["visualDelayMode"] = _settings.VisualDelayMode.ToString(),
+            ["visualDelayCorrectionMs"] = Number(_settings.VisualDelayCorrectionMilliseconds),
+            ["visualDelayTargetMs"] = Number(Math.Max(0, _visualDelayTarget)),
+            ["visualDelayEffectiveMs"] = Number(_playback.EffectiveVisualDelayMilliseconds),
+            ["visualDelayResidualMs"] = _visualResidual is int residual ? Number(residual) : "unknown",
+            ["normalizeLoudness"] = _settings.NormalizeLoudness.ToString(),
             ["theme"] = _settings.Theme.ToString(), ["waveformMode"] = _settings.DetailedWaveform.ToString(),
 #if WINDOWS
             ["waveOutDesiredLatencyMs"] = Number(PlatformAudioOutput.DesiredLatencyMs),
@@ -521,3 +537,4 @@ file static class DiagnosticMetricExtensions
         return metrics;
     }
 }
+

@@ -51,7 +51,8 @@ public sealed partial class MainPage
         }
         // Capture the timestamp and calibration before any asynchronous work or queueing.
         var tap = ManualBeatTap.Capture(frame, DateTimeOffset.UtcNow,
-            _settings.VisualDelayMilliseconds, track.Waveform, DiagnosticAppVersion) with { PassId = passId };
+            _playback.EffectiveVisualDelayMilliseconds, track.Waveform with { Rhythm = track.EffectiveRhythm },
+            DiagnosticAppVersion) with { PassId = passId };
         _pendingBeatWrites = SaveBassTapAsync(_pendingBeatWrites, track, frame, tap);
     }
 
@@ -157,11 +158,19 @@ public sealed partial class MainPage
             var file = _library.Find(track);
             if (file?.LocalPath is not { } path) return;
             string id = Path.GetFileNameWithoutExtension(path);
-            await _pendingBeatWrites;
             var token = _lifetime.Token;
-            var saved = await Task.Run(() => _reports.ReadTrackAsync(id, token), token);
-            if (_closed || saved is null) return;
-            ShowAdaptiveGrid(track, saved);
+            while (!_closed && !token.IsCancellationRequested)
+            {
+                var writes = _pendingBeatWrites;
+                await writes;
+                var saved = await Task.Run(() => _reports.ReadTrackAsync(id, token), token);
+                if (_closed) return;
+                // The preview read started before another edit or clear. Do
+                // not repaint a stale selection over the completed write.
+                if (!ReferenceEquals(writes, _pendingBeatWrites)) continue;
+                if (saved is not null) ShowAdaptiveGrid(track, saved);
+                return;
+            }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
@@ -172,14 +181,13 @@ public sealed partial class MainPage
 
     private void ShowAdaptiveGrid(CachedTrack track, TrackIssueReport report)
     {
-        var result = report.AdaptiveGrid;
-        var grid = report.UseAdaptiveGrid && result is not null && result.TotalFrames == track.Waveform.TotalFrames &&
-            AdaptiveGridAnalyzer.IsDisplayCompatible(result.Version) ? result.Grid : null;
+        var grid = AdaptiveGridAnalyzer.GetDisplayGrid(track.Waveform, report.AdaptiveGrid, report.UseAdaptiveGrid);
+        if (grid is not null && !track.CanUseAcceptedRhythm(grid)) grid = null;
         int count = report.BeatTaps?.Count ?? 0;
         long[] markers = (report.EffectiveBeatTaps ?? ManualTapPasses.Effective(report.BeatTaps ?? []))
             .Select(tap => tap.Frame).ToArray();
-        _view.CurrentDeck.SetAdaptiveGrid(track, grid, count, markers);
-        _view.IncomingDeck.SetAdaptiveGrid(track, grid, count, markers);
+        _view.CurrentDeck.SetAdaptiveGridState(track, grid, count, markers, report.AcceptedGrid is not null);
+        _view.IncomingDeck.SetAdaptiveGridState(track, grid, count, markers, report.AcceptedGrid is not null);
     }
 
     private void SelectAdaptiveGrid(CachedTrack track, bool enabled)
@@ -200,6 +208,37 @@ public sealed partial class MainPage
             if (!_closed && saved is not null) ShowAdaptiveGrid(track, saved);
         }
         catch (Exception ex) { NotifyStatus("Ритм", "Не удалось изменить сетку: " + ex.Message); }
+    }
+
+    private void SetAcceptedGrid(CachedTrack track, TrackBeatGrid? preview)
+    {
+        if (_closed) return;
+        _pendingBeatWrites = SetAcceptedGridAsync(_pendingBeatWrites, track, preview);
+    }
+
+    private async Task SetAcceptedGridAsync(Task previous, CachedTrack track, TrackBeatGrid? preview)
+    {
+        try
+        {
+            await previous;
+            if (_library.Find(track) is not { LocalPath: { } path }) return;
+            string id = Path.GetFileNameWithoutExtension(path);
+            bool updated = await Task.Run(() => _reports.SetAcceptedGridAsync(id, track, preview,
+                CancellationToken.None));
+            if (_closed) return;
+            if (updated) _playback.RefreshIntelligentAutoMixPlan();
+            var saved = await _reports.ReadTrackAsync(id, CancellationToken.None);
+            if (_closed) return;
+            if (saved is not null) ShowAdaptiveGrid(track, saved);
+            NotifyStatus("Ритм", updated
+                ? preview is null ? "Восстановлена исходная рабочая сетка." : "Уточнённая сетка принята."
+                : "Сетка изменилась или непригодна для принятия. Проверьте предпросмотр.");
+        }
+        catch (Exception ex)
+        {
+            RecordDiagnosticFailure("rhythm.accepted-grid", ex);
+            if (!_closed) NotifyStatus("Ритм", "Не удалось изменить рабочую сетку: " + ex.Message);
+        }
     }
 
     private async Task<bool> AddReportMarkAsync(CachedTrack track, TrackReportSelection selection)
@@ -350,15 +389,38 @@ public sealed partial class MainPage
     private async Task<string> ClearReportsAsync()
     {
         if (!await _view.ConfirmActionAsync("Очистить отчёты?",
-            "Будут удалены все комментарии, ручные отметки и оценки анализа. Аудиофайлы сохранятся.",
+            "Будут удалены комментарии, ручные отметки, принятые сетки и оценки анализа. Аудиофайлы и исходный анализ сохранятся.",
             "Очистить", "Отмена"))
             return "Очистка отменена.";
-        await _pendingBeatWrites;
-        await _reports.ClearAsync(_lifetime.Token);
-        _view.CurrentDeck.ClearBassTaps();
-        _view.IncomingDeck.ClearBassTaps();
-        const string message = "Сохранённые замечания, ручные басовые удары и оценки анализа удалены.";
-        NotifyStatus("Отчёты очищены", message);
-        return message;
+        var clear = ClearReportsCoreAsync(_pendingBeatWrites);
+        _pendingBeatWrites = clear;
+        return await clear;
+    }
+
+    private async Task<string> ClearReportsCoreAsync(Task previous)
+    {
+        try
+        {
+            await previous;
+            await Task.Run(() => _reports.ClearAsync(_lifetime.Token));
+            if (!_closed)
+            {
+                _playback.RefreshIntelligentAutoMixPlan();
+                _view.CurrentDeck.ClearBassTaps();
+                _view.IncomingDeck.ClearBassTaps();
+            }
+            const string message = "Замечания, ручные удары, принятые сетки и оценки анализа удалены.";
+            NotifyStatus("Отчёты очищены", message);
+            return message;
+        }
+        catch (Exception ex)
+        {
+            RecordDiagnosticFailure("rhythm.reports-clear", ex);
+            const string message = "Не удалось очистить отчёты.";
+            if (!_closed) NotifyStatus("Диагностика", message);
+            return message;
+        }
     }
 }
+
+

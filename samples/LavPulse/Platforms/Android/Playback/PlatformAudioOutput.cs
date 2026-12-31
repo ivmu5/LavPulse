@@ -23,7 +23,8 @@ internal sealed class PlatformAudioOutput : IAudioOutput
     }
 
     // Called at low frequency on a control worker, never from Render.
-    internal (int Id, string Route, long Frame, long Stamp, int? Residual)? ReadPresentationDelay()
+    internal (int Id, string Route, long Frame, long Stamp, int? Residual, bool Sampled)? ReadPresentationDelay(
+        int? stableRouteId, bool refreshTimestamp)
     {
         if (Volatile.Read(ref _activeTrack) is not { } track) return null;
         try
@@ -39,16 +40,27 @@ internal sealed class PlatformAudioOutput : IAudioOutput
                 2 => "Динамик",
                 _ => route.Type.ToString()
             };
-            using var timestamp = new AudioTimestamp();
-            if (!track.GetTimestamp(timestamp)) return (route.Id, kind, 0, 0, null);
-            uint head = unchecked((uint)track.PlaybackHeadPosition);
-            long now = Java.Lang.JavaSystem.NanoTime();
-            int? residual = global::Laveyana.LavPulse.Controls.VisualDelayPolicy.EstimateResidual(
-                head, timestamp.FramePosition, timestamp.NanoTime, now, PlaybackFormat.SampleRate);
+            // Poll route identity independently of the more expensive timestamp query.
+            bool sampled = refreshTimestamp || route.Id != stableRouteId;
+            long frame = 0, stamp = 0;
+            int? residual = null;
+            if (sampled)
+            {
+                using var timestamp = new AudioTimestamp();
+                if (track.GetTimestamp(timestamp))
+                {
+                    uint head = unchecked((uint)track.PlaybackHeadPosition);
+                    long now = Java.Lang.JavaSystem.NanoTime();
+                    frame = timestamp.FramePosition;
+                    stamp = timestamp.NanoTime;
+                    residual = global::Laveyana.LavPulse.Controls.VisualDelayPolicy.EstimateResidual(
+                        head, frame, stamp, now, PlaybackFormat.SampleRate);
+                }
+            }
             // Reject samples captured across a route change.
             using var current = track.RoutedDevice;
             if (current?.Id != route.Id || !ReferenceEquals(track, Volatile.Read(ref _activeTrack))) return null;
-            return (route.Id, kind, timestamp.FramePosition, timestamp.NanoTime, residual);
+            return (route.Id, kind, frame, stamp, residual, sampled);
         }
         catch (Exception ex) when (ex is ObjectDisposedException or Java.Lang.IllegalStateException or Java.Lang.SecurityException)
         { return null; }

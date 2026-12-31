@@ -13,7 +13,27 @@ Existing LavPulse product license applies.
   track files until playback completes. The host chooses native audio output.
 - Queue and mixed playback coordinate independent source cursors, transitions,
   equalization, spectrum snapshots and render telemetry. Keep blocking
-  preparation and storage I/O outside the render callback.
+  preparation and storage I/O outside the render callback. QueuePlaybackSession
+  supports an immediate visual delay or SetVisualDelayGradually for live
+  deck/spectrum compensation; audio transport is unchanged.
+- `CachedTrack.AcceptedRhythm` is an explicit, atomically published runtime
+  snapshot validated against the PCM timeline. `EffectiveRhythm` falls back to
+  the original machine grid. Treat rhythm arrays as read-only; publication
+  copies candidate arrays on the control path, never during rendering. The
+  application owns consent, baseline/version matching and durable acceptance.
+  Manual overlays can retain clipped sections of one to three confirmed beats;
+  these are inherited fragments, not independently reliable mixing anchors.
+  Seek remains an exact frame request; an unaccepted preview never changes transport.
+- Intelligent automatic mixing is separately opt-in. The control path builds
+  a bounded tail-alignment plan from the exact effective rhythm references,
+  locally supported beats and available compatibility evidence. The render
+  owner consumes a valid plan without analysis, allocation, time stretching,
+  pitch changes or skipping PCM. The configured fade is a maximum; a phase
+  aligned fade may start up to one second (and at most one third of the maximum
+  overlap) later while still reaching the outgoing end. Missing or changed
+  evidence, incompatible timing/harmony and missed boundaries return to the
+  existing time fade. Manual mixing, repeat-one and active fades are unchanged.
+  Aligned/fallback counts describe actual starts while enabled.
 - Existing legacy public namespaces, type forwards and persisted shapes are
   intentional compatibility surfaces, not duplicate implementations; retain
   them until an explicitly planned breaking version.
@@ -27,3 +47,6 @@ behavior, compatibility, diagnostics and resource usage. Native platform
 builds and real device acceptance require their own checks.
 
 The aggregate compatibility check verifies the entire explicit forwarding set and owners, and pins the migration-critical public signatures. See [module acceptance](../../docs/architecture/audio-module-acceptance.md).
+
+
+

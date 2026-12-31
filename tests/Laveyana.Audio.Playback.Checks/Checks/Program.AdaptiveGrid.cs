@@ -23,6 +23,28 @@ internal static partial class Program
         Require(actual.Take(9).All(x => result!.Grid.BeatFrames.Contains(x)), "Adaptive grid did not recover the missed beat or correct phase.");
         Require(result!.Grid.BeatFrames.Contains(wrong[^1]) && original.BeatFrames.SequenceEqual(wrong),
             "Adaptive grid changed the automatic data outside the observed region.");
+        // A stored preview can be restored from an equivalent, separately
+        // materialized baseline, but not after same-duration machine reanalysis.
+        var restoredBaseline = original with
+        {
+            BeatFrames = [.. original.BeatFrames], TransientFrames = [.. original.TransientFrames],
+            OnsetDiagnostics = [.. original.OnsetDiagnostics], Sections = original.Sections.Select(x => x with { }).ToArray()
+        };
+        Require(ReferenceEquals(AdaptiveGridAnalyzer.GetDisplayGrid(waveform with { Rhythm = restoredBaseline },
+            result, true), result.Grid), "Equivalent stored baseline failed to restore the preview.");
+        var movedBeat = restoredBaseline with { BeatFrames = wrong.Select(x => x + 120).ToArray() };
+        var changedOnsets = restoredBaseline with { OnsetDiagnostics = actual.Select(x => new TrackOnsetDiagnostic(x, .9f, .8f)).ToArray() };
+        var changedSections = restoredBaseline with { Sections = [new(0, 400000, 110, .9f, 12, 12)] };
+        foreach (var changed in new[] { movedBeat, changedOnsets, changedSections })
+            Require(AdaptiveGridAnalyzer.GetDisplayGrid(waveform with { Rhythm = changed }, result, true) is null,
+                "Same-duration changed rhythm evidence must invalidate an old proposal.");
+        Require(AdaptiveGridAnalyzer.GetDisplayGrid(waveform, result, false) is null &&
+            AdaptiveGridAnalyzer.GetDisplayGrid(waveform with { Rhythm = null }, result, true) is null &&
+            AdaptiveGridAnalyzer.GetDisplayGrid(waveform with { TotalFrames = waveform.TotalFrames + 1 }, result, true) is null &&
+            AdaptiveGridAnalyzer.GetDisplayGrid(waveform, result with { Version = int.MaxValue }, true) is null &&
+            AdaptiveGridAnalyzer.GetDisplayGrid(waveform, result with { OriginalGrid = null }, true) is null &&
+            ReferenceEquals(AdaptiveGridAnalyzer.GetDisplayGrid(waveform, result with { Version = 2 }, true), result.Grid),
+            "Display selection ignored preference, source timeline, or version compatibility.");
         Require(AdaptiveGridAnalyzer.Analyze(waveform, taps.Take(3).ToArray()) is null, "Insufficient taps must not change the grid.");
         Require(AdaptiveGridAnalyzer.Analyze(waveform with { Rhythm = original with { OnsetDiagnostics = [] } }, taps) is null,
             "No acoustic evidence must not produce an adapted grid.");

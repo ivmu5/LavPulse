@@ -62,6 +62,7 @@ internal static class AdaptiveGridAnalyzer
         foreach (var region in regions) { sections.Add(region.Section); beats.AddRange(region.Beats); }
         long[] sorted = beats.Distinct().Order().ToArray();
         sections.Sort((a,b) => a.StartFrame.CompareTo(b.StartFrame));
+        if (sorted.Length < 4) return null;
         double bpm = regions.Select(x => x.Section.Bpm).Order().ElementAt(regions.Count / 2);
         var grid = new TrackBeatGrid(bpm, sorted[0], regions.Average(x => x.Section.Confidence), original.TransientFrames)
         {
@@ -78,7 +79,9 @@ internal static class AdaptiveGridAnalyzer
             int before = beats.Count;
             while (index < original.BeatFrames.Length && original.BeatFrames[index] < end)
                 beats.Add(original.BeatFrames[index++]);
-            if (beats.Count > before) sections.Add(section with { StartFrame = start, EndFrame = end });
+            int retained = beats.Count - before;
+            if (retained > 0) sections.Add(section with { StartFrame = start, EndFrame = end,
+                MatchedBeats = Math.Min(section.MatchedBeats, retained) });
         }
 
         void Replace((TrackTempoSection Section, long[] Beats, AdaptiveTapMatch[] Matches) region)
@@ -108,7 +111,7 @@ internal static class AdaptiveGridAnalyzer
             if (retained.Length == 0) return;
             var matches = item.Matches.Where(m => m.OnsetFrame >= start && m.OnsetFrame < end).ToArray();
             regions.Add((item.Section with { StartFrame = start, EndFrame = end,
-                OnsetCount = matches.Length, MatchedBeats = matches.Length }, retained, matches));
+                OnsetCount = matches.Length, MatchedBeats = Math.Min(matches.Length, retained.Length) }, retained, matches));
         }
     }
 
@@ -116,6 +119,29 @@ internal static class AdaptiveGridAnalyzer
     private readonly record struct TapLattice(int Bpm, long Phase, double Cost);
 
     public static bool IsDisplayCompatible(int version) => version is 2 or Version;
+
+    // A report may outlive its cached machine analysis. Equal duration alone
+    // cannot establish that its local corrections still refer to the current
+    // baseline. Check the rhythm inputs used by Analyze (not object identity),
+    // since persisted reports and waveforms are deserialized independently.
+    // This resolves a compatible snapshot; the caller decides whether it is
+    // a diagnostic preview or an independently accepted working selection.
+    public static TrackBeatGrid? GetDisplayGrid(TrackWaveform waveform, AdaptiveGridResult? result, bool enabled)
+    {
+        if (!enabled || result is null || result.TotalFrames != waveform.TotalFrames ||
+            !IsDisplayCompatible(result.Version) ||
+            waveform.Rhythm is not { } current || result.OriginalGrid is not { } baseline)
+            return null;
+
+        return ReferenceEquals(current, baseline) ||
+            (current.Bpm == baseline.Bpm && current.FirstBeatFrame == baseline.FirstBeatFrame &&
+             current.Confidence == baseline.Confidence &&
+             baseline.BeatFrames is not null && current.BeatFrames.SequenceEqual(baseline.BeatFrames) &&
+             baseline.TransientFrames is not null && current.TransientFrames.SequenceEqual(baseline.TransientFrames) &&
+             baseline.Sections is not null && current.Sections.SequenceEqual(baseline.Sections) &&
+             baseline.OnsetDiagnostics is not null && current.OnsetDiagnostics.SequenceEqual(baseline.OnsetDiagnostics))
+            ? result.Grid : null;
+    }
 
     private static (TrackTempoSection Section, long[] Beats, AdaptiveTapMatch[] Matches)? Fit(
         List<ManualBeatTap> taps, TrackOnsetDiagnostic[] events, long total)
@@ -310,3 +336,4 @@ internal static class AdaptiveGridAnalyzer
         return (values[(values.Length - 1) / 2] + values[values.Length / 2]) * .5;
     }
 }
+

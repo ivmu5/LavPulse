@@ -107,10 +107,7 @@ public sealed partial class MainPage
         UpdateSpectrumAnalysis();
         if (!visible)
         {
-            _visualResidual = null;
-#if ANDROID
-            _previousVisualTimestamp = null;
-#endif
+            ResetVisualDelayEstimate();
             ApplyVisualDelay();
             _view.ResetAnimations();
             return;

@@ -43,6 +43,10 @@ public sealed class QueuePlaybackSession : IDisposable
     public QueueSnapshot PresentedSnapshot => Volatile.Read(ref _mix)?.PresentedSnapshot ?? _queue.Snapshot;
     public ISpectrumSource? Spectrum => Volatile.Read(ref _mix);
 
+    /// <summary>Current additional presentation delay, including any in-progress adjustment.</summary>
+    public int EffectiveVisualDelayMilliseconds => Volatile.Read(ref _mix)?.EffectiveVisualDelayMilliseconds ??
+        Volatile.Read(ref _visualDelayMilliseconds);
+
     /// <summary>Sets the initial track if the playback queue is empty.</summary>
     public void SetFirst(CachedTrack track) => _queue.SetFirst(track);
 
@@ -57,6 +61,15 @@ public sealed class QueuePlaybackSession : IDisposable
 
     /// <summary>Configures whether to mix into the next track at the end of the current one.</summary>
     public void SetAutoMix(bool enabled) => _queue.SetAutoMix(enabled);
+
+    /// <summary>Opt-in beat-aligned automatic tail transition. Manual mixes and the legacy fallback are unchanged.</summary>
+    public void SetIntelligentAutoMix(bool enabled) => _queue.SetIntelligentAutoMix(enabled);
+
+    /// <summary>Replans a staged successor after its current or incoming rhythm is explicitly revised.</summary>
+    public void RefreshIntelligentAutoMixPlan() => _queue.RefreshIntelligentAutoMixPlan();
+
+    /// <summary>Session-lifetime counts of actual automatic transitions begun while intelligent mode was enabled.</summary>
+    public (long AlignedStarted, long FallbackStarted) IntelligentAutoMixCounts => _queue.IntelligentAutoMixCounts;
 
     /// <summary>Applies the measured per-deck gain, with a short render-owned ramp on changes.</summary>
     public void SetLoudnessNormalization(bool enabled) => _queue.SetLoudnessNormalization(enabled);
@@ -84,14 +97,19 @@ public sealed class QueuePlaybackSession : IDisposable
     public void SetCrossfadeDuration(int milliseconds) => _queue.SetCrossfadeDuration(milliseconds);
 
     /// <summary>Delays spectrum and presented deck state without touching audio playback.</summary>
-    public void SetVisualDelay(int milliseconds)
+    public void SetVisualDelay(int milliseconds) => SetVisualDelayCore(milliseconds, smooth: false);
+
+    /// <summary>Converges on a new delay using the actual output clock without rewinding presentation.</summary>
+    public void SetVisualDelayGradually(int milliseconds) => SetVisualDelayCore(milliseconds, smooth: true);
+
+    private void SetVisualDelayCore(int milliseconds, bool smooth)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(milliseconds);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(milliseconds, 1500);
         lock (_spectrumSettings)
         {
-            _visualDelayMilliseconds = milliseconds;
-            Volatile.Read(ref _mix)?.SetVisualDelay(milliseconds);
+            Volatile.Write(ref _visualDelayMilliseconds, milliseconds);
+            Volatile.Read(ref _mix)?.SetVisualDelay(milliseconds, smooth);
         }
     }
 
@@ -167,3 +185,4 @@ public sealed class QueuePlaybackSession : IDisposable
 
 /// <summary>Output frames with source PCM, frames filled with silence, and shortfall chunks.</summary>
 public readonly record struct PcmPrefetchStatistics(long SourceFrames, long SilenceFrames, long StarvedReads);
+

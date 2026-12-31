@@ -30,6 +30,7 @@ internal static partial class Program
         CheckComputeBudgetPreferences();
         CheckNotificationTimeoutPreferences();
         CheckVisualDelayPreferences();
+        CheckIntelligentAutoMixPreferences();
         var store = new RecordingPreferences();
         var settings = new PlayerSettings { StorageDirectory = "Music", NotificationPosition = NotificationCorner.TopRight };
         PlayerPreferences.Save(settings, store);
@@ -69,6 +70,41 @@ internal static partial class Program
         Require(store.Writes.SequenceEqual(["equalizer-gain-2"]) && loaded.Enabled && loaded.GainAt(2) == 3,
             "Changing one EQ band rewrote the rest of the equalizer.");
         Console.WriteLine("OK: preferences write changes only, repair invalid values, and retry partial writes.");
+    }
+
+    private static void CheckIntelligentAutoMixPreferences()
+    {
+        const string key = "intelligent-automix";
+        var store = new RecordingPreferences();
+        var defaults = PlayerPreferences.Load(store);
+        Require(defaults.AutoMix && !defaults.IntelligentAutoMix,
+            "The intelligent transition opt-in changed legacy AutoMix defaults.");
+        store.Set("automix", false);
+        var migrated = PlayerPreferences.Load(store);
+        Require(!migrated.AutoMix && !migrated.IntelligentAutoMix && !store.ContainsKey(key),
+            "Reading legacy automix settings enabled intelligent transitions or mutated preferences.");
+
+        PlayerPreferences.Save(migrated, store);
+        store.Writes.Clear();
+        var optedIn = migrated with { IntelligentAutoMix = true };
+        PlayerPreferences.Save(optedIn, store);
+        Require(store.Writes.SequenceEqual([key]) && PlayerPreferences.Load(store) == optedIn,
+            "The intelligent transition preference did not persist independently.");
+
+        store.Writes.Clear();
+        var enabled = optedIn with { AutoMix = true };
+        PlayerPreferences.Save(enabled, store);
+        Require(store.Writes.SequenceEqual(["automix"]) && PlayerPreferences.Load(store) == enabled,
+            "Turning on AutoMix discarded the intelligent transition preference.");
+
+        store.Set(key, "damaged");
+        var repaired = PlayerPreferences.Load(store);
+        Require(repaired.AutoMix && !repaired.IntelligentAutoMix,
+            "Malformed intelligent transition preferences changed legacy AutoMix or opted in.");
+        store.Writes.Clear();
+        PlayerPreferences.Save(repaired, store);
+        Require(store.Writes.SequenceEqual([key]) && !store.Get(key, true),
+            "Saving did not repair just the malformed intelligent transition preference.");
     }
 
     private static void CheckNotificationTimeoutPreferences()
@@ -116,7 +152,8 @@ internal static partial class Program
         var value = legacy with { VisualDelayMode = VisualDelayMode.Automatic, VisualDelayCorrectionMilliseconds = -30 };
         PlayerPreferences.Save(value, store);
         Require(PlayerPreferences.Load(store) == value, "Visual delay mode or correction did not round-trip.");
-        Require(VisualDelayPolicy.Resolve(VisualDelayMode.Automatic, 180, -30, null) == 150 &&
+        Require(VisualDelayPolicy.Resolve(VisualDelayMode.Automatic, 180, -30, null) == 0 &&
+            VisualDelayPolicy.Resolve(VisualDelayMode.Automatic, 180, 40, null) == 40 &&
             VisualDelayPolicy.Resolve(VisualDelayMode.Automatic, 180, -30, 100) == 70 &&
             VisualDelayPolicy.Resolve(VisualDelayMode.Manual, 180, -30, 100) == 180 &&
             VisualDelayPolicy.Resolve(VisualDelayMode.Off, 180, 400, 100) == 0 &&
@@ -128,6 +165,33 @@ internal static partial class Program
             VisualDelayPolicy.EstimateResidual(48000, 38400, stamp, stamp + 2_000_000_000, 48000) is null &&
             VisualDelayPolicy.EstimateResidual(2400, (long)uint.MaxValue - 2399, stamp, stamp, 48000) == 100,
             "Timestamp age, residual or head wrap was misinterpreted.");
+
+        var estimator = new VisualDelayEstimator();
+        estimator.Observe(7, 100, 100, 100);
+        estimator.Observe(7, 200, 200, 110);
+        Require(estimator.Residual is null && estimator.NeedsWarmup, "Unconfirmed residual was applied.");
+        estimator.Observe(7, 300, 300, 1400);
+        Require(estimator.Residual == 110 && estimator.IsStable && !estimator.NeedsWarmup,
+            "An isolated timestamp outlier overrode the stable median.");
+        estimator.SetRoute(7);
+        Require(estimator.Residual == 110, "Route-only poll discarded a confirmed estimate.");
+        estimator.Observe(7, 300, 300, 0);
+        Require(estimator.Residual == 110 && estimator.NeedsWarmup, "One stalled timestamp caused a delay jump.");
+        estimator.Observe(7, 0, 0, null);
+        estimator.Observe(7, 0, 0, null);
+        Require(estimator.Residual is null && !estimator.NeedsWarmup, "Stale estimate survived an unavailable clock.");
+        estimator.Observe(7, 400, 400, 30);
+        estimator.Observe(7, 500, 500, 40);
+        estimator.Observe(7, 600, 600, 50);
+        Require(estimator.Residual == 40, "Valid timestamps did not recover after an outage.");
+        estimator.SetRoute(8);
+        Require(estimator.Residual is null && estimator.NeedsWarmup, "A new route inherited the previous residual.");
+        estimator.Observe(8, 20, 700, 300);
+        estimator.Observe(8, 40, 800, 300);
+        estimator.Observe(8, 60, 900, 300);
+        Require(estimator.Residual == 300, "New route did not establish its own estimate.");
+        estimator.Reset();
+        Require(estimator.RouteId is null && estimator.Residual is null, "Output replacement retained a route estimate.");
     }
 
     private static void CheckComputeBudgetPreferences()
@@ -172,3 +236,4 @@ internal static partial class Program
     }
 }
 #endif
+

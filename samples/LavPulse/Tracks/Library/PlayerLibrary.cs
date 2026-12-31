@@ -7,7 +7,8 @@ using System.Collections.Concurrent;
 namespace Laveyana.LavPulse.Tracks;
 
 /// <summary>Holds the window's file selection and deduplicates background preparation requests.</summary>
-internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalTrackStore store, CancellationToken lifetime)
+internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalTrackStore store, CancellationToken lifetime,
+    TrackReportStore? reports = null)
 {
     private const long ArtworkBudgetBytes = 32L * 1024 * 1024;
     private const long ThumbnailBudgetBytes = 24L * 1024 * 1024;
@@ -80,7 +81,7 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
                 // ordinary tag work: decode can read its own tags within the reserved lane.
                 if (metadata?.IsCompletedSuccessfully != true)
                     metadata = null;
-                pending = new(DecodeAsync(file, metadata, token, pending?.Work), token);
+                pending = new(DecodeAndRestoreAcceptedGridAsync(file, metadata, token, pending?.Work), token);
                 _prepared[file] = pending;
             }
             return selection.CanBeCanceled ? pending.Work.WaitAsync(selection) : pending.Work;
@@ -395,6 +396,30 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         }
     }
 
+    private async Task<CachedTrack> DecodeAndRestoreAcceptedGridAsync(TrackFile file, Task<TrackMetadata>? metadata,
+        CancellationToken token, Task<CachedTrack>? previous)
+    {
+        var track = await DecodeAsync(file, metadata, token, previous).ConfigureAwait(false);
+        // Decoder admission and file-operation gates are released before
+        // waiting for an independently persisted report.
+        if (reports is null || file.LocalPath is not { } path) return track;
+        try
+        {
+            // Restoration belongs to the completed prepared object, not to
+            // an individual cancelled queue selection waiting on that object.
+            await reports.RestoreAcceptedGridAsync(Path.GetFileNameWithoutExtension(path), track, lifetime)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            // A damaged/unreadable report must not prevent PCM playback.
+            track.TrySetAcceptedRhythm(null);
+            System.Diagnostics.Debug.WriteLine("Could not restore accepted rhythm: " + ex.Message);
+        }
+        return track;
+    }
+
     /// <summary>Waits for pending imports and leaves complete PCM caches available for the next launch.</summary>
     public Task CloseAsync()
     {
@@ -422,3 +447,4 @@ internal sealed partial class PlayerLibrary(TrackPreparation preparation, LocalT
         _thumbnailSlots.Dispose();
     }
 }
+

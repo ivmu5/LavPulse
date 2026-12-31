@@ -67,12 +67,18 @@ internal sealed class MixedPlayback : IAudioRenderSource, ISpectrumSource
     public QueueSnapshot PresentedSnapshot => _presentation?.Read() ?? default;
 
     /// <summary>Adds an optional user-calibrated delay beyond the platform output counter.</summary>
-    public void SetVisualDelay(int milliseconds)
+    public void SetVisualDelay(int milliseconds) => SetVisualDelay(milliseconds, smooth: false);
+
+    internal void SetVisualDelay(int milliseconds, bool smooth)
     {
         long frames = PlaybackFormat.SampleRate * (long)Math.Clamp(milliseconds, 0, 1500) / 1000;
         Volatile.Write(ref _visualDelayFrames, frames);
-        _presentation?.SetDelay(frames);
+        if (smooth) _presentation?.SetDelayGradually(frames);
+        else _presentation?.SetDelay(frames);
     }
+
+    internal int EffectiveVisualDelayMilliseconds => (int)Math.Round(
+        (_presentation?.DelayFrames ?? Volatile.Read(ref _visualDelayFrames)) * 1000d / PlaybackFormat.SampleRate);
 
     /// <summary>Starts a fade and lets the device drain normally once the fade is complete.</summary>
     public bool RequestPause(int milliseconds) => _queueOutput?.RequestPause(milliseconds) == true;

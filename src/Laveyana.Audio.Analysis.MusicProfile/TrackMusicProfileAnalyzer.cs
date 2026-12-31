@@ -8,7 +8,7 @@ public static class TrackMusicProfileAnalyzer
         CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if(existing is null||!existing.IsValid(waveform.TotalFrames)) existing=new();
+        existing = existing?.RecoverValidFeatures(waveform.TotalFrames) ?? new();
         if (existing.HasCurrentDerived) return existing;
         ArgumentNullException.ThrowIfNull(waveform.Points);
         var energy = existing.EnergyVersion == TrackMusicProfile.CurrentEnergyVersion
@@ -23,7 +23,7 @@ public static class TrackMusicProfileAnalyzer
                 ? existing.Meter : BuildMeter(waveform, token),
             Structure = existing.StructureVersion == TrackMusicProfile.CurrentStructureVersion &&
                 existing.EnergyVersion == TrackMusicProfile.CurrentEnergyVersion
-                ? existing.Structure : BuildStructure(energy)
+                ? existing.Structure : BuildStructure(energy, token)
         };
     }
 
@@ -62,10 +62,28 @@ public static class TrackMusicProfileAnalyzer
             rawPoints.Add((startFrame, endFrame, raw, (float)Math.Clamp(bass/Math.Max(1e-12,bands),0,1), density));
         }
         if (rawPoints.Count == 0) return [];
-        var sorted = new float[rawPoints.Count];
-        for (int i = 0; i < sorted.Length; i++) sorted[i] = rawPoints[i].Energy;
-        Array.Sort(sorted);
-        float reference = Math.Max(.025f, sorted[(int)((sorted.Length-1)*.9)]);
+        // A one-frame tail must not outweigh seconds of evidence.
+        // Select the first value reaching 90% of represented duration.
+        var sorted = new (float Energy, long Frames)[rawPoints.Count];
+        long represented = 0;
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            var p = rawPoints[i];
+            long frames = p.End - p.Start;
+            sorted[i] = (p.Energy, frames);
+            represented += frames;
+        }
+        Array.Sort(sorted, static (a,b) => a.Energy.CompareTo(b.Energy));
+        long target = represented - represented / 10;
+        long accumulated = 0;
+        float reference = .025f;
+        foreach (var p in sorted)
+        {
+            accumulated += p.Frames;
+            if (accumulated < target) continue;
+            reference = Math.Max(reference, p.Energy);
+            break;
+        }
         var result = new TrackEnergyPoint[rawPoints.Count];
         for (int i = 0; i < result.Length; i++)
         {
@@ -75,36 +93,48 @@ public static class TrackMusicProfileAnalyzer
         return result;
     }
 
-    private static TrackMusicSection[] BuildStructure(TrackEnergyPoint[] energy)
+    // Keep magnitude transitions separate from semantic interpretation:
+    // a quiet first window is not necessarily an intro, nor is rising energy
+    // sufficient evidence for a buildup. Preserve coarse intensity boundaries
+    // even when adjacent regions must both have an unknown semantic label.
+    private enum EnergyRegion { Zero, NearZero, Low, Medium, High }
+
+    private static EnergyRegion Region(TrackEnergyPoint point) =>
+        point.Energy == 0 && point.BassShare == 0 && point.AttacksPerSecond == 0 ? EnergyRegion.Zero :
+        point.Energy < .035f ? EnergyRegion.NearZero :
+        point.Energy < .38f ? EnergyRegion.Low :
+        point.Energy > .76f ? EnergyRegion.High : EnergyRegion.Medium;
+
+    private static MusicSectionKind Label(EnergyRegion region) => region switch
     {
+        EnergyRegion.Zero => MusicSectionKind.Silence,
+        EnergyRegion.High => MusicSectionKind.HighEnergy,
+        _ => MusicSectionKind.Unknown
+    };
+
+    private static TrackMusicSection[] BuildStructure(TrackEnergyPoint[] energy, CancellationToken token)
+    {
+        if (energy.Length == 0) return [];
         var sections = new List<TrackMusicSection>();
-        long start=0,end=0;
-        float mean=0;
-        MusicSectionKind previousKind=default;
-        for(int i=0;i<energy.Length;i++)
+        long start = 0, end = 0;
+        double weightedEnergy = 0;
+        EnergyRegion previous = default;
+        for (int i = 0; i < energy.Length; i++)
         {
-            var e=energy[i];
-            float previous=i>0?energy[i-1].Energy:e.Energy;
-            float next=i+1<energy.Length?energy[i+1].Energy:e.Energy;
-            var kind=e.Energy<.035f?MusicSectionKind.Silence:
-                i<Math.Max(1,energy.Length/8)&&e.Energy<.55f?MusicSectionKind.Intro:
-                i>=energy.Length-Math.Max(1,energy.Length/8)&&e.Energy<.55f?MusicSectionKind.Outro:
-                next-previous>.28f&&e.Energy>previous?MusicSectionKind.BuildUp:
-                e.Energy<.38f?MusicSectionKind.Breakdown:
-                e.Energy>.76f?MusicSectionKind.HighEnergy:MusicSectionKind.Steady;
-            if(i>0&&previousKind==kind&&end==e.StartFrame)
+            if ((i & 255) == 0) token.ThrowIfCancellationRequested();
+            var point = energy[i];
+            var region = Region(point);
+            if (i == 0 || region != previous || end != point.StartFrame)
             {
-                double frames=e.EndFrame-e.StartFrame;
-                mean=(float)((mean*(end-start)+e.Energy*frames)/(e.EndFrame-start));
-                end=e.EndFrame;
+                if (i > 0) sections.Add(new(start, end, Label(previous), (float)(weightedEnergy / (end - start))));
+                start = point.StartFrame;
+                weightedEnergy = 0;
+                previous = region;
             }
-            else
-            {
-                if(i>0)sections.Add(new(start,end,previousKind,mean));
-                start=e.StartFrame;end=e.EndFrame;mean=e.Energy;previousKind=kind;
-            }
+            end = point.EndFrame;
+            weightedEnergy += point.Energy * (double)(end - point.StartFrame);
         }
-        if(energy.Length>0)sections.Add(new(start,end,previousKind,mean));
+        sections.Add(new(start, end, Label(previous), (float)(weightedEnergy / (end - start))));
         return sections.ToArray();
     }
 
@@ -112,6 +142,7 @@ public static class TrackMusicProfileAnalyzer
     {
         if (w.Rhythm is not { HasBeatGrid:true } rhythm || w.Points.Count == 0 ||
             w.FramesPerPoint > CanonicalPcmFormat.SampleRate / 10 || w.FramesPerPoint <= 0) return [];
+        const int minimumBars = 5;
         var result=new List<TrackMeterSection>();
         int cursor=0;
         Span<double> sums=stackalloc double[4];
@@ -126,7 +157,7 @@ public static class TrackMusicProfileAnalyzer
             int first=cursor;
             while(cursor<rhythm.BeatFrames.Length&&rhythm.BeatFrames[cursor]<section.EndFrame)cursor++;
             int count=cursor-first;
-            if(count<16)continue;
+            if(count<3*minimumBars)continue;
             // A missing beat can rotate every later downbeat. Reject sections
             // containing such discontinuities rather than assuming a bar phase.
             double period = 60d * CanonicalPcmFormat.SampleRate / section.Bpm;
@@ -160,7 +191,7 @@ public static class TrackMusicProfileAnalyzer
             (int Meter,int Phase,double Score) best=(0,0,0),second=(0,0,0);
             for(int meter=3;meter<=4;meter++)
             {
-                if(count<meter*5)continue;
+                if(count<meter*minimumBars)continue;
                 sums.Clear(); counts.Clear(); positives.Clear();
                 for(int j=0;j<count;j++)
                 {

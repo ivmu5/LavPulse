@@ -20,7 +20,9 @@ dependency. Existing LavPulse product license applies.
 - Invalid frame counts, empty PCM and unsupported rates fail explicitly.
   Cancellation is cooperative; no partial analysis is returned. The helper
   copies bounded blocks, preserves order, propagates worker errors, drains
-  pooled buffers and joins on disposal. The serial and parallel evidence
+  pooled buffers and joins on disposal even if an internal cancellation
+  callback throws; callback exceptions cannot mask the original worker fault.
+  The serial and parallel evidence
   contracts are identical; wall timing can differ.
 - The result `TrackWaveform` retains its existing public name, properties,
   record semantics and JSON shape. Timing and decoder backend are not

@@ -8,10 +8,11 @@ namespace Laveyana.Audio.Analysis.Loudness;
 public sealed class TrackLoudnessAnalyzer
 {
     private const int Hop = 4800;
+    private const int ShortHops = TrackLoudness.ShortTermWindowFrames / Hop;
     private static readonly double AbsoluteGate = Math.Pow(10, (-70 + .691) / 10);
     private Biquad _ls = Biquad.Shelf(), _rs = Biquad.Shelf();
     private Biquad _lh = Biquad.HighPass(), _rh = Biquad.HighPass();
-    private readonly double[] _history = new double[30];
+    private readonly double[] _history = new double[ShortHops];
     private readonly List<double> _blocks = new();
     private readonly List<double> _shortPowers = new();
     private readonly List<LoudnessPoint> _short = new();
@@ -34,9 +35,9 @@ public sealed class TrackLoudnessAnalyzer
             _frames++;
             if (++_count != Hop) continue;
             double power = _sum / Hop;
-            int index = _hops % 30;
+            int index = _hops % ShortHops;
             _sum30 += power - _history[index];
-            _sum4 += power - (_hops >= 4 ? _history[(_hops - 4) % 30] : 0);
+            _sum4 += power - (_hops >= 4 ? _history[(_hops - 4) % ShortHops] : 0);
             _history[index] = power;
             _hops++;
             if (_hops >= 4)
@@ -48,9 +49,9 @@ public sealed class TrackLoudnessAnalyzer
                     _absoluteBlockSum+=blockPower;
                 }
             }
-            if (_hops >= 30 && _hops % 10 == 0 && _short.Count < 86400)
+            if (_hops >= ShortHops && _hops % 10 == 0 && _short.Count < 86400)
             {
-                double shortPower = Math.Max(0, _sum30 / 30);
+                double shortPower = Math.Max(0, _sum30 / ShortHops);
                 if(shortPower>=AbsoluteGate)
                 {
                     _shortPowers.Add(shortPower);

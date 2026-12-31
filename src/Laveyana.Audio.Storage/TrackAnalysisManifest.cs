@@ -17,6 +17,7 @@ internal sealed record StoredPcmReference(string? PcmFile);
 internal sealed record StoredAnalysisRunReference(TrackAnalysisRun? LastAnalysis);
 
 [JsonSerializable(typeof(TrackAnalysisManifest))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
 [JsonSerializable(typeof(StoredPcmReference))]
 [JsonSerializable(typeof(StoredAnalysisRunReference))]
 internal sealed partial class TrackAnalysisJson : JsonSerializerContext;

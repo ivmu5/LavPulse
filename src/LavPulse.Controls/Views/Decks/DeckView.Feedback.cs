@@ -105,8 +105,8 @@ public sealed partial class DeckView
     {
         if (!IsVisible || Handler is null || _track is not { } track) return null;
         long frame = _animatePlayhead ? _playhead.Advance(DeckPlayhead.Now, track.Waveform.TotalFrames) : _displayPosition;
-        return (track, _adaptiveGrid ?? track.Waveform.Rhythm, Math.Clamp(frame, 0, track.Waveform.TotalFrames),
-            _adaptiveGrid is not null, DateTimeOffset.UtcNow);
+        return (track, _drawnRhythm ?? track.Waveform.Rhythm, Math.Clamp(frame, 0, track.Waveform.TotalFrames),
+            _drawnRhythm is not null, DateTimeOffset.UtcNow);
     }
 
     private async Task OpenAsync(View trigger, bool positive,
@@ -164,3 +164,4 @@ public sealed partial class DeckView
             new(positive, reason, detail, captured.Frame, captured.At, captured.Adaptive));
     }
 }
+

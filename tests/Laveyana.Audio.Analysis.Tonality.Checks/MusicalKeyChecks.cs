@@ -57,6 +57,41 @@ internal static class MusicalKeyChecks
         Require(timeline is [{ StartFrame: 0, EndFrame: 262144, Key: var local }] && local == c &&
             chunked.FinishLocal().SequenceEqual(timeline),
             "Local key coverage changed or finalization duplicated sections.");
+        // Inspecting a partially filled local group must not reset its
+        // accumulation or change the 12-window boundary on later input.
+        var uninterrupted = Analyze(major);
+        var inspected = chunked;
+        var snapshot = inspected.FinishLocal();
+        Require(snapshot.SequenceEqual(timeline) &&
+            inspected.FinishLocal().SequenceEqual(snapshot),
+            "Repeated partial local snapshots changed the result.");
+        Array.Clear(block);
+        for (int n = 0; n < 32; n++) // four more complete analysis windows
+        {
+            uninterrupted.Add(block, default);
+            inspected.Add(block, default);
+        }
+        var completed = uninterrupted.FinishLocal();
+        Require(completed is [{ StartFrame: 0, EndFrame: 393216 }] &&
+            inspected.FinishLocal().SequenceEqual(completed) &&
+            inspected.Finish() == uninterrupted.Finish() &&
+            snapshot.SequenceEqual(timeline),
+            "An early local snapshot split a later completed 12-window group.");
+        // Cancellation before accepting another block must leave prior
+        // snapshots and the completed stream unchanged.
+        using (var stop = new CancellationTokenSource())
+        {
+            stop.Cancel();
+            try
+            {
+                inspected.Add(block, stop.Token);
+                throw new InvalidOperationException("Cancelled tonal input accepted.");
+            }
+            catch (OperationCanceledException) { }
+        }
+        Require(inspected.FinishLocal().SequenceEqual(completed) &&
+            inspected.Finish() == uninterrupted.Finish(),
+            "Cancellation changed the committed key timeline.");
         var serialized = JsonSerializer.Serialize(c);
         Require(JsonSerializer.Deserialize<TrackMusicalKey>(serialized) == c &&
             !serialized.Contains("CamelotNumber", StringComparison.Ordinal),
