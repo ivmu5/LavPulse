@@ -13,6 +13,7 @@ import numpy as np
 
 from baseline_corpus import read_manifest, unique_object, validate
 from confidence_audit import describe, GRID_SUCCESS_F1, score_value
+from event_confidence import beat_scores, event_row, summarize_events
 from rwc_study.study import RATE, TOLS, aggregate, f1_counts, local_tempos, measure
 
 
@@ -84,6 +85,7 @@ def score(manifest_path, result):
     by_genre_residuals = defaultdict(list)
     beat20_counts, downbeat_counts, key_results, skipped, negatives, downbeat_negatives = [], [], [], [], [], []
     confidence = defaultdict(lambda: defaultdict(list))
+    local_confidence = defaultdict(lambda: defaultdict(list))
     for output in output_rows:
         record = selected[output["id"]]
         total = output["totalFrames"]
@@ -97,8 +99,10 @@ def score(manifest_path, result):
         ref, down, key = annotation(manifest_path.parent / record["annotation_path"], record, total)
         rhythm = output["rhythm"]
         signals = confidence[record["annotation_origin"]]
+        event_signals = local_confidence[record["annotation_origin"]]
         rhythm_score = score_value(rhythm.get("Confidence")) if rhythm["HasBeatGrid"] else None
-        confirmed = frames(rhythm["BeatFrames"], total, "confirmed beat")
+        raw_confirmed = frames(rhythm["BeatFrames"], total, "confirmed beat")
+        confirmed = raw_confirmed
         # No unverified predictions or hypotheses may enter production scores.
         if not rhythm["HasBeatGrid"]:
             confirmed = np.empty(0, dtype=np.int64)
@@ -112,6 +116,17 @@ def score(manifest_path, result):
             meter = (output.get("musicProfile") or {}).get("Meter", [])
             starts = sorted({x for section in meter for x in section["Downbeats"]})
             predicted_down = frames(starts, total, "estimated downbeat")
+            # This is the meter section's shared score, not a local probability.
+            down_scores = {}
+            for section in meter:
+                value = score_value(section.get("Confidence"))
+                for frame in section["Downbeats"]:
+                    if frame in down_scores and down_scores[frame] != value:
+                        down_scores[frame] = None
+                    else:
+                        down_scores[frame] = value
+            event_signals["meter_section_score_on_downbeats70"].append(
+                event_row(down, predicted_down, down_scores, 70*RATE//1000))
             if len(down):
                 down_count = f1_counts(down/RATE, predicted_down, 70, reference_frames=down)
                 downbeat_counts.append(down_count)
@@ -123,6 +138,13 @@ def score(manifest_path, result):
                 downbeat_negatives.append({"id": record["id"], "false_downbeats": int(len(predicted_down))})
         if ref is None:
             continue
+        predicted = frames(rhythm["PredictedBeatFrames"], total, "predicted beat")
+        scores = beat_scores(rhythm.get("BeatEstimates"), predicted, raw_confirmed)
+        for ms in (20, 70):
+            event_signals[f"confirmed_beats{ms}"].append(
+                event_row(ref, confirmed, scores, ms*RATE//1000))
+            event_signals[f"all_predicted_beats{ms}"].append(
+                event_row(ref, predicted, scores, ms*RATE//1000))
         if not len(ref):
             negatives.append({"id": record["id"], "false_confirmed_beats": int(len(confirmed))})
             continue
@@ -169,6 +191,11 @@ def score(manifest_path, result):
             "reference_stable_interval_fraction": .9,
             "by_annotation_origin": {origin: {name: describe(items) for name, items in sorted(signals.items())}
                                      for origin, signals in sorted(confidence.items())},
+        },
+        "event_confidence_audit": {
+            "semantics": "micro reliability of emitted events, not calibrated probabilities; predictions are diagnostic only",
+            "by_annotation_origin": {origin: {name: summarize_events(items) for name, items in sorted(signals.items())}
+                                     for origin, signals in sorted(local_confidence.items())},
         },
         "negative_controls": negatives, "downbeat_negative_controls": downbeat_negatives,
         "excluded_no_full_reference": skipped

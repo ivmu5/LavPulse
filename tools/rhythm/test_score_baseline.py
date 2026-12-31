@@ -29,9 +29,11 @@ class FreshBaselineTests(unittest.TestCase):
                   "recordings":[dict(id=rec["id"],totalFrames=20*48000,
                     audioSha256=rec["audio_sha256"],annotationSha256=rec["annotation_sha256"],
                     rhythm={"HasBeatGrid":not silent,"Bpm":120,"Confidence":.85,"BeatFrames":beats,
-                            "PredictedBeatFrames":[1000,2000]},
+                            "PredictedBeatFrames":[1000,2000]+beats,
+                            "BeatEstimates":[dict(Frame=x, Confirmed=x in beats, Confidence=.8)
+                                             for x in [1000,2000]+beats]},
                     musicalKey={"Tonic":9,"Mode":0,"Confidence":.6},
-                    musicProfile={"Meter":[{"Downbeats":downbeats}]})]}
+                    musicProfile={"Meter":[{"Downbeats":downbeats,"Confidence":.7}]})]}
         return manifest, annotation, output
 
     def test_exact_grid_uses_confirmed_only(self):
@@ -49,6 +51,10 @@ class FreshBaselineTests(unittest.TestCase):
             self.assertEqual(confidence["stable_global_tempo_shared_rhythm_score"]["successes"], 1)
             self.assertEqual(confidence["key_exact"]["scored"], 1)
             self.assertEqual(confidence["downbeat_f1_70"]["missing_score"], 1)
+            events = stats["event_confidence_audit"]["by_annotation_origin"]["synthetic"]
+            self.assertEqual(events["confirmed_beats70"]["event_micro_score_bins"]["successes"], 12)
+            self.assertEqual(events["all_predicted_beats70"]["false_predictions"], 2)
+            self.assertEqual(events["meter_section_score_on_downbeats70"]["event_micro_score_bins"]["scored"], 3)
             json.dumps(stats, allow_nan=False)
 
     def test_silence_and_changed_annotations(self):

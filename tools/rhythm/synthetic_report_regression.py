@@ -8,6 +8,8 @@ known regression evidence, not an independent holdout or decoder delay fix.
 """
 
 import argparse
+import csv
+import io
 from collections import defaultdict
 from fractions import Fraction
 import hashlib
@@ -22,6 +24,7 @@ import numpy as np
 from report_regression import (RATE, coordinates, grid, read_json,
                                summarize, unique_entries, verified_report)
 from confidence_audit import describe, GRID_SUCCESS_F1, score_value
+from event_confidence import beat_scores, event_row, summarize_events
 from rhythm_metrics import local_tempos, timing_errors
 
 TOLS = (20, 30, 50, 70, 100, 180)
@@ -107,11 +110,20 @@ def aggregate(items, offset):
     local = [0, 0, 0]
     negative = [0, 0, 0]
     grid_confidence, stable_tempo_confidence = [], []
+    events = defaultdict(list)
     n = 0
     for item in items:
         reference, total, confirmed, down = (item[k] for k in ("reference", "total", "confirmed", "down"))
         ref = coordinates(clock_frames(reference["beats"], reference["rate"], offset), total)
         down_ref = coordinates(clock_frames(reference["downbeats"], reference["rate"], offset), total)
+        for ms in (20, 70):
+            events[f"confirmed_beats{ms}"].append(
+                event_row(ref, confirmed, item["beat_scores"], ms*RATE//1000))
+            if item["predicted"] is not None:
+                events[f"all_predicted_beats{ms}"].append(
+                    event_row(ref, item["predicted"], item["beat_scores"], ms*RATE//1000))
+        events["meter_section_score_on_downbeats70"].append(
+            event_row(down_ref, down, item["down_scores"], 70*RATE//1000))
         if not len(ref):
             negative[0] += 1
             negative[1] += len(confirmed)
@@ -145,6 +157,7 @@ def aggregate(items, offset):
                 local_tempo=dict(correct=local[0], available=local[1], labeled=local[2]),
                 grid_confidence70=describe(grid_confidence),
                 stable_global_tempo_shared_rhythm_score=describe(stable_tempo_confidence),
+                event_confidence_audit={name: summarize_events(rows) for name, rows in sorted(events.items())},
                 negative_controls=dict(tracks=negative[0], false_beats=negative[1], false_downbeats=negative[2]))
 
 
@@ -170,6 +183,15 @@ def probe_packet_clock(pack, reference, total, offset):
     if len(skip) != 1 or rate != reference["rate"] or native.denominator != 1:
         raise ValueError("no unambiguous packet clock metadata")
     return skip[0] == offset, -(-int(native)*RATE//rate) == total
+
+
+def csv_rows(bundle, name):
+    with bundle.open(name) as stream, io.TextIOWrapper(stream, encoding="utf-8-sig", newline="") as reader:
+        return list(csv.DictReader(reader))
+
+
+def optional_score(value):
+    return score_value(float(value)) if value not in (None, "") else None
 
 
 def compare(pack, references, bundle, offset, verify_clock):
@@ -218,12 +240,27 @@ def compare(pack, references, bundle, offset, verify_clock):
             raise ValueError("missing grid export")
         if len(confirmed) != summary["beats"]:
             raise ValueError("invalid confirmed grid")
+        prediction_file = diagnostic+"predicted-beats.csv"
+        predicted = grid(bundle, prediction_file, total) if prediction_file in entries else None
+        estimates = diagnostic+"beat-evidence.csv"
+        evidence = []
+        if estimates in entries:
+            for row in csv_rows(bundle, estimates):
+                if row["confirmed"] not in ("0", "1"):
+                    raise ValueError("invalid beat evidence flag")
+                evidence.append(dict(Frame=int(row["frame"]), Confirmed=row["confirmed"] == "1",
+                                     Confidence=optional_score(row["confidence"])))
+            if evidence and predicted is None:
+                raise ValueError("missing predicted grid for beat evidence")
+        beat_confidence = beat_scores(evidence, predicted, confirmed)
         down_file = diagnostic+"downbeats.csv"
         down = (grid(bundle, down_file, total) if down_file in entries
                 else np.empty(0, dtype=np.int64))
+        down_scores = ({int(row["frame"]): optional_score(row.get("confidence"))
+                        for row in csv_rows(bundle, down_file)} if down_file in entries else {})
         if summary["outcome"] != "grid":
             confirmed = np.empty(0, dtype=np.int64)
-            down = np.empty(0, dtype=np.int64)
+        # Score profile downbeats as exported even if the beat grid abstained.
         bpm = summary["bpm"] if summary["outcome"] == "grid" else None
         if bpm is not None and (type(bpm) not in (int,float) or not np.isfinite(bpm) or bpm <= 0):
             raise ValueError("invalid BPM")
@@ -233,7 +270,8 @@ def compare(pack, references, bundle, offset, verify_clock):
             clock_checks[1] += int(duration)
         confidence = score_value(summary["confidence"]) if summary["outcome"] == "grid" else None
         by_revision[revision].append(dict(reference=reference, total=total,
-                                          confirmed=confirmed, down=down, bpm=bpm, confidence=confidence))
+                                          confirmed=confirmed, down=down, bpm=bpm, confidence=confidence,
+                                          predicted=predicted, beat_scores=beat_confidence, down_scores=down_scores))
     if not matched:
         raise ValueError("no content-hash matches")
     return dict(pack_tracks=len(references), report_tracks=len(roots), matched_tracks=len(matched),

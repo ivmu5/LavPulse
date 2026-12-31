@@ -107,7 +107,7 @@ internal static class AnalysisBaselineReplay
                         {
                             rhythm.Bpm, rhythm.Confidence, rhythm.HasBeatGrid,
                             rhythm.BeatFrames, rhythm.PredictedBeatFrames, rhythm.Sections,
-                            rhythm.BeatEstimates
+                            rhythm.BeatEstimates, rhythm.RhythmHypotheses, rhythm.Windows, rhythm.AnalysisStatus
                         },
                         musicalKey = waveform.MusicalKey,
                         musicProfile = waveform.MusicProfile
@@ -158,7 +158,10 @@ internal static class AnalysisBaselineReplay
         if (row.GetProperty("id").GetString() != "fixture" ||
             row.GetProperty("totalFrames").GetInt64() != PlaybackFormat.SampleRate / 2 ||
             row.GetProperty("audioSha256").GetString() != digest ||
-            row.GetProperty("rhythm").GetProperty("HasBeatGrid").GetBoolean())
+            row.GetProperty("rhythm").GetProperty("HasBeatGrid").GetBoolean() ||
+            row.GetProperty("rhythm").GetProperty("RhythmHypotheses").ValueKind != JsonValueKind.Array ||
+            row.GetProperty("rhythm").GetProperty("Windows").ValueKind != JsonValueKind.Array ||
+            row.GetProperty("rhythm").GetProperty("AnalysisStatus").ValueKind != JsonValueKind.String)
             throw new InvalidOperationException("Unexpected production baseline fixture.");
         try
         {
