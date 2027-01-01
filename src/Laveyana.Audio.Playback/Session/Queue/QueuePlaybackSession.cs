@@ -68,6 +68,10 @@ public sealed class QueuePlaybackSession : IDisposable
 
     /// <summary>Starts a transition on the next rendered block.</summary>
     public bool RequestMix() => _queue.RequestMix();
+    public PlayingTrack? PreparedDeck => _queue.PreparedDeck;
+    public bool SetManualDeckMode(bool enabled) => _queue.SetManualDeckMode(enabled);
+    public bool TrySetPreparedRate(CachedTrack track, double rate) => _queue.TrySetPreparedRate(track, rate);
+    public bool TrySetManualCurrentRate(CachedTrack track, double rate) => _queue.TrySetManualCurrentRate(track, rate);
 
     /// <summary>Configures whether to mix into the next track at the end of the current one.</summary>
     public void ConfigureMix(bool automatic, bool intelligent, int milliseconds) =>
@@ -211,6 +215,7 @@ public sealed class QueuePlaybackSession : IDisposable
 
 /// <summary>Output frames with source PCM, frames filled with silence, and shortfall chunks.</summary>
 public readonly record struct PcmPrefetchStatistics(long SourceFrames, long SilenceFrames, long StarvedReads);
+
 
 
 

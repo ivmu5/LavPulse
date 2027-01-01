@@ -27,6 +27,7 @@ public sealed partial class MainPage
             display is not null ? display.Artist : track is not null ? track.Artist : tags?.Artist, tags?.Artwork ?? default, _library.IsPreparing(file))
         {
             IsLoaded = track is not null,
+            IsPreparedSelection = _manualDeckMode && ReferenceEquals(_selected, file),
             HasMixRhythm = track?.HasMixRhythm ?? _library.ReadMixRhythm(file),
             PlaybackState = QueueRowPlaybackState(file,track)
         };
@@ -53,7 +54,8 @@ public sealed partial class MainPage
                 idle && _selected is not null, idle && snapshot.Current.HasValue, _settings.AutoMix);
             _view.SetRepeatOne(_repeatOne);
             _view.SetMasterTempo(_playback.MasterTempo);
-            UpdateMixPreview();
+            if (_manualDeckMode) UpdateDecks(_playback.PresentedSnapshot);
+            else UpdateMixPreview();
         }
         UpdateSystemPlayback(snapshot.Current, updateCommands: true);
     }
@@ -176,5 +178,6 @@ public sealed partial class MainPage
         if (failures.Count != 0) throw new AggregateException("Player window shutdown reported failures.", failures);
     }
 }
+
 
 

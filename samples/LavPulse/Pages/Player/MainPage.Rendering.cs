@@ -160,6 +160,7 @@ public sealed partial class MainPage
         bool transitioning = IsTransitioning(snapshot);
         _view.ResumeAnimations(snapshot, !IsStopping && !transitioning, showOverview: !transitioning,
             animatePlayheads: _worker is not null);
+        if (_manualDeckMode) UpdateDecks(snapshot);
         UpdateQueue();
     }
 
@@ -189,6 +190,7 @@ public sealed partial class MainPage
                 DiagnosticTrackKey(_library.Find(preview.Track)), preview.Position, PlaybackFormat.SampleRate, deck: "incoming");
         }
 
+        ConfigureManualDeckMode();
         UpdateDecks(snapshot);
         UpdateMasterTempo();
         UpdateSystemPlayback(snapshot.Current);
@@ -261,9 +263,10 @@ public sealed partial class MainPage
         if (!IsPlayerVisible) return;
         bool allowTaps = !_closed && _worker is not null && !IsStopping;
         _view.CurrentDeck.SetBassTapEnabled(allowTaps);
-        _view.IncomingDeck.SetBassTapEnabled(allowTaps);
+        _view.IncomingDeck.SetBassTapEnabled(allowTaps && !_manualDeckMode);
         bool transitioning = IsTransitioning(snapshot);
-        _view.ShowDecks(snapshot, !_closed && !IsStopping && !transitioning, showOverview: !transitioning);
+        _view.ShowDecks(snapshot, !_closed && !IsStopping && !transitioning, showOverview: !transitioning,
+            prepared: _manualDeckMode ? _playback.PreparedDeck : null);
         UpdateMixPreview();
     }
 
@@ -273,7 +276,7 @@ public sealed partial class MainPage
         var snapshot = _playback.PresentedSnapshot;
         bool available = !_closed && !IsStopping && !IsTransitioning(snapshot);
         _view.CurrentDeck.SetMixPreview(available ? _playback.MixPreview : null);
-        _view.CurrentDeck.SetMixStatus(available ? _playback.MixStatus : null);
+        _view.CurrentDeck.SetMixStatus(available && !_manualDeckMode ? _playback.MixStatus : null);
         _view.IncomingDeck.SetMixPreview(null);
         _view.IncomingDeck.SetMixStatus(null);
     }
@@ -296,6 +299,7 @@ public sealed partial class MainPage
         UpdateTransport();
     }
 }
+
 
 
 

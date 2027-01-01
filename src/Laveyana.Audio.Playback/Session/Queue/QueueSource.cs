@@ -41,6 +41,9 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         public IntelligentAutoMixStartReason TransitionRejection;
         public double Speed;
         public long? SeekFrame;
+        public bool ManualDeckMode, ManualIncomingInitialized, ResetPreparedVoice;
+        public long PreparedCue, ManualStartFrame;
+        public double PreparedRate, ManualCurrentGoal;
     }
 
     private sealed class PlanPreparation
@@ -118,7 +121,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
     private static void PrepareTransition(ref State state, ref PlanPreparation? preparation)
     {
         // Do not turn a pending manual skip back into a tail plan.
-        if (state.Manual)
+        if (state.Manual || state.ManualDeckMode)
         {
             state.TransitionPlan = null;
             state.TransitionRejection = IntelligentAutoMixStartReason.NoPreparedPlan;
@@ -227,7 +230,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
     private int _renderOwner;
     private Publication _published = new(new State
     {
-        AutoMix = true, QueueEnabled = true, Speed = 1,
+        AutoMix = true, QueueEnabled = true, Speed = 1, PreparedRate = 1, ManualCurrentGoal = 1,
         CrossfadeFrames = 6 * PlaybackFormat.SampleRate
     });
     private readonly ConcurrentQueue<Voice> _retired = new();
@@ -267,6 +270,18 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         }
     }
 
+    internal PlayingTrack? PreparedDeck
+    {
+        get
+        {
+            var publication = Volatile.Read(ref _published);
+            if (ReferenceEquals(publication, RenderLease)) publication = Volatile.Read(ref _renderSnapshot)!;
+            var state = publication.State;
+            return state.ManualDeckMode && state.FadeLength == 0 && state.Next is { } next
+                ? new PlayingTrack(next.Track, state.PreparedCue, next.Deck, state.PreparedRate) : null;
+        }
+    }
+
     internal MasterTempoStatus MasterTempo
     {
         get
@@ -279,8 +294,9 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                 ? rhythm.BpmAt(playing.Position) : null;
             if (native is double bpm && (!double.IsFinite(bpm) || bpm <= 0)) native = null;
             double rate = snapshot.Current?.Speed ?? 1;
-            double target = state.MasterTempo ? state.Current?.MasterGoal ?? 1 : 1;
-            return new(state.MasterTempo, native * target, native * rate, rate, snapshot.Incoming?.Speed,
+            double target = state.ManualDeckMode ? state.ManualCurrentGoal : state.MasterTempo ? state.Current?.MasterGoal ?? 1 : 1;
+            return new(state.ManualDeckMode || state.MasterTempo, native * target, native * rate, rate,
+                snapshot.Incoming?.Speed ?? (state.ManualDeckMode && state.Next is not null ? (double?)state.PreparedRate : null),
                 Math.Abs(target - rate) > .001, state.Speed == 1) { GoalRate = target };
         }
     }
@@ -299,7 +315,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             var publication = Volatile.Read(ref _published);
             if (ReferenceEquals(publication, RenderLease)) publication = Volatile.Read(ref _renderSnapshot)!;
             var state = publication.State;
-            if (state.Disposed || !state.AutoMix || !state.IntelligentAutoMix || !state.QueueEnabled ||
+            if (state.Disposed || state.ManualDeckMode || !state.AutoMix || !state.IntelligentAutoMix || !state.QueueEnabled ||
                 state.RepeatOne || state.Manual || state.FadeLength != 0 || state.Speed != 1 ||
                 state.Current is not { } current || state.Next is not { } next ||
                 state.TransitionPlan is not { Preview: { } preview } plan || !CanAlign(state, current, plan) ||
@@ -320,6 +336,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             var publication = Volatile.Read(ref _published);
             if (ReferenceEquals(publication, RenderLease)) publication = Volatile.Read(ref _renderSnapshot)!;
             var state = publication.State;
+            if (state.ManualDeckMode) return IntelligentMixStatus.ManualOnly;
             if (!state.IntelligentAutoMix) return IntelligentMixStatus.Disabled;
             if ((!state.AutoMix || state.RepeatOne) && !state.Manual) return IntelligentMixStatus.ManualOnly;
             if (!state.QueueEnabled || state.FadeLength != 0)
@@ -411,6 +428,8 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                 var previous = state.Next;
                 state.Next = replacement;
                 state.Manual = false;
+                state.ResetPreparedVoice = false;
+                InitializePreparedDeck(ref state);
                 PrepareTransition(ref state, ref preparation);
                 if (!Publish(expected, state)) continue;
                 replacement = null;
@@ -439,6 +458,61 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         }
     }
 
+    private static void InitializePreparedDeck(ref State state)
+    {
+        state.PreparedCue = 0;
+        state.PreparedRate = 1;
+        state.ManualIncomingInitialized = false;
+        if (!state.ManualDeckMode || state.Next is not { } next || state.Current is not { } current) return;
+        state.PreparedCue = ManualDeckTiming.InitialCue(next.Track);
+        state.PreparedRate = ManualDeckTiming.MatchRate(current.Track, state.SeekFrame ?? current.Cursor.Position,
+            state.ManualCurrentGoal, next.Track, state.PreparedCue);
+    }
+
+    public bool SetManualDeckMode(bool enabled)
+    {
+        PlanPreparation? preparation = null;
+        return Edit(state =>
+        {
+            if (state.ManualDeckMode == enabled) return state;
+            if (state.Manual || state.FadeLength != 0) return null;
+            if (!enabled && state.ManualIncomingInitialized) state.ResetPreparedVoice = true;
+            state.ManualDeckMode = enabled;
+            state.ManualCurrentGoal = Math.Clamp(state.Speed * (state.Current?.SpeedEstimate ?? 1), .8, 1.2);
+            state.Speed = 1;
+            InitializePreparedDeck(ref state);
+            PrepareTransition(ref state, ref preparation);
+            return state;
+        });
+    }
+
+    public bool TrySetPreparedRate(CachedTrack track, double rate)
+    {
+        if (!double.IsFinite(rate) || rate is < .8 or > 1.2) return false;
+        return Edit(state =>
+        {
+            if (!state.ManualDeckMode || state.Manual || state.FadeLength != 0 ||
+                !ReferenceEquals(state.Next?.Track, track)) return null;
+            state.PreparedRate = rate;
+            return state;
+        });
+    }
+
+    public bool TrySetManualCurrentRate(CachedTrack track, double rate)
+    {
+        if (!double.IsFinite(rate) || rate is < .8 or > 1.2) return false;
+        return Edit(state =>
+        {
+            if (!state.ManualDeckMode || state.Manual || state.FadeLength != 0 ||
+                state.Current is not { } current || !ReferenceEquals(current.Track, track)) return null;
+            state.ManualCurrentGoal = rate;
+            if (state.Next is { } next)
+                state.PreparedRate = ManualDeckTiming.MatchRate(track, state.SeekFrame ?? current.Cursor.Position,
+                    rate, next.Track, state.PreparedCue);
+            return state;
+        });
+    }
+
     public bool RequestMix()
     {
         PlanPreparation? preparation = null;
@@ -446,7 +520,17 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         return Edit(state =>
         {
             if (!state.QueueEnabled || state.Next is null || state.FadeLength != 0 || state.Manual && state.EnhancedIntelligentAutoMix) return null;
+            if (state.ManualDeckMode && state.Manual) return null;
             state.Manual = true;
+            if (state.ManualDeckMode)
+            {
+                if (state.Current is not { } active) return null;
+                long position = state.SeekFrame ?? active.Cursor.Position;
+                state.ManualStartFrame = ManualDeckTiming.NextStart(active.Track, position, state.ManualCurrentGoal);
+                state.ManualIncomingInitialized = false;
+                state.TransitionPlan = null;
+                return state;
+            }
             if (state.EnhancedIntelligentAutoMix && state.IntelligentAutoMix &&
                 state.Current is { } current && !current.IsAdaptive && state.Speed == 1 &&
                 Math.Abs(current.SpeedEstimate - current.MasterGoal) < .001)
@@ -572,7 +656,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         return Edit(state =>
         {
             if (state.Current is not { } current || !ReferenceEquals(track, current.Track) ||
-                state.Manual || state.FadeLength != 0 || state.MasterTempo || current.HasStreamingTempo) return null;
+                state.Manual || state.FadeLength != 0 || state.ManualDeckMode || state.MasterTempo || current.HasStreamingTempo) return null;
             state.Speed = rate;
             return state;
         });
@@ -580,8 +664,13 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
 
     public bool TrySeek(CachedTrack track, long frame) => Edit(state =>
     {
-        if (state.Current is not { } current || !ReferenceEquals(track, current.Track) ||
-            state.Manual || state.FadeLength != 0) return null;
+        if (state.Manual || state.FadeLength != 0) return null;
+        if (state.ManualDeckMode && state.Next is { } prepared && ReferenceEquals(prepared.Track, track))
+        {
+            state.PreparedCue = Math.Clamp(frame, 0, Math.Max(0, prepared.Cursor.Length - 1));
+            return state;
+        }
+        if (state.Current is not { } current || !ReferenceEquals(track, current.Track)) return null;
         // Only the render owner applies this seek to the cursor.
         state.SeekFrame = Math.Clamp(frame, 0, current.Cursor.Length);
         return state;
@@ -612,6 +701,11 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             {
                 if (_unreadyPlan is not null && !ReferenceEquals(_unreadyPlan, state.TransitionPlan))
                     _unreadyPlan = null;
+                if (state.ResetPreparedVoice)
+                {
+                    state.Next?.ResetManualPreparation();
+                    state.ResetPreparedVoice = false;
+                }
                 if (state.SeekFrame is long frame && state.Current is { } current)
                 {
                     _unreadyPlan = null;
@@ -624,7 +718,9 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             {
                 if (retired is not null) _retired.Enqueue(retired);
                 bool unchanged = retired is null && expected.State.SeekFrame is null &&
-                    state.FadeLength == expected.State.FadeLength && state.Manual == expected.State.Manual;
+                    state.FadeLength == expected.State.FadeLength && state.Manual == expected.State.Manual &&
+                    state.ManualIncomingInitialized == expected.State.ManualIncomingInitialized &&
+                    state.ResetPreparedVoice == expected.State.ResetPreparedVoice;
                 Volatile.Write(ref _published, unchanged && expected.TryRefreshPosition()
                     ? expected : new Publication(state));
             }
@@ -640,22 +736,41 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             int requested = Math.Min(PlaybackFormat.BlockFrames,
                 destination.Length / PlaybackFormat.Channels - written);
             var output = destination[(written * PlaybackFormat.Channels)..];
-            if (!state.MasterTempo && current.HasStreamingTempo) current.SetMasterGoal(1);
+            if (state.ManualDeckMode)
+            {
+                if (!current.HasStreamingTempo && Math.Abs(state.ManualCurrentGoal - 1) > .0001)
+                    current.BeginManualTempo(current.Cursor.Position, state.ManualCurrentGoal);
+                else if (current.HasStreamingTempo) current.SetMasterGoal(state.ManualCurrentGoal);
+            }
+            else if (!state.MasterTempo && current.HasStreamingTempo) current.SetMasterGoal(1);
             long remaining = current.RemainingAtRate(state.Speed);
-            bool autoAdvance = state.AutoMix && !state.RepeatOne;
+            bool autoAdvance = !state.ManualDeckMode && state.AutoMix && !state.RepeatOne;
             if ((state.QueueEnabled || state.FadeLength > 0) && state.Next is { } next)
             {
                 bool waitingForIncoming = false;
                 int automaticFrames = state.CrossfadeFrames;
                 var plan = state.TransitionPlan;
-                bool manualPlan = state.Manual && state.EnhancedIntelligentAutoMix && plan is { Manual: true };
+                bool manualDeck = state.ManualDeckMode && state.Manual;
+                if (manualDeck && !state.ManualIncomingInitialized)
+                {
+                    next.BeginManualTempo(state.PreparedCue, state.PreparedRate);
+                    state.ManualIncomingInitialized = true;
+                }
+                bool manualPlan = !state.ManualDeckMode && state.Manual && state.EnhancedIntelligentAutoMix && plan is { Manual: true };
                 bool aligned = (autoAdvance && !state.Manual || manualPlan) && state.FadeLength == 0 &&
                     state.IntelligentAutoMix && plan is not null && CanAlign(state, current, plan) &&
                     plan.IsCurrent(current.Track, next.Track) && current.Cursor.Position <= plan.StartFrame + (plan.MasterTempo ? 1 : 0) &&
                     next.Cursor.Position == 0 && next.RemainingAtRate(1) > plan.FadeFrames;
                 long untilBoundary = aligned ? Math.Max(0, (long)Math.Ceiling((plan!.StartFrame - current.Cursor.Position) / plan.OutgoingRate)) : 0;
                 if (aligned && !state.Manual) automaticFrames = plan!.FadeFrames;
-                bool manualReady = state.Manual && (!aligned || untilBoundary == 0);
+                if (manualDeck)
+                {
+                    untilBoundary = Math.Max(0, (long)Math.Ceiling((state.ManualStartFrame - current.Cursor.Position) /
+                        Math.Max(.8, current.SpeedEstimate)));
+                    // Prewarm the incoming reader only after Enter, without advancing its audible cursor.
+                    if (untilBoundary > 0) _ = next.ReadyFor(Math.Min(requested, PlaybackFormat.BlockFrames), 1);
+                }
+                bool manualReady = state.Manual && (manualDeck ? untilBoundary == 0 || remaining == 0 : !aligned || untilBoundary == 0);
                 if (state.FadeLength == 0 && (manualReady || !state.Manual && autoAdvance &&
                     (aligned ? untilBoundary == 0 : remaining <= automaticFrames)))
                 {
@@ -682,7 +797,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                     }
                     else
                     {
-                        if (state.IntelligentAutoMix && (autoAdvance && !state.Manual || state.EnhancedIntelligentAutoMix && state.Manual))
+                        if (!state.ManualDeckMode && state.IntelligentAutoMix && (autoAdvance && !state.Manual || state.EnhancedIntelligentAutoMix && state.Manual))
                             RecordIntelligentStart(state, current, next, remaining, automaticFrames, length, exact && audioReady,
                                 audioReady, exact && audioReady ? plan!.IncomingRate : 1);
                         _unreadyPlan = null;
@@ -724,7 +839,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
 
                 if (!waitingForIncoming)
                 {
-                    if (state.Manual && aligned && untilBoundary > 0)
+                    if (state.Manual && (aligned || manualDeck) && untilBoundary > 0)
                         requested = (int)Math.Min(requested, untilBoundary);
                     else if (autoAdvance && !state.Manual)
                         requested = (int)Math.Min(requested, aligned ? untilBoundary : Math.Max(0, remaining - automaticFrames));
@@ -828,9 +943,13 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         if (state.Current is { HasStreamingTempo: true } promoted)
         {
             double rate = promoted.MasterGoal;
-            promoted.SetMasterGoal(state.MasterTempo && Math.Abs(rate - 1) <= .12 ? rate : 1);
+            if (state.ManualDeckMode) state.ManualCurrentGoal = rate;
+            promoted.SetMasterGoal(state.ManualDeckMode || state.MasterTempo && Math.Abs(rate - 1) <= .12 ? rate : 1);
         }
         state.Next = null;
+        state.ManualIncomingInitialized = false;
+        state.PreparedCue = 0;
+        state.PreparedRate = 1;
         state.TransitionPlan = null;
         state.TransitionRejection = IntelligentAutoMixStartReason.NoPreparedPlan;
         state.FadeLength = 0;
@@ -929,6 +1048,22 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         public bool IsAdaptive => Volatile.Read(ref _adaptive) is not null;
         public double SpeedEstimate => Volatile.Read(ref _speedEstimate);
 
+        public void ResetManualPreparation()
+        {
+            Volatile.Write(ref _streaming, 0);
+            SetMasterGoal(1);
+            Reposition(0);
+        }
+
+        public void BeginManualTempo(long frame, double rate)
+        {
+            Volatile.Write(ref _adaptive, null);
+            SetMasterGoal(rate);
+            _tempo.Begin(Source, frame, rate);
+            Volatile.Write(ref _streaming, 1);
+            Volatile.Write(ref _speedEstimate, rate);
+        }
+
         public void BeginAdaptive(AdaptiveMixAudio audio, double? retainRate = null)
         {
             _adaptivePosition = 0;
@@ -1017,6 +1152,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         public void Dispose() => Source.Dispose();
     }
 }
+
 
 
 

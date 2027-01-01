@@ -165,12 +165,17 @@ public sealed partial class MainPage : ContentPage
             }
         };
         ApplyEqualizer(_equalizer);
+#if WINDOWS
+        // Start in the manual queue workflow; the existing AutoMix switch restores the old workflow.
+        _settings = _settings with { AutoMix = false };
+#endif
         ApplySettings(_settings, save: false);
         if (_experimentalComputePressure)
             _computePressureWorker = Task.Run(() => MonitorComputePressureAsync(_lifetime.Token));
     }
 
 }
+
 
 
 

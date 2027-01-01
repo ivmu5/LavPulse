@@ -265,6 +265,7 @@ public sealed partial class MainPage
         bool replanRecommendations = value.CrossfadeMilliseconds != _settings.CrossfadeMilliseconds ||
             value.IntelligentAutoMix != _settings.IntelligentAutoMix || value.ContinuousMasterTempo != _settings.ContinuousMasterTempo;
         _settings = value;
+        ConfigureManualDeckMode();
         _playback.ConfigureMix(value.AutoMix, value.IntelligentAutoMix, value.CrossfadeMilliseconds);
         _playback.SetMasterTempoEnabled(value.IntelligentAutoMix && value.ContinuousMasterTempo);
         if (replanRecommendations && _recommendations) _ = EnsureRecommendationsAsync(force: true);
@@ -291,6 +292,7 @@ public sealed partial class MainPage
         UpdateQueue();
     }
 }
+
 
 
 

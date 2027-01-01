@@ -100,3 +100,17 @@ is bounded, and unavailable prefetched samples never cause a synchronous wait.
 The nominal clock is not a sample-accurate perceptual beat guarantee. The
 rate is local-region-based, not continuous variable-beat-grid warping.
 Device listening and real-time performance validation remain required.
+
+
+## Manual deck preparation
+
+Windows starts in the manual queue workflow (the AutoMix switch restores the
+automatic workflow). The host enables this independently through
+`QueuePlaybackSession.SetManualDeckMode`. `PreparedDeck` exposes the silent
+successor's cue and desired rate without making it part of the audible snapshot.
+Only an explicit mix request primes the reader and starts a transition, normally
+at the next usable outgoing beat within 1.5 seconds. When timing evidence is
+missing or readiness is delayed this is not guaranteed beat alignment.
+The prepared position and tempo survive promotion; rates are bounded to 0.8–1.2.
+The current tempo goal uses the existing bounded stereo streaming WSOLA.
+No recommendation or automatic queue advancement is performed in this mode.
