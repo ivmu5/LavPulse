@@ -940,10 +940,10 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
     {
         var previous = state.Current;
         state.Current = state.Next;
+        if (state.ManualDeckMode) state.ManualCurrentGoal = state.PreparedRate;
         if (state.Current is { HasStreamingTempo: true } promoted)
         {
             double rate = promoted.MasterGoal;
-            if (state.ManualDeckMode) state.ManualCurrentGoal = rate;
             promoted.SetMasterGoal(state.ManualDeckMode || state.MasterTempo && Math.Abs(rate - 1) <= .12 ? rate : 1);
         }
         state.Next = null;
@@ -1059,8 +1059,17 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         {
             Volatile.Write(ref _adaptive, null);
             SetMasterGoal(rate);
-            _tempo.Begin(Source, frame, rate);
-            Volatile.Write(ref _streaming, 1);
+            if (Math.Abs(rate - 1) < .000001)
+            {
+                // A native-rate prepared deck needs no pitch-preserving DSP.
+                Volatile.Write(ref _streaming, 0);
+                Source.Reposition(frame);
+            }
+            else
+            {
+                _tempo.Begin(Source, frame, rate);
+                Volatile.Write(ref _streaming, 1);
+            }
             Volatile.Write(ref _speedEstimate, rate);
         }
 

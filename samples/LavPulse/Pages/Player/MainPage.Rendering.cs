@@ -264,7 +264,7 @@ public sealed partial class MainPage
         bool allowTaps = !_closed && _worker is not null && !IsStopping;
         _view.CurrentDeck.SetBassTapEnabled(allowTaps);
         _view.IncomingDeck.SetBassTapEnabled(allowTaps && !_manualDeckMode);
-        bool transitioning = IsTransitioning(snapshot);
+        bool transitioning = IsTransitioning(snapshot) || (_manualDeckMode && _playback.Snapshot.IsMixing);
         _view.ShowDecks(snapshot, !_closed && !IsStopping && !transitioning, showOverview: !transitioning,
             prepared: _manualDeckMode ? _playback.PreparedDeck : null);
         UpdateMixPreview();

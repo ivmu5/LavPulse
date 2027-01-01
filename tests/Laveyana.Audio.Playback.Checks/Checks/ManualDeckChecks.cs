@@ -65,6 +65,12 @@ internal static partial class Program
         while (queue.Read(samples) > 0) { }
         Require(ReferenceEquals(queue.Snapshot.Current?.Track, incoming) && queue.PreparedDeck?.Track == third,
             "Manual mode advanced to the successor without Enter.");
+        Require(queue.RequestMix(), "Could not start the prepared deck after natural end.");
+        Render(Rate / 4, false);
+        Require(queue.Snapshot.Current is { } native && ReferenceEquals(native.Track, third) &&
+            Math.Abs(native.Speed - 1) < .001 &&
+            Math.Abs(queue.MasterTempo.GoalRate - 1) < .001,
+            "A native-rate promotion inherited the previous deck's stretch ratio.");
         Console.WriteLine("OK: manual deck silence, cue edits, rate matching, promotion, and no automatic advancement.");
     }
 }
