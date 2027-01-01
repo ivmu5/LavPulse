@@ -101,8 +101,24 @@ four bounded overlap windows. It checks baseline acceptance retention and
 unchanged score ordering, exact realized geometry reconstructed from the
 output plan, by-design negative controls, accepted-versus-machine confidence,
 explicit reset, and the known harmonic veto. The scalar example above was
-verified locally; actual .NET sweep and regressions run in fast CI because
-the local executor lacks a .NET SDK.
+verified locally. An additional deterministic 1,000-case scalar median versus
+exhaustive integer-oracle comparison agreed in all cases (364 feasible intervals,
+636 infeasible); this tests the scalar method, not the C# planner. Fast CI at
+`ac0bd3609ff6e42b02b749859f785f27b1726cdc` passed:
+
+| Frozen synthetic decisions | Count |
+|---|---:|
+| Tested configurations | 840 |
+| Anchored planner admitted | 201 |
+| Centered ablation admitted | 321 |
+| Recovered configurations | 120 |
+| Original decisions lost | 0 |
+| Common decisions with improved heuristic score | 82 |
+
+These are synthetic geometry controls, not 840 independent music examples.
+The executable checks enforce the unchanged gates and actual overlap coordinates.
+The standalone and integrated Playback checks also passed; native builds and
+listening tests were not run. The local executor lacks a .NET SDK.
 
 ### Bounded archive replay
 
@@ -122,11 +138,16 @@ are rejected rather than silently dropping tracks. Source identity is used
 only to reject duplicates; results contain aggregate counts and metrics, not
 track identities, names, private paths or audio. The report distinguishes
 rescued/lost/common pairs, reason totals, mean/worst phase error and overlap.
+A common accepted pair may have different overlap durations and matched-beat
+counts under the two planners; aggregate mean phase errors are therefore
+descriptive, not a paired same-beat ground-truth comparison.
 It is not a full manifest or accepted-grid replay: missing key, loudness,
 energy, onset evidence and meter are not fabricated; it does not simulate
 PCM readiness or audible output. The historical export is readable at the
 metadata/table level (14 summaries, 1,862 confirmed beat rows, 23 section
-rows); no user report is committed or uploaded to CI.
+rows); no user report is committed or uploaded to CI. Direct/nested ZIP parity,
+aggregate accounting and malformed-input tests passed at `ac0bd36`. The real
+historical archive was not run through the C# tool in this environment.
 
 Budget: at most 64 distinct tracks, 4,032 directed pairs, five windows, two
 planner variants, and explicit archive/row limits. The study ends after
