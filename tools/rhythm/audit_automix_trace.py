@@ -27,6 +27,9 @@ COLUMNS = (
 )
 
 
+COMPLETION_COLUMNS = ("completedReplacedFrames", "completedStarvedReads")
+COLUMNS_V2 = COLUMNS + COMPLETION_COLUMNS
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -63,7 +66,7 @@ def read_entry(archive, path, limit, inventory=None):
     return data
 
 
-def check_row(row, rate):
+def check_row(row, rate, max_block_frames=None):
     reason = row["reason"]
     require(reason in REASONS, "unknown outcome reason")
     configured = nonnegative(row["configuredFadeFrames"])
@@ -114,15 +117,26 @@ def check_row(row, rate):
                     "missed boundary has contradictory timing/readiness evidence")
     if reason == "SpeedChanged":
         require(speed != 1, "speed fallback did not change speed")
+    if max_block_frames is not None:
+        replaced, reads = (row[column] for column in COMPLETION_COLUMNS)
+        require(bool(replaced) == bool(reads), "partial completion evidence")
+        if replaced:
+            frames, count = nonnegative(replaced), nonnegative(reads)
+            require(count <= frames <= count * max_block_frames,
+                    "inconsistent completed PCM gap counts")
+            require(actual > 0 or frames == 0, "zero-overlap promotion cannot contain fade gaps")
     return reason
 
 
-def summarize_window(configured, rows, rate):
+def summarize_window(configured, rows, rate, completion_supported):
     """Describe only audited retained starts at this configured overlap, never lifetime counts."""
     reasons = collections.Counter(row["reason"] for row in rows)
     actual = [int(row["actualFadeFrames"]) for row in rows]
     aligned = [row for row in rows if row["reason"] == "Aligned"]
     ms = 1000 / rate
+    completed = [row for row in rows if row.get("completedReplacedFrames")]
+    gap_frames = sum(int(row["completedReplacedFrames"]) for row in completed)
+    gap_reads = sum(int(row["completedStarvedReads"]) for row in completed)
     return {
         "configuredFadeFrames": configured,
         "configuredFadeMs": configured * ms,
@@ -142,6 +156,15 @@ def summarize_window(configured, rows, rate):
         "alignedMaximumPlanPhaseErrorMs": (
             max(int(row["plannedMaximumPhaseErrorFrames"]) for row in aligned) * ms
             if aligned else None),
+        # Schema 1 cannot distinguish a completed transition from an observed
+        # start. Even schema 2 may omit completion (e.g. mid-fade export).
+        "observedCompletions": len(completed) if completion_supported else None,
+        "completionNotObservedStarts": len(rows) - len(completed) if completion_supported else None,
+        "completedWithSubstitutedPcm": sum(int(row["completedReplacedFrames"]) > 0 for row in completed)
+        if completed else None,
+        "completedReplacedFrames": gap_frames if completed else None,
+        "completedReplacedMs": gap_frames * ms if completed else None,
+        "completedStarvedReads": gap_reads if completed else None,
         "reasons": dict(sorted(reasons.items())),
     }
 
@@ -150,10 +173,13 @@ def audit(archive):
     manifest = json.loads(read_entry(archive, "manifest.json", 128 * 1024))
     inventory = {item["path"]: item for item in manifest["entries"]}
     config = json.loads(read_entry(archive, "configuration.json", 64 * 1024, inventory))
-    require(config.get(PREFIX + "TraceSchema") == "1", "unsupported or absent automix trace schema")
+    schema = config.get(PREFIX + "TraceSchema")
+    require(schema in ("1", "2"), "unsupported or absent automix trace schema")
     require(config.get(PREFIX + "CountsScope") == "exporting-playback-session-lifetime", "ambiguous counter scope")
     rate = nonnegative(config["sampleRateHz"])
     require(rate > 0, "invalid sample rate")
+    max_block_frames = nonnegative(config["maxBlockFrames"]) if schema == "2" else None
+    require(max_block_frames is None or 0 < max_block_frames <= rate, "invalid render block bound")
     aligned = nonnegative(config[PREFIX + "AlignedStarted"])
     fallback = nonnegative(config[PREFIX + "FallbackStarted"])
     traced = nonnegative(config[PREFIX + "TraceCount"])
@@ -170,7 +196,8 @@ def audit(archive):
         require(retained > 0, "unexpected trace for empty history")
         data = read_entry(archive, TRACE, 64 * 1024, inventory)
         reader = csv.DictReader(io.StringIO(data.decode("utf-8")))
-        require(tuple(reader.fieldnames or ()) == COLUMNS, "unexpected trace columns")
+        require(tuple(reader.fieldnames or ()) == (COLUMNS_V2 if schema == "2" else COLUMNS),
+                "unexpected trace columns")
         last_start, last_age, count = 0, math.inf, 0
         for row in reader:
             count += 1
@@ -181,29 +208,31 @@ def audit(archive):
             age = finite(row["startAgeMs"])
             require(sequence == traced - retained + count and last_start < start <= aligned + fallback
                     and start >= sequence and 0 <= age <= last_age, "non-monotonic or missing trace sequence")
-            visible[check_row(row, rate)] += 1
+            visible[check_row(row, rate, max_block_frames)] += 1
             by_window[int(row["configuredFadeFrames"])].append(row)
             last_start, last_age = start, age
         require(count == retained and all(count <= totals[reason] for reason, count in visible.items()),
                 "retained outcomes disagree with session totals")
     return {
         "sampleRateHz": rate,
+        "traceSchema": schema,
         "alignedStarted": aligned,
         "fallbackStarted": fallback,
         "reasons": totals,
         "retainedTraceRows": retained,
         "auditedTraceRows": sum(visible.values()),
         "tracePresent": TRACE in archive.namelist(),
-        "windowSummariesScope": "audited retained starts only; not lifetime counters or completed transitions",
-        "windowSummaries": [summarize_window(window, rows, rate)
+        "completionEvidenceAvailable": schema == "2" and bool(visible),
+        "windowSummariesScope": "audited retained starts and observed queue promotions only; not lifetime completion counters",
+        "windowSummaries": [summarize_window(window, rows, rate, schema == "2")
                             for window, rows in sorted(by_window.items())],
-        "scope": "numeric decision evidence only; not full plan reconstruction, PCM, or perceptual verification",
+        "scope": "numeric start and queue promotion evidence only; not full plan reconstruction, native output, PCM reconstruction, or perceptual verification",
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", help="LavPulse diagnostics ZIP exported with trace schema 1")
+    parser.add_argument("archive", help="LavPulse diagnostics ZIP exported with trace schema 1 or 2")
     args = parser.parse_args()
     try:
         with zipfile.ZipFile(args.archive) as source:

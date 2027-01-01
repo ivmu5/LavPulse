@@ -30,7 +30,7 @@ public enum IntelligentAutoMixStartReason
 
 public readonly record struct IntelligentAutoMixReasonCount(IntelligentAutoMixStartReason Reason, long Count);
 
-/// <summary>Numeric transition evidence at the render decision, not a perceptual quality measurement.
+/// <summary>Numeric transition start and optional queue-completion evidence, not a perceptual quality measurement.
 /// Planned fields are null without a retained candidate and may describe a rejected stale plan.
 /// Frame coordinates refer to canonical source PCM; the overlap is measured in output frames.</summary>
 public readonly record struct IntelligentAutoMixStart(
@@ -39,7 +39,15 @@ public readonly record struct IntelligentAutoMixStart(
     long IncomingStartFrame, double Speed, bool WaitedForAlignedSuccessor,
     int? PlannedFadeFrames, int? PlannedMatchedBeats, double? PlannedMeanPhaseErrorFrames,
     long? PlannedMaximumPhaseErrorFrames, double? PlannedOutgoingBpm, double? PlannedIncomingBpm,
-    double? PlannedSelectionScore, bool? PlannedOutgoingAccepted, bool? PlannedIncomingAccepted);
+    double? PlannedSelectionScore, bool? PlannedOutgoingAccepted, bool? PlannedIncomingAccepted)
+{
+    /// <summary>Silence-substituted output frames between this start and its observed
+    /// queue promotion. Null means no completion was recorded, not zero gaps.</summary>
+    public long? CompletedReplacedFrames { get; init; }
+    /// <summary>Starved render segments over the same completed overlap.</summary>
+    public long? CompletedStarvedReads { get; init; }
+    public bool CompletionObserved => CompletedReplacedFrames.HasValue;
+}
 
 /// <summary>A coherent session-lifetime counter snapshot and bounded, opt-in recent trace.
 /// Returned arrays belong to the caller. TraceCount counts recorded starts, not all transitions.</summary>
@@ -47,7 +55,7 @@ public sealed record IntelligentAutoMixDiagnostics(long AlignedStarted, long Fal
     IntelligentAutoMixReasonCount[] Reasons, long TraceCount, long TraceClearedThrough,
     long CapturedTimestampTicks, IntelligentAutoMixStart[] RecentStarts);
 
-/// <summary>A single render writer publishes only at an actual start. Readers retry outside rendering;
+/// <summary>A single render writer publishes at a start and its observed completion. Readers retry outside rendering;
 /// recording never waits for a reader, allocates a trace entry or stores tracks, paths or PCM.</summary>
 internal sealed class IntelligentAutoMixTrace
 {
@@ -71,7 +79,7 @@ internal sealed class IntelligentAutoMixTrace
         }
     }
 
-    internal void Record(IntelligentAutoMixStartReason reason, int configuredFrames, int actualFrames,
+    internal long Record(IntelligentAutoMixStartReason reason, int configuredFrames, int actualFrames,
         long outgoingTotalFrames, long outgoingStartFrame, long incomingStartFrame, double speed,
         bool waitedForAlignedSuccessor, IntelligentAutoMixPlan? plan, bool outgoingAccepted, bool incomingAccepted)
     {
@@ -81,7 +89,7 @@ internal sealed class IntelligentAutoMixTrace
             _reasons[(int)reason]++;
             if (reason == IntelligentAutoMixStartReason.Aligned) _aligned++;
             else _fallback++;
-            if (!Volatile.Read(ref _traceEnabled)) return;
+            if (!Volatile.Read(ref _traceEnabled)) return 0;
             long sequence = _traced + 1;
             Volatile.Write(ref _traced, sequence);
             _recent[(int)((sequence - 1) % HistoryCapacity)] = new(sequence, _aligned + _fallback,
@@ -90,6 +98,25 @@ internal sealed class IntelligentAutoMixTrace
                 plan?.FadeFrames, plan?.MatchedBeats, plan?.MeanPhaseErrorFrames, plan?.MaximumPhaseErrorFrames,
                 plan?.OutgoingBpm, plan?.IncomingBpm, plan?.SelectionScore,
                 plan is null ? null : outgoingAccepted, plan is null ? null : incomingAccepted);
+            return sequence;
+        }
+        finally { Volatile.Write(ref _stamp, stamp + 1); }
+    }
+
+    // Single render writer; update only the same retained start, once. A
+    // cleared, overwritten or disabled trace never gains a new visible row.
+    internal void RecordCompletion(long sequence, long replacedFrames, long starvedReads)
+    {
+        if (sequence <= 0 || !Volatile.Read(ref _traceEnabled) ||
+            sequence <= Volatile.Read(ref _clearedThrough)) return;
+        int index = (int)((sequence - 1) % HistoryCapacity);
+        var entry = _recent[index];
+        if (entry.TraceSequence != sequence || entry.CompletionObserved) return;
+        long stamp = Interlocked.Increment(ref _stamp);
+        try
+        {
+            _recent[index] = entry with { CompletedReplacedFrames = replacedFrames,
+                CompletedStarvedReads = starvedReads };
         }
         finally { Volatile.Write(ref _stamp, stamp + 1); }
     }

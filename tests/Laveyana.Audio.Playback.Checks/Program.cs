@@ -55,6 +55,7 @@ internal static partial class Program
             ModuleCompatibilityChecks.Run();
             AutomixStudyChecks.Run(directory);
             CheckAutomixRenderAcceptance(directory);
+            await CheckAutomixReadinessAsync(directory);
             TelemetryChecks.Run();
 #if LAVEYANA_SHARED_UI
             await CheckPlayerUiScopesAsync();

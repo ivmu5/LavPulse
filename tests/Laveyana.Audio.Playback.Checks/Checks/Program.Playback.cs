@@ -474,7 +474,25 @@ internal static partial class Program
         Require(trace.ReadSnapshot() is { RecentStarts.Length: 1 } resumed &&
             resumed.RecentStarts[0].TraceSequence == resumed.TraceClearedThrough + 1,
             "A cleared trace did not restart from its watermark.");
-        Console.WriteLine($"OK: coherent bounded automix diagnostics, {iterations} warm trace writes allocated {bytes} bytes.");
+        // A delayed completion must not modify a cleared or overwritten row.
+        long pending = trace.Record(IntelligentAutoMixStartReason.Aligned, plan.FadeFrames, plan.FadeFrames,
+            plan.FadeFrames * 2, plan.FadeFrames, 0, 1, false, plan, false, false);
+        trace.SetTraceEnabled(false);
+        trace.RecordCompletion(pending, 17, 1);
+        Require(!trace.ReadSnapshot().RecentStarts[^1].CompletionObserved,
+            "Completion updated a disabled trace.");
+        trace.ClearTrace();
+        trace.SetTraceEnabled(true);
+        trace.RecordCompletion(pending, 17, 1);
+        Require(trace.ReadSnapshot().RecentStarts.Length == 0, "A cleared trace reappeared at completion.");
+        long overwrittenSequence = trace.ReadSnapshot().TraceCount + 1;
+        RecordMany(trace, plan, IntelligentAutoMixTrace.HistoryCapacity + 1);
+        var retained = trace.ReadSnapshot();
+        trace.RecordCompletion(overwrittenSequence, 17, 1);
+        trace.RecordCompletion(retained.RecentStarts[^1].TraceSequence, 17, 1);
+        Require(trace.ReadSnapshot().RecentStarts.SequenceEqual(retained.RecentStarts),
+            "An overwritten or already completed row was mutated.");
+        Console.WriteLine($"OK: coherent bounded automix diagnostics, {iterations} warm start/completion pairs allocated {bytes} bytes.");
 
         static void CheckSnapshot(IntelligentAutoMixDiagnostics evidence)
         {
@@ -487,7 +505,11 @@ internal static partial class Program
                 Require(item.TraceSequence == evidence.TraceCount - evidence.RecentStarts.Length + i + 1 &&
                     item.StartSequence == item.TraceSequence + 1 &&
                     item.Reason is IntelligentAutoMixStartReason.Aligned or IntelligentAutoMixStartReason.MissedBoundary &&
-                    item.PlannedFadeFrames.HasValue,
+                    item.PlannedFadeFrames.HasValue &&
+                    item.CompletedReplacedFrames.HasValue == item.CompletedStarvedReads.HasValue &&
+                    (!item.CompletionObserved ||
+                        item.CompletedReplacedFrames == (item.Reason == IntelligentAutoMixStartReason.Aligned ? 0 : BlockSize) &&
+                        item.CompletedStarvedReads == (item.Reason == IntelligentAutoMixStartReason.Aligned ? 0 : 1)),
                     "Concurrent reader observed a torn trace entry.");
             }
         }
@@ -497,8 +519,12 @@ internal static partial class Program
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < count; i++)
-                trace.Record(i % 2 == 0 ? IntelligentAutoMixStartReason.Aligned : IntelligentAutoMixStartReason.MissedBoundary,
+            {
+                bool aligned = i % 2 == 0;
+                long sequence = trace.Record(aligned ? IntelligentAutoMixStartReason.Aligned : IntelligentAutoMixStartReason.MissedBoundary,
                     plan.FadeFrames, plan.FadeFrames, plan.FadeFrames * 2, plan.FadeFrames, 0, 1, false, plan, false, false);
+                trace.RecordCompletion(sequence, aligned ? 0 : BlockSize, aligned ? 0 : 1);
+            }
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }

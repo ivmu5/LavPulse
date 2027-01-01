@@ -497,13 +497,6 @@ public sealed partial class MainPage
             ["autoMix"] = _settings.AutoMix.ToString(), ["crossfadeMs"] = Number(_settings.CrossfadeMilliseconds),
             ["intelligentAutoMix"] = _settings.IntelligentAutoMix.ToString(),
             ["intelligentAutoMixEnabled"] = (_settings.AutoMix && _settings.IntelligentAutoMix).ToString(),
-            ["intelligentAutoMixAlignedStarted"] = Number(transitions.AlignedStarted),
-            ["intelligentAutoMixFallbackStarted"] = Number(transitions.FallbackStarted),
-            ["intelligentAutoMixCountsScope"] = "exporting-playback-session-lifetime",
-            ["intelligentAutoMixTraceSchema"] = "1",
-            ["intelligentAutoMixTraceCount"] = Number(transitions.TraceCount),
-            ["intelligentAutoMixTraceClearedThrough"] = Number(transitions.TraceClearedThrough),
-            ["intelligentAutoMixTraceRetained"] = Number(transitions.RecentStarts.Length),
             ["visualDelayMs"] = Number(_settings.VisualDelayMilliseconds),
             ["visualDelayMode"] = _settings.VisualDelayMode.ToString(),
             ["visualDelayCorrectionMs"] = Number(_settings.VisualDelayCorrectionMilliseconds),
@@ -517,8 +510,7 @@ public sealed partial class MainPage
             ["waveOutBufferCount"] = Number(PlatformAudioOutput.BufferCount),
 #endif
         };
-        foreach (var reason in transitions.Reasons)
-            configuration["intelligentAutoMixReason." + reason.Reason] = Number(reason.Count);
+        DiagnosticSession.AddIntelligentAutoMixConfiguration(configuration, transitions);
         return new(environment, configuration, transitions);
     }
 

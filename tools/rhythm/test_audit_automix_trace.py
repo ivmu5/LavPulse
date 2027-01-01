@@ -9,21 +9,22 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from audit_automix_trace import COLUMNS, PREFIX, REASONS, TRACE, audit, main
+from audit_automix_trace import COLUMNS, COLUMNS_V2, PREFIX, REASONS, TRACE, audit, main
 
 
-def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False, rows=None, untraced_aligned=0):
+def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False, rows=None, untraced_aligned=0, schema="1"):
     row = row or [1, 1, 10.25, "Aligned", 120000, 114000, 384000, 270000, 0, 1,
                   "False", 114000, 5, 0, 0, 120, 120, .985, "False", "False"]
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(COLUMNS)
+    writer.writerow(COLUMNS_V2 if schema == "2" else COLUMNS)
     rows = rows if rows is not None else [row]
     writer.writerows(rows)
     aligned = sum(item[3] == "Aligned" for item in rows)
     configuration = {
         "sampleRateHz": "48000",
-        PREFIX + "TraceSchema": "1",
+        PREFIX + "TraceSchema": schema,
+        "maxBlockFrames": "1024",
         PREFIX + "CountsScope": "exporting-playback-session-lifetime",
         PREFIX + "AlignedStarted": str(aligned + untraced_aligned),
         PREFIX + "FallbackStarted": str(len(rows) - aligned),
@@ -56,6 +57,9 @@ class AuditAutomixTraceTests(unittest.TestCase):
             result = audit(archive)
         self.assertEqual(result["auditedTraceRows"], 1)
         self.assertEqual(result["alignedStarted"], 1)
+        self.assertFalse(result["completionEvidenceAvailable"])
+        self.assertIsNone(result["windowSummaries"][0]["observedCompletions"])
+        self.assertIsNone(result["windowSummaries"][0]["completedReplacedFrames"])
 
     def test_fallback_without_plan(self):
         row = [1, 1, 1.5, "MissingOrInvalidGrid", 120000, 120000, 384000, 264000, 0, 1, "False"] + [""] * 9
@@ -107,6 +111,60 @@ class AuditAutomixTraceTests(unittest.TestCase):
         self.assertEqual(result["alignedStarted"], 6)
         self.assertEqual(result["auditedTraceRows"], 1)
         self.assertEqual(result["windowSummaries"][0]["alignedStarted"], 1)
+
+    def test_v2_distinguishes_clean_starved_and_pending_completions(self):
+        rows = [
+            [1, 1, 12, "Aligned", 120000, 114000, 384000, 270000, 0, 1,
+             "False", 114000, 5, 96, 240, 120, 120, .985, "False", "False", 0, 0],
+            [2, 2, 6, "MissingOrInvalidGrid", 120000, 120000, 384000, 264000, 0, 1,
+             "False"] + [""] * 9 + [1536, 2],
+            [3, 3, 1, "Aligned", 120000, 114000, 384000, 270000, 0, 1,
+             "False", 114000, 5, 0, 0, 120, 120, .985, "False", "False", "", ""],
+        ]
+        with fixture(rows=rows, schema="2") as archive:
+            result = audit(archive)
+        summary = result["windowSummaries"][0]
+        self.assertEqual(result["traceSchema"], "2")
+        self.assertTrue(result["completionEvidenceAvailable"])
+        self.assertEqual(summary["auditedStarts"], 3)
+        self.assertEqual(summary["observedCompletions"], 2)
+        self.assertEqual(summary["completionNotObservedStarts"], 1)
+        self.assertEqual(summary["completedWithSubstitutedPcm"], 1)
+        self.assertEqual(summary["completedReplacedFrames"], 1536)
+        self.assertEqual(summary["completedStarvedReads"], 2)
+        self.assertAlmostEqual(summary["completedReplacedMs"], 32)
+
+    def test_v2_unobserved_completion_does_not_invent_zero_gaps(self):
+        row = [1, 1, 1, "MissingOrInvalidGrid", 120000, 120000, 384000, 264000, 0, 1,
+               "False"] + [""] * 11
+        with fixture(row, schema="2") as archive:
+            summary = audit(archive)["windowSummaries"][0]
+        self.assertEqual(summary["observedCompletions"], 0)
+        self.assertEqual(summary["completionNotObservedStarts"], 1)
+        self.assertIsNone(summary["completedReplacedFrames"])
+        self.assertIsNone(summary["completedWithSubstitutedPcm"])
+        with fixture(row, counts_only=True, schema="2") as archive:
+            result = audit(archive)
+        self.assertFalse(result["completionEvidenceAvailable"])
+        self.assertEqual(result["windowSummaries"], [])
+
+    def test_v2_rejects_partial_or_impossible_completion(self):
+        row = [1, 1, 1, "MissingOrInvalidGrid", 120000, 120000, 384000, 264000, 0, 1,
+               "False"] + [""] * 9
+        for fields, error in (([0, ""], "partial completion"), (["", 1], "partial completion"),
+                              ([0, 1], "inconsistent completed"), ([1025, 1], "inconsistent completed"),
+                              ([4, 5], "inconsistent completed"), ([-1, 0], "negative count")):
+            with self.subTest(fields=fields):
+                with fixture(row + fields, schema="2") as archive, self.assertRaisesRegex(ValueError, error):
+                    audit(archive)
+
+    def test_v2_zero_overlap_cannot_contain_fade_gaps(self):
+        row = [1, 1, 1, "UnsupportedOverlap", 0, 0, 384000, 384000, 0, 1,
+               "False"] + [""] * 9
+        with fixture(row + [0, 0], schema="2") as archive:
+            self.assertEqual(audit(archive)["windowSummaries"][0]["observedCompletions"], 1)
+        with fixture(row + [1024, 1], schema="2") as archive, self.assertRaisesRegex(ValueError, "zero-overlap"):
+            audit(archive)
 
     def test_detect_fallback_beyond_outgoing_tail(self):
         row = [1, 1, 2, "MissingOrInvalidGrid", 120000, 120000, 384000, 264001, 0, 1,

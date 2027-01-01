@@ -1,5 +1,7 @@
 # R17 — Final acceptance, first verification pass
 
+See also the [read-ahead interruption and schema 2 follow-up](analyzer-v2-r17-readiness.md). This document records the first pass.
+
 Baseline: `0d55c4164f3d617ae266f7f51b390bcd878fb210` (open #363);
 the preceding code revision `ac0bd3609ff6e42b02b749859f785f27b1726cdc`
 passed [fast CI](https://github.com/ivmu5/LavPulse/actions/runs/53112400645).

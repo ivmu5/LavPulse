@@ -135,10 +135,19 @@ internal static partial class Program
     {
         var trace = new IntelligentAutoMixTrace();
         trace.SetTraceEnabled(true);
+        long sequence = trace.Record(IntelligentAutoMixStartReason.MissingOrInvalidGrid, 120000, 120000,
+            480000, 360000, 0, 1, false, null, false, false);
+        trace.RecordCompletion(sequence, 384, 1);
         trace.Record(IntelligentAutoMixStartReason.MissingOrInvalidGrid, 120000, 120000,
             480000, 360000, 0, 1, false, null, false, false);
         var evidence = trace.ReadSnapshot();
-        var context = new DiagnosticArchiveContext(DiagnosticEnvironment.Read("test"), new(), evidence);
+        var settings = new Dictionary<string, string>
+        {
+            ["sampleRateHz"] = PlaybackFormat.SampleRate.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["maxBlockFrames"] = PlaybackFormat.BlockFrames.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+        DiagnosticSession.AddIntelligentAutoMixConfiguration(settings, evidence);
+        var context = new DiagnosticArchiveContext(DiagnosticEnvironment.Read("test"), settings, evidence);
         var journal = new DiagnosticSession(Path.Combine(directory, "automix-journal"), "test", new(DiagnosticLevel.Basic));
         await journal.DisposeAsync();
         var selection = new DiagnosticSelection(DiagnosticCategory.Audio, Session: journal.Id);
@@ -151,10 +160,17 @@ internal static partial class Program
             using var reader = new StreamReader(stream);
             string csv = await reader.ReadToEndAsync();
             string[] lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            Require(lines.Length == 2 && lines[0].StartsWith("traceSequence,startSequence,startAgeMs,reason,") &&
-                lines[1].Split(',').Length == 20 && lines[1].Contains(",MissingOrInvalidGrid,120000,120000,480000,360000,0,1,False,") &&
+            Require(lines.Length == 3 && lines[0].StartsWith("traceSequence,startSequence,startAgeMs,reason,") &&
+                lines[0].EndsWith(",completedReplacedFrames,completedStarvedReads") &&
+                lines[1].Split(',').Length == 22 && lines[1].Contains(",MissingOrInvalidGrid,120000,120000,480000,360000,0,1,False,") &&
+                lines[1].EndsWith(",384,1") && lines[2].Split(',').Length == 22 && lines[2].EndsWith(",,") &&
                 !csv.Contains("test-version") && !csv.Contains(".mp3"),
                 "The archive did not publish bounded numeric transition evidence.");
+            using var configuration = JsonDocument.Parse(zip.GetEntry("configuration.json")!.Open());
+            Require(configuration.RootElement.GetProperty("intelligentAutoMixTraceSchema").GetString() == "2" &&
+                configuration.RootElement.GetProperty("intelligentAutoMixTraceRetained").GetString() == "2" &&
+                configuration.RootElement.GetProperty("intelligentAutoMixFallbackStarted").GetString() == "2",
+                "The completion trace configuration did not match the captured rows.");
             using var manifest = JsonDocument.Parse(zip.GetEntry("manifest.json")!.Open());
             var inventory = manifest.RootElement.GetProperty("entries").EnumerateArray()
                 .Single(item => item.GetProperty("path").GetString() == DiagnosticSession.IntelligentAutoMixTracePath);

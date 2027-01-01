@@ -18,8 +18,13 @@ public readonly record struct QueueSnapshot(PlayingTrack? Current, PlayingTrack?
 
 /// <summary>Single render owner with atomic state publication. Control edits may wait
 /// for the current block; the renderer never acquires a control-thread monitor.</summary>
-internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDisposable
+internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor, CachedPcmSource>? openSource)
+    : IPcmSource, IDisposable
 {
+    // Preserve the production constructor. The optional stream factory is used
+    // only during voice preparation, never on the render path.
+    public QueueSource(bool pcmPrefetch = false) : this(pcmPrefetch, null) { }
+
     private struct State
     {
         public Voice? Current, Next;
@@ -174,6 +179,10 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
     // Only the render owner touches this reference until successful disposal.
     // It distinguishes a missed aligned boundary caused by PCM readiness from a seek.
     private IntelligentAutoMixPlan? _unreadyPlan;
+    // Render-owner-only completion evidence for the currently traced fade.
+    // Cumulative PCM counters are already maintained by WriteGap; a single
+    // start/end subtraction avoids adding work to each rendered block.
+    private long _activeTraceSequence, _traceStartReplacedFrames, _traceStartStarvedReads;
 
     internal (long AlignedStarted, long FallbackStarted) IntelligentAutoMixCounts => _automix.ReadCounts();
 
@@ -226,7 +235,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
         DrainRetired();
         var initial = WaitForIdle().State;
         if (initial.Disposed || initial.Current is not null) return;
-        Voice? replacement = new(track, Deck.A, pcmPrefetch);
+        Voice? replacement = new(track, Deck.A, pcmPrefetch, openSource);
         try
         {
             while (true)
@@ -249,7 +258,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
         var initial = WaitForIdle().State;
         if (!CanSetNext(initial, track, expectedCurrent)) return false;
         if (ReferenceEquals(initial.Next?.Track, track)) return true;
-        Voice? replacement = track is null ? null : new Voice(track, Deck.A, pcmPrefetch);
+        Voice? replacement = track is null ? null : new Voice(track, Deck.A, pcmPrefetch, openSource);
         PlanPreparation? preparation = null;
         try
         {
@@ -545,10 +554,15 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
                 IntelligentAutoMixStartReason.MissedBoundary :
             IntelligentAutoMixStartReason.OverlapChanged;
 
-        _automix.Record(reason, state.CrossfadeFrames, length < 2 ? 0 : length, current.Cursor.Length,
+        _activeTraceSequence = _automix.Record(reason, state.CrossfadeFrames, length < 2 ? 0 : length, current.Cursor.Length,
             current.Cursor.Position, next.Cursor.Position, state.Speed, waited, plan,
             plan is not null && !ReferenceEquals(plan.OutgoingRhythm, current.Track.Waveform.Rhythm),
             plan is not null && !ReferenceEquals(plan.IncomingRhythm, next.Track.Waveform.Rhythm));
+        if (_activeTraceSequence != 0)
+        {
+            _traceStartReplacedFrames = _replacedFrames;
+            _traceStartStarvedReads = _starvedReads;
+        }
     }
 
     private void WriteGap(Span<float> destination)
@@ -584,7 +598,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
     }
 
     /// <summary>Transfers ownership of the incoming reader to the current deck.</summary>
-    private static Voice? Promote(ref State state)
+    private Voice? Promote(ref State state)
     {
         var previous = state.Current;
         state.Current = state.Next;
@@ -594,6 +608,12 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
         state.FadeLength = 0;
         state.Speed = 1;
         state.SeekFrame = null;
+        if (_activeTraceSequence != 0)
+        {
+            _automix.RecordCompletion(_activeTraceSequence, _replacedFrames - _traceStartReplacedFrames,
+                _starvedReads - _traceStartStarvedReads);
+            _activeTraceSequence = 0;
+        }
         return previous;
     }
 
@@ -614,6 +634,7 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
             state.FadeLength = 0;
             if (!Publish(expected, state)) continue;
             _unreadyPlan = null;
+            _activeTraceSequence = 0; // Disposal is not a successful promotion.
             current?.Dispose();
             next?.Dispose();
             break;
@@ -623,12 +644,13 @@ internal sealed class QueueSource(bool pcmPrefetch = false) : IPcmSource, IDispo
 
     private sealed class Voice : IDisposable
     {
-        public Voice(CachedTrack track, Deck deck, bool pcmPrefetch)
+        public Voice(CachedTrack track, Deck deck, bool pcmPrefetch,
+            Func<CachedTrack, DeckCursor, CachedPcmSource>? openSource)
         {
             Track = track;
             Deck = deck;
             Cursor = new DeckCursor(track.Waveform.TotalFrames, 0);
-            Source = new CachedPcmSource(track.Path, Cursor, pcmPrefetch);
+            Source = openSource is null ? new CachedPcmSource(track.Path, Cursor, pcmPrefetch) : openSource(track, Cursor);
             float? db = track.Waveform.MusicProfile?.Loudness?.RecommendedGainDb();
             _normalizedGain = db is float v && float.IsFinite(v) ? MathF.Pow(10, Math.Clamp(v,-60,6)/20) : 1;
         }

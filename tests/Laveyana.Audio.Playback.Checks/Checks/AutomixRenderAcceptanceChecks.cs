@@ -133,7 +133,8 @@ internal static partial class Program
                     row.ActualFadeFrames == fade && row.OutgoingStartFrame == start &&
                     row.OutgoingTotalFrames == end && row.IncomingStartFrame == 0 &&
                     row.Speed == 1 && row.PlannedFadeFrames == (aligned ? fade : (int?)null) &&
-                    !row.WaitedForAlignedSuccessor,
+                    !row.WaitedForAlignedSuccessor && row.CompletionObserved &&
+                    row.CompletedReplacedFrames == 0 && row.CompletedStarvedReads == 0,
                     "The recorded R17 start does not match the sample-level oracle.");
             }
             cases++;

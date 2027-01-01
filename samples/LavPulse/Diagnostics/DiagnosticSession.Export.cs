@@ -151,8 +151,11 @@ internal sealed partial class DiagnosticSession
         {
             entries.Add(await WriteSmallAsync(archive, IntelligentAutoMixTracePath, SerializeIntelligentAutoMixTrace(automix), token)
                 .ConfigureAwait(false));
-            summary.AppendLine($"\nRecent intelligent automix starts from the exporting playback session: {automix.RecentStarts.Length} " +
-                "(bounded numeric snapshot, not journal records or a listening-quality measurement).");
+            int completed = automix.RecentStarts.Count(start => start.CompletionObserved);
+            int withGaps = automix.RecentStarts.Count(start => start.CompletedReplacedFrames > 0);
+            summary.AppendLine($"\nRecent intelligent automix starts from the exporting playback session: {automix.RecentStarts.Length}. " +
+                $"Observed queue promotions: {completed}; completed overlaps with substituted PCM: {withGaps}. " +
+                "(Bounded numeric snapshot, not journal records or a listening-quality measurement.)");
         }
         foreach (var issue in recentIssues.UnorderedItems.Select(item => item.Element).OrderByDescending(item => item.Utc))
         {
