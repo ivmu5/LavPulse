@@ -234,6 +234,16 @@ public sealed partial class MainPage
         _view.IncomingDeck.SetBassTapEnabled(allowTaps);
         bool transitioning = IsTransitioning(snapshot);
         _view.ShowDecks(snapshot, !_closed && !IsStopping && !transitioning, showOverview: !transitioning);
+        UpdateMixPreview();
+    }
+
+    private void UpdateMixPreview()
+    {
+        if (!IsPlayerVisible) return;
+        var snapshot = _playback.PresentedSnapshot;
+        var preview = !_closed && !IsStopping && !IsTransitioning(snapshot) ? _playback.MixPreview : null;
+        _view.CurrentDeck.SetMixPreview(preview);
+        _view.IncomingDeck.SetMixPreview(null);
     }
 
     private void ShowCurrent(PlayingTrack track)

@@ -82,6 +82,47 @@ internal static partial class Program
                 "The cursor missed the end of the track.");
         }
 
+        // A selected tail and alternatives use the same timeline on all views,
+        // even if an earlier alternative is visible before the selected start.
+        long selected = total - 4 * Rate, alternate = selected - Rate / 2;
+        var next = new CachedTrack("next", "", waveform);
+        var mixPreview = new IntelligentAutoMixPreview(track, next, selected, total, [alternate, selected]);
+        detail.MixPreview = overview.MixPreview = mixPreview;
+        detail.Mode = DeckWaveformMode.Color;
+        detail.DetailWindowSeconds = 1;
+        detail.Position = alternate;
+        canvas.Reset();
+        detail.Draw(target, bounds);
+        Require(canvas.Highlight is null && canvas.Lines.Count(l => l.X == x + width / 2 &&
+            (l.Y0 == bounds.Top + 1 || l.Y1 == bounds.Bottom - 1)) == 2,
+            "An alternative before the selected overlap was clipped out.");
+        detail.DetailWindowSeconds = 2;
+        detail.Position = selected;
+        canvas.Reset();
+        detail.Draw(target, bounds);
+        Require(canvas.Highlight is { } zone && Math.Abs(zone.X - (x + width / 2)) < .001 &&
+            Math.Abs(zone.Width - width / 2) < .001 && canvas.Lines.Any(l => l.X == x + width / 2 &&
+            l.Y0 == bounds.Top + 1 && l.Y1 == bounds.Bottom - 1), "Selected overlap or detail marker was displaced.");
+        canvas.Reset();
+        overview.Draw(target, bounds);
+        float expected = new WaveformViewport(0, total).XAt(selected, x, width);
+        Require(canvas.Highlight is { } full && Math.Abs(full.X - expected) < .001 &&
+            Math.Abs(full.Right - (x + width)) < .001, "Overview did not show the actual tail range.");
+        overview.UseProgressBar = true;
+        canvas.Reset();
+        overview.Draw(target, bounds);
+        expected = new WaveformViewport(0, total).XAt(selected, bounds.Left + 6, bounds.Width - 12);
+        Require(canvas.Highlight is { } progress && Math.Abs(progress.X - expected) < .001,
+            "Progress mode did not follow its own horizontal inset.");
+        detail.Position = 0;
+        canvas.Reset();
+        detail.Draw(target, bounds);
+        Require(canvas.Highlight is null, "An out-of-window preview was painted at the beginning of the track.");
+        detail.MixPreview = overview.MixPreview = null;
+        canvas.Reset();
+        overview.Draw(target, bounds);
+        Require(canvas.Highlight is null && canvas.Lines.Count == 0, "Clearing the preview left stale geometry.");
+
         foreach (int fps in new[] { 60, 120 })
         {
             var playhead = new DeckPlayhead();

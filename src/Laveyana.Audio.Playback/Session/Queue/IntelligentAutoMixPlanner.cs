@@ -7,6 +7,7 @@ internal sealed record IntelligentAutoMixPlan(TrackBeatGrid OutgoingRhythm, Trac
     internal double OutgoingBpm { get; init; }
     internal double IncomingBpm { get; init; }
     internal long MaximumPhaseErrorFrames { get; init; }
+    internal IntelligentAutoMixPreview? Preview { get; init; }
 
     internal bool IsCurrent(CachedTrack outgoing, CachedTrack incoming) =>
         ReferenceEquals(OutgoingRhythm, outgoing.EffectiveRhythm) &&
@@ -91,6 +92,8 @@ internal static class IntelligentAutoMixPlanner
         var inWave = incoming.Waveform with { Rhythm = inGrid,
             MusicProfile = incoming.Waveform.MusicProfile?.RecoverValidFeatures(inEnd) };
         IntelligentAutoMixPlan? best = null;
+        Span<long> candidateStarts = stackalloc long[MaximumCandidates];
+        int candidateCount = 0;
         // Report the deepest gate reached by any candidate, not an arbitrary
         // first rejection. This is diagnostic evidence, not a new ranking rule.
         rejection = IntelligentAutoMixStartReason.InsufficientPairs;
@@ -173,13 +176,21 @@ internal static class IntelligentAutoMixPlanner
             // These are ranking heuristics, not calibrated acceptance probabilities.
             double score = 1 - meanError / tolerance + compatibility / 3 + meter -
                 .15 * (start - nominal) / Math.Max(1, maximumShift);
+            // Only candidates passing the same production gates are displayed.
+            if (!centerPhase) candidateStarts[candidateCount++] = start;
             if (best is null || score > best.SelectionScore)
                 best = new(outGrid, inGrid, fade, pairs, meanError, score)
                 {
                     OutgoingBpm = outBpm, IncomingBpm = inBpm, MaximumPhaseErrorFrames = maxError
                 };
         }
-        if (best is not null) rejection = IntelligentAutoMixStartReason.Aligned;
+        if (best is not null)
+        {
+            rejection = IntelligentAutoMixStartReason.Aligned;
+            if (!centerPhase)
+                best = best with { Preview = new(outgoing, incoming, end - best.FadeFrames, end,
+                    candidateStarts[..candidateCount].ToArray()) };
+        }
         return best;
 
         static IntelligentAutoMixStartReason Furthest(IntelligentAutoMixStartReason first,

@@ -10,6 +10,10 @@ internal sealed class WaveformDrawable : IDrawable
     private Color _overviewGridColor = MixerTheme.Default.Visualization.Accent.WithAlpha(.58f);
     private Color _onsetColor = MixerTheme.Default.Visualization.Alternate.WithAlpha(.94f);
     private static readonly Color ManualBeatColor = Microsoft.Maui.Graphics.Colors.Orange.WithAlpha(.95f);
+    private static readonly Color MixDark = Color.FromArgb("#4FE2A2");
+    private static readonly Color MixLight = Color.FromArgb("#087A50");
+    private static readonly Color MixDarkFill = MixDark.WithAlpha(.15f);
+    private static readonly Color MixLightFill = MixLight.WithAlpha(.15f);
 
     public PlayerColors Colors
     {
@@ -66,6 +70,7 @@ internal sealed class WaveformDrawable : IDrawable
     /// <summary>Manual human bass taps, not machine-generated beat-grid anchors.</summary>
     public long[] ManualBeatFrames { get; set; } = [];
     public TrackBeatGrid? AdaptiveRhythm { get; set; }
+    internal IntelligentAutoMixPreview? MixPreview { get; set; }
 
     private RectF _cachedBounds;
     private long _cachedStart;
@@ -138,8 +143,13 @@ internal sealed class WaveformDrawable : IDrawable
                 canvas.FillColor = Theme[MixerColor.Border];
                 canvas.FillRoundedRectangle(bounds.Left + HorizontalInset, bounds.Center.Y - 3, bounds.Width - 2 * HorizontalInset, 6, 3);
                 if (Waveform is { TotalFrames: > 0 } overview)
-                    DrawManualBeatMarks(canvas, bounds, new(0, overview.TotalFrames),
+                {
+                    var progressViewport = new WaveformViewport(0, overview.TotalFrames);
+                    DrawMixPreview(canvas, bounds, progressViewport, bounds.X + HorizontalInset,
+                        bounds.Width - 2 * HorizontalInset);
+                    DrawManualBeatMarks(canvas, bounds, progressViewport,
                         bounds.X + HorizontalInset, bounds.Width - 2 * HorizontalInset);
+                }
             }
             return;
         }
@@ -200,7 +210,44 @@ internal sealed class WaveformDrawable : IDrawable
         }
         if (Mode == DeckWaveformMode.Transients && Detailed && waveform.Rhythm is { } transients)
             DrawOnsetMarks(canvas, bounds, transients.TransientFrames, viewport, x, width);
+        DrawMixPreview(canvas, bounds, viewport, x, width);
         DrawManualBeatMarks(canvas, bounds, viewport, x, width);
+    }
+
+    private void DrawMixPreview(ICanvas canvas, RectF bounds, WaveformViewport viewport, float x, float width)
+    {
+        if (MixPreview is not { } mix || Waveform is not { } waveform ||
+            !ReferenceEquals(mix.Outgoing.Waveform, waveform) || viewport.Length <= 0 || width <= 0 ||
+            mix.EndFrame < viewport.Start || mix.CandidateStartFrames.Count == 0 ||
+            mix.CandidateStartFrames[0] > viewport.End)
+            return;
+
+        canvas.SaveState();
+        canvas.ClipRectangle(x, bounds.Top, width, bounds.Height);
+        float left = viewport.XAt(Math.Max(viewport.Start, mix.SelectedStartFrame), x, width);
+        float right = viewport.XAt(Math.Min(viewport.End, mix.EndFrame), x, width);
+        canvas.FillColor = Theme.IsLight ? MixLightFill : MixDarkFill;
+        if (right > left) canvas.FillRectangle(left, bounds.Top + 1, right - left, bounds.Height - 2);
+        canvas.StrokeColor = Theme.IsLight ? MixLight : MixDark;
+        canvas.StrokeSize = 1;
+        var starts = mix.CandidateStartFrames;
+        for (int i = 0; i < starts.Count; i++)
+        {
+            long frame = starts[i];
+            if (frame == mix.SelectedStartFrame || frame < viewport.Start || frame > viewport.End) continue;
+            float marker = viewport.XAt(frame, x, width);
+            // Short split ticks distinguish alternatives from the beat grid and selected start.
+            float tick = Math.Min(7, bounds.Height / 4);
+            canvas.DrawLine(marker, bounds.Top + 1, marker, bounds.Top + 1 + tick);
+            canvas.DrawLine(marker, bounds.Bottom - 1 - tick, marker, bounds.Bottom - 1);
+        }
+        if (mix.SelectedStartFrame >= viewport.Start && mix.SelectedStartFrame <= viewport.End)
+        {
+            float marker = viewport.XAt(mix.SelectedStartFrame, x, width);
+            canvas.StrokeSize = 2;
+            canvas.DrawLine(marker, bounds.Top + 1, marker, bounds.Bottom - 1);
+        }
+        canvas.RestoreState();
     }
 
     private void DrawManualBeatMarks(ICanvas canvas, RectF bounds, WaveformViewport viewport,

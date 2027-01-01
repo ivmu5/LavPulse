@@ -267,6 +267,10 @@ internal static partial class Program
         Require(plan is { MatchedBeats: >= 4, MeanPhaseErrorFrames: 0 } && plan.FadeFrames == maximum - 6000,
             "A supported phase-aligned tail did not get the longest aligned fade.");
         long plannedStart = end - plan!.FadeFrames;
+        Require(plan.Preview is { } preview && ReferenceEquals(preview.Outgoing, outgoing) &&
+            ReferenceEquals(preview.Incoming, incoming) && preview.SelectedStartFrame == plannedStart &&
+            preview.EndFrame == end && preview.CandidateStartFrames.SequenceEqual(new[] { plannedStart, plannedStart + 24000 }),
+            "The preview did not expose exactly the production planner's two eligible starts.");
 
         CachedTrack Regrid(CachedTrack track, TrackBeatGrid? grid) =>
             new(track.Name, track.Path, track.Waveform with { Rhythm = grid });
@@ -342,8 +346,39 @@ internal static partial class Program
         }
 
         using (var ordinary = Stage(outgoing, incoming, false))
-            Require(Start(ordinary, outgoing, nominal) == nominal && ordinary.IntelligentAutoMixCounts == (0L, 0L),
-                "The default time fade changed or was counted as an intelligent attempt.");
+            Require(ordinary.MixPreview is null && Start(ordinary, outgoing, nominal) == nominal &&
+                ordinary.IntelligentAutoMixCounts == (0L, 0L),
+                "The default time fade changed, showed a preview or was counted as an intelligent attempt.");
+        using (var visible = Stage(outgoing, incoming, true))
+        {
+            var prepared = visible.MixPreview;
+            Require(prepared is not null && ReferenceEquals(prepared, visible.MixPreview),
+                "Preview polling did not reuse the prepared immutable geometry.");
+            visible.SetAutoMix(false);
+            Require(visible.MixPreview is null, "Automix off left a preview.");
+            visible.SetAutoMix(true);
+            visible.SetRepeatOne(true);
+            Require(visible.MixPreview is null, "Repeat-one left a preview.");
+            visible.SetRepeatOne(false);
+            visible.SetQueueEnabled(false);
+            Require(visible.MixPreview is null, "Disabled queue left a preview.");
+            visible.SetQueueEnabled(true);
+            Require(visible.TrySetSpeed(outgoing, 1.05) && visible.MixPreview is null &&
+                visible.TrySetSpeed(outgoing, 1) && ReferenceEquals(prepared, visible.MixPreview),
+                "Speed changes did not gate the preview.");
+            Require(visible.TrySeek(outgoing, plannedStart + 1) && visible.MixPreview is null &&
+                visible.TrySeek(outgoing, 0) && ReferenceEquals(prepared, visible.MixPreview),
+                "Pending seeks did not gate the selected boundary.");
+            visible.SetCrossfadeDuration(0);
+            Require(visible.MixPreview is null, "Zero overlap left a preview.");
+            visible.SetCrossfadeDuration(fadeMs);
+            Require(visible.MixPreview is not null, "Restored overlap did not replan.");
+            Require(visible.SetNext(Regrid(incoming, null)) && visible.MixPreview is null &&
+                visible.SetNext(incoming) && visible.MixPreview is { } restored &&
+                ReferenceEquals(restored.Incoming, incoming), "Successor changes left stale preview geometry.");
+            Require(visible.SetNext(null) && visible.MixPreview is null && visible.SetNext(incoming) &&
+                visible.RequestMix() && visible.MixPreview is null, "Queue clearing or manual mixing left a preview.");
+        }
         using (var intelligent = Stage(outgoing, incoming, true))
         {
             intelligent.RefreshIntelligentAutoMixPlan();
@@ -351,7 +386,7 @@ internal static partial class Program
                 intelligent.CaptureIntelligentAutoMixDiagnostics().TraceCount == 0,
                 "Planning or replanning was counted as an actual transition.");
             Require(Start(intelligent, outgoing, nominal) == plannedStart &&
-                intelligent.IntelligentAutoMixCounts == (1L, 0L),
+                intelligent.IntelligentAutoMixCounts == (1L, 0L) && intelligent.MixPreview is null,
                 "The PCM render path ignored the precomputed phase boundary.");
             var evidence = Observed(intelligent, IntelligentAutoMixStartReason.Aligned);
             Require(evidence is { PlannedMatchedBeats: >= 4, PlannedMeanPhaseErrorFrames: 0,
@@ -372,7 +407,8 @@ internal static partial class Program
                     "The live setting change broke the running crossfade.");
             }
             Require(intelligent.Snapshot.Current is { } current && current.Track == incoming &&
-                current.Position == plan.FadeFrames, "Adaptive fade dropped outgoing tail or skipped incoming PCM.");
+                current.Position == plan.FadeFrames && intelligent.MixPreview is null,
+                "Adaptive fade dropped outgoing tail, skipped incoming PCM or retained the previous preview.");
         }
         using (var manual = Stage(outgoing, incoming, true))
             Require(Start(manual, outgoing, nominal - 1000, manual: true) == nominal - 1000 &&
@@ -408,7 +444,7 @@ internal static partial class Program
         {
             Require(outgoing.TrySetAcceptedRhythm(MixTestRhythm(end, 12000, confidence: .40f)) && !plan.IsCurrent(outgoing, incoming),
                 "Accepted rhythm did not invalidate the original plan.");
-            Require(Start(stale, outgoing, nominal) == nominal && stale.IntelligentAutoMixCounts == (0L, 1L),
+            Require(stale.MixPreview is null && Start(stale, outgoing, nominal) == nominal && stale.IntelligentAutoMixCounts == (0L, 1L),
                 "A stale plan affected playback after the accepted grid changed.");
             var evidence = Observed(stale, IntelligentAutoMixStartReason.RhythmChanged);
             Require(evidence.PlannedFadeFrames == plan.FadeFrames && evidence.ActualFadeFrames == maximum,
@@ -420,7 +456,9 @@ internal static partial class Program
         {
             refreshed.SetIntelligentAutoMix(true);
             Require(outgoing.TrySetAcceptedRhythm(null), "Could not reset accepted rhythm.");
+            Require(refreshed.MixPreview is null, "Reset grid left an old preview before explicit refresh.");
             refreshed.RefreshIntelligentAutoMixPlan();
+            Require(refreshed.MixPreview?.SelectedStartFrame == plannedStart, "Refreshed preview ignored the machine grid.");
             Require(Start(refreshed, outgoing, nominal) == plannedStart, "Explicit refresh ignored the reset source grid.");
             Require(Observed(refreshed, IntelligentAutoMixStartReason.Aligned).PlannedOutgoingAccepted == false,
                 "Reset acceptance left stale provenance in the transition evidence.");

@@ -316,6 +316,17 @@ public sealed partial class DeckView : Border
         _overview.Invalidate();
     }
     internal CachedTrack? DisplayedTrack => _track;
+
+    /// <summary>Shows only the preview belonging to the currently bound outgoing track.</summary>
+    public void SetMixPreview(IntelligentAutoMixPreview? preview)
+    {
+        if (preview is not null && !ReferenceEquals(_track, preview.Outgoing)) preview = null;
+        if (ReferenceEquals(_detailDrawable.MixPreview, preview)) return;
+        _detailDrawable.MixPreview = _overviewDrawable.MixPreview = preview;
+        // The overlay does not invalidate the cached waveform geometry.
+        _detail.Invalidate();
+        _overview.Invalidate();
+    }
     internal bool IsOverviewAnimating => _overviewAnimating;
     internal bool IsOverviewCollapsed => !_overviewAnimating && _overviewProgress <= .00001;
 
@@ -352,6 +363,7 @@ public sealed partial class DeckView : Border
     {
         if (_track is null) return;
         _activeFeedbackMenu?.Cancel();
+        SetMixPreview(null);
         SetBassTapEnabled(false);
         // Preserve the measured outgoing waveform until the containing slot
         // collapses. Do not abruptly hide the overview on a manual skip.
@@ -400,6 +412,7 @@ public sealed partial class DeckView : Border
         if (playing is not { } deck)
         {
             SetOverview(false, animate: false);
+            SetMixPreview(null);
             _track = null;
             RefreshDetailSource();
             ResetAdaptiveGrid();
@@ -415,6 +428,7 @@ public sealed partial class DeckView : Border
         bool trackChanged = !ReferenceEquals(_track, deck.Track);
         if (trackChanged)
         {
+            SetMixPreview(null);
 #if ANDROID && LAVPULSE_PERF_TRACE
             using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DeckBind");
 #endif

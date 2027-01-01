@@ -51,6 +51,7 @@ public sealed partial class MainPage
             return false;
         }
         SetSelection(file, prepared is null ? null : file, byUser);
+        UpdateMixPreview();
         return true;
     }
 

@@ -33,6 +33,11 @@ Existing LavPulse product license applies.
   overlap) later while still reaching the outgoing end. Missing or changed
   evidence, incompatible timing/harmony and missed boundaries return to the
   existing time fade. Manual mixing, repeat-one and active fades are unchanged.
+  `QueuePlaybackSession.MixPreview` exposes the selected start and bounded
+  eligible alternative starts from the same prepared production decision, only
+  while its exact tracks, rhythm evidence, settings and remaining position are
+  still eligible. It is advisory (PCM readiness can still force fallback), does
+  not alter playback, and requires no new planning during UI polling.
   Aligned/fallback counts describe actual starts while enabled.
 - Existing legacy public namespaces, type forwards and persisted shapes are
   intentional compatibility surfaces, not duplicate implementations; retain
