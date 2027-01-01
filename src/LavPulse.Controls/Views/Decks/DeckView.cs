@@ -341,10 +341,11 @@ public sealed partial class DeckView : Border
         if (status is not { } value) { _mixStatusLabel.Text = ""; return; }
         string message = value.Availability switch
         {
+            IntelligentMixAvailability.ManualOnly => "сведение при переключении",
             IntelligentMixAvailability.Disabled => "интеллектуальный автомикс выключен",
             IntelligentMixAvailability.Suspended => "приостановлен (повтор или переход)",
             IntelligentMixAvailability.NoSuccessor => "ожидается следующий трек",
-            IntelligentMixAvailability.Preparing => "подготовка темпа…",
+            IntelligentMixAvailability.Preparing => "подготовка сведения…",
             IntelligentMixAvailability.AudioUnavailable => "подготовка звука недоступна",
             _ => value.Reason switch
             {
@@ -675,5 +676,6 @@ public sealed partial class DeckView : Border
         return $"{seconds / 60}:{seconds % 60:00}";
     }
 }
+
 
 

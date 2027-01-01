@@ -23,13 +23,14 @@ public sealed class IntelligentAutoMixPreview
 }
 
 
-public enum IntelligentMixAvailability { Evaluated, Disabled, Suspended, NoSuccessor, Preparing, AudioUnavailable }
+public enum IntelligentMixAvailability { Evaluated, Disabled, Suspended, NoSuccessor, Preparing, AudioUnavailable, ManualOnly }
 
 /// <summary>Lightweight control/presentation status; does not initiate analysis.</summary>
 public readonly record struct IntelligentMixStatus(IntelligentAutoMixStartReason Reason,
     IntelligentMixAvailability Availability = IntelligentMixAvailability.Evaluated,
     double IncomingRate = 1, int OutgoingStride = 1, int IncomingStride = 1)
 {
+    internal static IntelligentMixStatus ManualOnly => new(default, IntelligentMixAvailability.ManualOnly);
     internal static IntelligentMixStatus Disabled => new(default, IntelligentMixAvailability.Disabled);
     internal static IntelligentMixStatus Suspended => new(default, IntelligentMixAvailability.Suspended);
     internal static IntelligentMixStatus NoSuccessor => new(default, IntelligentMixAvailability.NoSuccessor);

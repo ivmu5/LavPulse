@@ -270,11 +270,8 @@ public sealed partial class MainPage
     {
         _appearanceDraft = null;
         _settings = value;
-        _playback.SetAutoMix(value.AutoMix);
+        _playback.ConfigureMix(value.AutoMix, value.IntelligentAutoMix, value.CrossfadeMilliseconds);
         _playback.SetLoudnessNormalization(value.NormalizeLoudness);
-        _playback.SetCrossfadeDuration(value.CrossfadeMilliseconds);
-        _playback.SetEnhancedIntelligentAutoMix(value.IntelligentAutoMix);
-        _playback.SetIntelligentAutoMix(value.IntelligentAutoMix);
         ApplyVisualDelay();
         _library.SetComputeBudget(value.ComputeBudget, playing: _worker is not null);
         _playback.SetComputePressureEnabled(_experimentalComputePressure && value.ComputeBudget <= 0);
@@ -297,5 +294,6 @@ public sealed partial class MainPage
         UpdateQueue();
     }
 }
+
 
 

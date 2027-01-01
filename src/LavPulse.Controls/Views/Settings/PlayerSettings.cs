@@ -73,14 +73,14 @@ public sealed record PlayerSettings
 
     public int FadeInMilliseconds { get; init; } = 300;
     public int FadeOutMilliseconds { get; init; } = 300;
-    public int CrossfadeMilliseconds { get; init; } = 2500;
+    public int CrossfadeMilliseconds { get; init; } = 6000;
     /// <summary>Extra UI presentation delay for Bluetooth and output-device buffering (audio is unaffected).</summary>
     public int VisualDelayMilliseconds { get; init; } = 0;
     public VisualDelayMode VisualDelayMode { get; init; } = VisualDelayMode.Manual;
     public int VisualDelayCorrectionMilliseconds { get; init; }
     public bool AutoMix { get; init; } = true;
     /// <summary>Opt-in rhythm-informed automatic transitions; false preserves the legacy crossfade.</summary>
-    public bool IntelligentAutoMix { get; init; }
+    public bool IntelligentAutoMix { get; init; } = true;
     public bool NormalizeLoudness { get; init; }
     /// <summary>Zero selects the compute budget automatically. Includes the PCM preparation reserve,
     /// except at the minimum where one ordinary lane and one reserved lane may coexist.</summary>
@@ -155,4 +155,5 @@ public readonly record struct PlayerColors(Color Accent, Color Alternate, Color 
         _ => LavPulse
     };
 }
+
 

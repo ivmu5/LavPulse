@@ -59,17 +59,22 @@ The aggregate compatibility check verifies the entire explicit forwarding set an
 
 ## Enhanced intelligent automix (experimental)
 
-The app enables the extended policy with its existing intelligent-automix opt-in.
-Library consumers opt in separately with `SetEnhancedIntelligentAutoMix`.
+The app enables the extended policy by default for new preferences and honors saved opt-outs.
+`ConfigureMix` atomically configures automatic queue advancement, intelligent transitions
+and the overlap. Manual intelligent switching is independent of automatic queue advancement.
+Library consumers can also use the existing independent setters.
 The original unwarped tail planner remains the first choice. If insufficient,
 the enhanced planner tests direct and 2:1/1:2 beat correspondences plus a bounded
 0.8–1.2 incoming tempo ratio, with local supported beats, phase and harmony gates.
-The incoming intro is prepared outside the renderer using stereo-linked WSOLA;
-one bounded background preparer, no audio callbacks wait. A one-second release
-returns to unit tempo and an exact contiguous native PCM boundary. The original
+If the beginning cannot be aligned, the search considers the first 64 beats within
+30 seconds. Only the incoming deck changes rate or entry position. Prepared PCM
+uses stereo-linked WSOLA, one background worker with cancellable superseded work,
+and no audio callback waits. After promotion a one- to four-second tempo release
+returns to unit rate and an exact contiguous native PCM boundary. The original
 cache is never modified. The source clock is nominal within the grain search
 tolerance, not a sample-accurate perceptual beat guarantee. Manual next may wait
 at most a second for an eligible start; absent or missed plans fall back.
-The status and schema-3 trace expose preparation, manual starts, metric strides,
+The status and schema-3/4 trace expose preparation, manual starts, metric strides,
+planned and actual nonzero incoming entry,
 planned/applied incoming rate and actual execution. Device listening is required
 before considering the experimental algorithm production-quality.

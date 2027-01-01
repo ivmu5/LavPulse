@@ -9,11 +9,14 @@ internal sealed record IntelligentAutoMixPlan(TrackBeatGrid OutgoingRhythm, Trac
     internal long MaximumPhaseErrorFrames { get; init; }
     internal IntelligentAutoMixPreview? Preview { get; init; }
     internal double IncomingRate { get; init; } = 1;
+    internal long IncomingStartFrame { get; init; }
+    internal bool RequiresPreparedAudio => IncomingRate != 1 || IncomingStartFrame != 0;
     internal int OutgoingStride { get; init; } = 1;
     internal int IncomingStride { get; init; } = 1;
     internal bool Manual { get; init; }
     internal bool Enhanced { get; init; }
     internal Task<AdaptiveMixAudio?>? PreparedAudio { get; init; }
+    internal CancellationTokenSource? PreparationCancellation { get; init; }
     internal long StartFrame => Preview!.SelectedStartFrame;
     internal AdaptiveMixAudio? ReadyAudio => PreparedAudio is { IsCompletedSuccessfully: true } task ? task.Result : null;
 
@@ -224,18 +227,16 @@ internal static class IntelligentAutoMixPlanner
             !incoming.CanUseAcceptedRhythm(inGrid)) return null;
         var ob = outGrid.BeatFrames;
         var ib = inGrid.BeatFrames;
-        rejection = IntelligentAutoMixStartReason.DistantIntro;
-        if (ib[0] > Math.Min(Rate * 3 / 4, maximum / 3)) return null;
         bool oa = !ReferenceEquals(outGrid, outgoing.Waveform.Rhythm);
         bool ia = !ReferenceEquals(inGrid, incoming.Waveform.Rhythm);
-        // Brief lead time allows control preparation; explicit next never waits more than one second.
         bool manual = manualPosition.HasValue;
         long firstStart = manual ? manualPosition!.Value + Rate / 8 : total - maximum;
         long lastStart = manual ? Math.Min(total - Rate, manualPosition!.Value + Rate) :
             firstStart + Math.Min(Rate, maximum / 3);
-        if (lastStart < firstStart) return null;
-        int first = LowerBound(ob, firstStart), last = LowerBound(ob, lastStart + (long)Math.Ceiling(ib[0] / .8) + 1);
         rejection = IntelligentAutoMixStartReason.NoBoundedAnchor;
+        if (lastStart < firstStart) return null;
+        int first = LowerBound(ob, firstStart);
+        int last = LowerBound(ob, lastStart + Rate + 1);
         if (last <= first || last - first > MaximumCandidates) return null;
         var ov = outgoing.Waveform with { Rhythm = outGrid, MusicProfile = outgoing.Waveform.MusicProfile?.RecoverValidFeatures(total) };
         var iv = incoming.Waveform with { Rhythm = inGrid, MusicProfile = incoming.Waveform.MusicProfile?.RecoverValidFeatures(inTotal) };
@@ -243,72 +244,90 @@ internal static class IntelligentAutoMixPlanner
         var starts = new List<long>(MaximumCandidates);
         long bestStart = 0;
         rejection = IntelligentAutoMixStartReason.InsufficientPairs;
-        for (int a = first; a < last; a++)
+        // Prefer a supported intro. Only skip it if the original entry cannot
+        // produce a transition. The search is bounded by both time and count.
+        int lastEntry = Math.Min(64, LowerBound(ib, 30L * Rate + 1));
+        for (int pass = 0; pass < 2 && best is null; pass++)
         {
-            if (a + 3 >= ob.Length || ib.Length < 4) continue;
-            Raise(IntelligentAutoMixStartReason.WeakLocalRhythm, ref rejection);
-            if (!MixRhythmEvidence.TrySupportedTempo(outGrid, oa, a, a + 3, out double outBpm) ||
-                !MixRhythmEvidence.TrySupportedTempo(inGrid, ia, 0, 3, out double inBpm)) continue;
-            for (int mode = 0; mode < 3; mode++)
+            int to = pass == 0 ? Math.Min(1, lastEntry) : lastEntry;
+            for (int b = 0; b < to; b++)
             {
-                int os = mode == 1 ? 2 : 1, ins = mode == 2 ? 2 : 1;
-                double ratio = (outBpm / os) / (inBpm / ins);
-                Raise(IntelligentAutoMixStartReason.IncompatibleTempo, ref rejection);
-                if (ratio < .8 || ratio > 1.2) continue;
-                // Unit rate remains preferable where it already fits.
-                double speed = Math.Abs(ratio - 1) < .001 ? 1 : ratio;
-                long start = ob[a] - (long)Math.Round(ib[0] / speed);
-                if (start < firstStart || start > lastStart || manual && speed != 1 && start < manualPosition!.Value + Rate / 2) continue;
-                int fade = (int)Math.Min(maximum, total - start);
-                if (fade < Rate || (speed == 1 ? fade : (long)Math.Ceiling(fade * speed + Rate * (1 + speed) / 2)) >= inTotal)
-                    continue;
-                double period = Rate * 60d * os / outBpm;
-                double tolerance = Math.Min(PhaseToleranceFrames, period * .10);
-                int outStop = LowerBound(ob, start + fade), inStop = LowerBound(ib, (long)Math.Ceiling(fade * speed));
-                int outPairs = (outStop - a + os - 1) / os, inPairs = (inStop + ins - 1) / ins;
-                int pairs = Math.Min(outPairs, inPairs);
-                if (pairs < 4 || pairs > MaximumPairs || Math.Abs(outPairs - inPairs) > 1) continue;
-                int ol = a + (pairs - 1) * os, il = (pairs - 1) * ins;
-                if (!MixRhythmEvidence.TrySupportedTempo(outGrid, oa, a, ol, out _) ||
-                    !MixRhythmEvidence.TrySupportedTempo(inGrid, ia, 0, il, out _)) continue;
-                Raise(IntelligentAutoMixStartReason.UnmeteredBoundary, ref rejection);
-                if (ib[0] / speed > period * 1.1 || start + fade - ob[ol] > period * 1.25 ||
-                    fade - ib[il] / speed > period * 1.25 || a - LowerBound(ob, start) > os) continue;
-                Raise(IntelligentAutoMixStartReason.PhaseMismatch, ref rejection);
-                double sum = 0; long peak = 0;
-                for (int j = 0; j < pairs; j++)
+                long entry = pass == 0 ? 0 : ib[b];
+                if (pass == 0 && ib[0] > Math.Min(Rate * 3 / 4, maximum / 3) ||
+                    pass != 0 && entry == 0 || b + 3 >= ib.Length) continue;
+                long firstIncoming = ib[b] - entry;
+                Raise(IntelligentAutoMixStartReason.WeakLocalRhythm, ref rejection);
+                if (!MixRhythmEvidence.TrySupportedTempo(inGrid, ia, b, b + 3, out double inBpm)) continue;
+                for (int a = first; a < last; a++)
                 {
-                    long error = Math.Abs(ob[a + j * os] - start - (long)Math.Round(ib[j * ins] / speed));
-                    sum += error; peak = Math.Max(peak, error);
-                }
-                double mean = sum / pairs;
-                if (peak > tolerance || mean > tolerance * .55) continue;
-                Raise(IntelligentAutoMixStartReason.HarmonyClash, ref rejection);
-                double compatibility = 0; bool clash = false;
-                for (int probe = 0; probe < 3; probe++)
-                {
-                    int j = probe * (pairs - 1) / 2;
-                    long of = ob[a + j * os], inf = ib[j * ins];
-                    var match = MixCompatibilityAnalyzer.Compare(ov, of, iv, inf);
-                    if (match.Harmony is float h)
+                    if (a + 3 >= ob.Length ||
+                        !MixRhythmEvidence.TrySupportedTempo(outGrid, oa, a, a + 3, out double outBpm)) continue;
+                    for (int mode = 0; mode < 3; mode++)
                     {
-                        if (h < .5f) { clash = true; break; }
-                        compatibility += .12 * h;
+                        int os = mode == 1 ? 2 : 1, ins = mode == 2 ? 2 : 1;
+                        double ratio = (outBpm / os) / (inBpm / ins);
+                        Raise(IntelligentAutoMixStartReason.IncompatibleTempo, ref rejection);
+                        if (ratio < .8 || ratio > 1.2) continue;
+                        double speed = Math.Abs(ratio - 1) < .001 ? 1 : ratio;
+                        long start = ob[a] - (long)Math.Round(firstIncoming / speed);
+                        bool prepared = entry != 0 || speed != 1;
+                        if (start < firstStart || start > lastStart ||
+                            manual && prepared && start < manualPosition!.Value + Rate / 2) continue;
+                        int fade = (int)Math.Min(maximum, total - start);
+                        if (fade < Rate || (prepared
+                            ? AdaptiveMixAudio.GetReleaseFrames(inTotal, entry, fade, speed) == 0
+                            : entry + fade >= inTotal)) continue;
+                        double period = Rate * 60d * os / outBpm;
+                        double tolerance = Math.Min(PhaseToleranceFrames, period * .10);
+                        int outStop = LowerBound(ob, start + fade), inStop = LowerBound(ib, entry + (long)Math.Ceiling(fade * speed));
+                        int outPairs = (outStop - a + os - 1) / os, inPairs = (inStop - b + ins - 1) / ins;
+                        int pairs = Math.Min(outPairs, inPairs);
+                        if (pairs < 4 || pairs > MaximumPairs || Math.Abs(outPairs - inPairs) > 1) continue;
+                        int ol = a + (pairs - 1) * os, il = b + (pairs - 1) * ins;
+                        if (!MixRhythmEvidence.TrySupportedTempo(outGrid, oa, a, ol, out _) ||
+                            !MixRhythmEvidence.TrySupportedTempo(inGrid, ia, b, il, out _)) continue;
+                        Raise(IntelligentAutoMixStartReason.UnmeteredBoundary, ref rejection);
+                        if (firstIncoming / speed > period * 1.1 || start + fade - ob[ol] > period * 1.25 ||
+                            fade - (ib[il] - entry) / speed > period * 1.25 || a - LowerBound(ob, start) > os) continue;
+                        Raise(IntelligentAutoMixStartReason.PhaseMismatch, ref rejection);
+                        double sum = 0; long peak = 0;
+                        for (int j = 0; j < pairs; j++)
+                        {
+                            long error = Math.Abs(ob[a + j * os] - start - (long)Math.Round((ib[b + j * ins] - entry) / speed));
+                            sum += error; peak = Math.Max(peak, error);
+                        }
+                        double mean = sum / pairs;
+                        if (peak > tolerance || mean > tolerance * .55) continue;
+                        Raise(IntelligentAutoMixStartReason.HarmonyClash, ref rejection);
+                        double compatibility = 0; bool clash = false;
+                        for (int probe = 0; probe < 3; probe++)
+                        {
+                            int j = probe * (pairs - 1) / 2;
+                            long of = ob[a + j * os], inf = ib[b + j * ins];
+                            var match = MixCompatibilityAnalyzer.Compare(ov, of, iv, inf);
+                            if (match.Harmony is float h)
+                            {
+                                if (h < .5f) { clash = true; break; }
+                                compatibility += .12 * h;
+                            }
+                            if (match.Energy is float energy) compatibility += .08 * energy;
+                            if (match.LocalLoudnessDeltaDb is float db)
+                                compatibility -= .04 * Math.Min(Math.Abs(db) / 12d, 1);
+                            compatibility -= .12 * DenseOverlap(ov.MusicProfile, of, iv.MusicProfile, inf);
+                        }
+                        if (clash) continue;
+                        if (!starts.Contains(start)) starts.Add(start);
+                        double score = 1 - mean / tolerance + compatibility / 3 - .5 * Math.Abs(speed - 1) -
+                            (mode == 0 ? 0 : .03) - .15 * (start - firstStart) / Math.Max(1, lastStart - firstStart)
+                            - .2 * entry / (30d * Rate);
+                        if (best is null || score > best.SelectionScore)
+                        {
+                            best = new(outGrid, inGrid, fade, pairs, mean, score) { OutgoingBpm = outBpm, IncomingBpm = inBpm,
+                                MaximumPhaseErrorFrames = peak, IncomingRate = speed, IncomingStartFrame = entry,
+                                OutgoingStride = os, IncomingStride = ins, Manual = manual, Enhanced = true };
+                            bestStart = start;
+                        }
                     }
-                    if (match.Energy is float energy) compatibility += .08 * energy;
-                    if (match.LocalLoudnessDeltaDb is float db) compatibility -= .04 * Math.Min(Math.Abs(db) / 12d, 1);
-                    compatibility -= .12 * DenseOverlap(ov.MusicProfile, of, iv.MusicProfile, inf);
-                }
-                if (clash) continue;
-                if (!starts.Contains(start)) starts.Add(start);
-                double score = 1 - mean / tolerance + compatibility / 3 - .5 * Math.Abs(speed - 1) -
-                    (mode == 0 ? 0 : .03) - .15 * (start - firstStart) / Math.Max(1, lastStart - firstStart);
-                if (best is null || score > best.SelectionScore)
-                {
-                    best = new(outGrid, inGrid, fade, pairs, mean, score) { OutgoingBpm = outBpm, IncomingBpm = inBpm,
-                        MaximumPhaseErrorFrames = peak, IncomingRate = speed, OutgoingStride = os, IncomingStride = ins,
-                        Manual = manual, Enhanced = true };
-                    bestStart = start;
                 }
             }
         }
@@ -464,6 +483,7 @@ internal static class IntelligentAutoMixPlanner
             ? meter[lo] : null;
     }
 }
+
 
 
 

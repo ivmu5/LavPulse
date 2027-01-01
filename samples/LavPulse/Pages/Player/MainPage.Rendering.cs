@@ -7,7 +7,7 @@ namespace Laveyana.LavPulse;
 public sealed partial class MainPage
 {
     /// <summary>Keeps the cursor and pending transition when playback is paused and resumed.</summary>
-    private async Task PlayAsync(bool restartAtEnd = true)
+    private async Task PlayAsync(bool restartAtEnd = true, CachedTrack? resumedAfterEnd = null)
     {
         if (_closed || _worker is not null || _playback.Snapshot.Current is not { } current)
         {
@@ -41,6 +41,7 @@ public sealed partial class MainPage
         _lastAndroidRoute = null;
         _lastAndroidUnderruns = 0;
 #endif
+        CachedTrack? ended = null;
         try
         {
             // Control-thread admission only; never change the budget from the audio callback.
@@ -48,6 +49,10 @@ public sealed partial class MainPage
             _worker = _playback.RunAsync(output, _settings.FadeInMilliseconds, stop.Token);
             UpdateQueue();
             await _worker;
+            var finished = _playback.Snapshot;
+            if (!stop.IsCancellationRequested && !_pausing && !finished.IsMixing &&
+                finished.Current is { } last && last.Position >= last.Track.Waveform.TotalFrames)
+                ended = last.Track;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -86,8 +91,29 @@ public sealed partial class MainPage
                 UpdatePositions();
                 UpdateQueue();
                 ProcessSystemTrackRequests();
+                if (ended is not null && !ReferenceEquals(ended, resumedAfterEnd)) _ = ContinueAfterNaturalEndAsync(ended);
             }
         }
+    }
+
+    // The successor may finish decoding after the last output frame. Resume
+    // the same queue, not the exhausted track, only if no intervening user action won.
+    private async Task ContinueAfterNaturalEndAsync(CachedTrack ended)
+    {
+        bool StillEnded() => !_closed && !_pausing && _worker is null && _settings.AutoMix &&
+            !_repeatOne && !_recommendations && !_playback.Snapshot.IsMixing &&
+            _playback.Snapshot.Current is { } current && ReferenceEquals(current.Track, ended) &&
+            current.Position >= ended.Waveform.TotalFrames;
+        try
+        {
+            await Task.Yield();
+            if (!StillEnded()) return;
+            if (_selected is null && _queue.Next is { } next && !TrySetSelection(next)) return;
+            if (_selected is { } selected && await ArmAsync(selected) && StillEnded() &&
+                ReferenceEquals(_selected, selected) && ReferenceEquals(_armed, selected))
+                await PlayAsync(restartAtEnd: false, resumedAfterEnd: ended);
+        }
+        catch (Exception ex) { RecordDiagnosticFailure("audio.queue.continue", ex); }
     }
 
     /// <summary>Suspends player visuals and FFT while keeping playback and queue advancement active.</summary>
@@ -265,5 +291,6 @@ public sealed partial class MainPage
         UpdateTransport();
     }
 }
+
 
 

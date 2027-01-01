@@ -32,6 +32,7 @@ COLUMNS_V2 = COLUMNS + COMPLETION_COLUMNS
 EXTENDED_COLUMNS = ("manual", "enhanced", "plannedStartFrame", "plannedIncomingRate",
                     "plannedOutgoingStride", "plannedIncomingStride", "appliedIncomingRate", "preparedAudioReady")
 COLUMNS_V3 = COLUMNS_V2 + EXTENDED_COLUMNS
+COLUMNS_V4 = COLUMNS_V3 + ("plannedIncomingStartFrame",)
 
 def require(condition, message):
     if not condition:
@@ -89,6 +90,10 @@ def check_row(row, rate, max_block_frames=None):
     extended = "manual" in row
     manual = boolean(row["manual"]) if extended else False
     enhanced = boolean(row["enhanced"]) if extended else False
+    entry = nonnegative(row["plannedIncomingStartFrame"]) if row.get("plannedIncomingStartFrame") else 0
+    if "plannedIncomingStartFrame" in row:
+        require(bool(row["plannedIncomingStartFrame"]) == has_plan and entry <= 30 * rate and
+                (entry == 0 or enhanced), "invalid planned incoming entry")
     if extended:
         applied = finite(row["appliedIncomingRate"])
         prepared = boolean(row["preparedAudioReady"])
@@ -136,7 +141,7 @@ def check_row(row, rate, max_block_frames=None):
         require(0 <= mean <= peak and peak <= tolerance + 1e-9 and mean <= tolerance * .55 + 1e-9,
                 "stored phase evidence exceeds alignment gate")
         if reason == "Aligned":
-            require(speed == 1 and incoming_start == 0 and actual == fade and
+            require(speed == 1 and incoming_start == entry and actual == fade and
                     (outgoing_start == planned_start and abs(applied - planned_rate) <= 1e-9 if enhanced
                      else outgoing_total - outgoing_start == fade),
                     "aligned decision did not execute its exact planned geometry" if enhanced else "aligned decision did not execute its exact planned tail")
@@ -203,11 +208,11 @@ def audit(archive):
     inventory = {item["path"]: item for item in manifest["entries"]}
     config = json.loads(read_entry(archive, "configuration.json", 64 * 1024, inventory))
     schema = config.get(PREFIX + "TraceSchema")
-    require(schema in ("1", "2", "3"), "unsupported or absent automix trace schema")
+    require(schema in ("1", "2", "3", "4"), "unsupported or absent automix trace schema")
     require(config.get(PREFIX + "CountsScope") == "exporting-playback-session-lifetime", "ambiguous counter scope")
     rate = nonnegative(config["sampleRateHz"])
     require(rate > 0, "invalid sample rate")
-    max_block_frames = nonnegative(config["maxBlockFrames"]) if schema in ("2", "3") else None
+    max_block_frames = nonnegative(config["maxBlockFrames"]) if schema in ("2", "3", "4") else None
     require(max_block_frames is None or 0 < max_block_frames <= rate, "invalid render block bound")
     aligned = nonnegative(config[PREFIX + "AlignedStarted"])
     fallback = nonnegative(config[PREFIX + "FallbackStarted"])
@@ -225,7 +230,7 @@ def audit(archive):
         require(retained > 0, "unexpected trace for empty history")
         data = read_entry(archive, TRACE, 64 * 1024, inventory)
         reader = csv.DictReader(io.StringIO(data.decode("utf-8")))
-        require(tuple(reader.fieldnames or ()) == (COLUMNS_V3 if schema == "3" else COLUMNS_V2 if schema == "2" else COLUMNS),
+        require(tuple(reader.fieldnames or ()) == (COLUMNS_V4 if schema == "4" else COLUMNS_V3 if schema == "3" else COLUMNS_V2 if schema == "2" else COLUMNS),
                 "unexpected trace columns")
         last_start, last_age, count = 0, math.inf, 0
         for row in reader:
@@ -251,9 +256,9 @@ def audit(archive):
         "retainedTraceRows": retained,
         "auditedTraceRows": sum(visible.values()),
         "tracePresent": TRACE in archive.namelist(),
-        "completionEvidenceAvailable": schema in ("2", "3") and bool(visible),
+        "completionEvidenceAvailable": schema in ("2", "3", "4") and bool(visible),
         "windowSummariesScope": "audited retained starts and observed queue promotions only; not lifetime completion counters",
-        "windowSummaries": [summarize_window(window, rows, rate, schema in ("2", "3"))
+        "windowSummaries": [summarize_window(window, rows, rate, schema in ("2", "3", "4"))
                             for window, rows in sorted(by_window.items())],
         "scope": "numeric start and queue promotion evidence only; not full plan reconstruction, native output, PCM reconstruction, or perceptual verification",
     }
@@ -261,7 +266,7 @@ def audit(archive):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", help="LavPulse diagnostics ZIP exported with trace schema 1 or 2")
+    parser.add_argument("archive", help="LavPulse diagnostics ZIP exported with trace schema 1–4")
     args = parser.parse_args()
     try:
         with zipfile.ZipFile(args.archive) as source:
@@ -273,4 +278,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

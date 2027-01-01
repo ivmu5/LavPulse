@@ -79,16 +79,12 @@ public sealed partial class PlayerSettingsPanel
             _settings.CrossfadeMilliseconds, value => _settings = _settings with { CrossfadeMilliseconds = value });
         var intelligentAutoMix = Toggle("Интеллектуальный автомикс", _settings.IntelligentAutoMix,
             value => _settings = _settings with { IntelligentAutoMix = value });
-        intelligentAutoMix.IsEnabled = _settings.AutoMix;
-        var autoMix = Toggle("Автомикс", _settings.AutoMix, value =>
-        {
-            _settings = _settings with { AutoMix = value };
-            intelligentAutoMix.IsEnabled = value;
-        });
-        var transitionHint = MixerStyle.Label("Эксперимент: подбирает точку сведения, учитывает половинный и двойной темп, " +
-            "при необходимости подстраивает входящий темп (80–120%) с сохранением высоты звука. " +
-            "Ручной переход может ожидать подходящий удар до 1 с. При недостаточных данных используется обычный кроссфейд.",
-            11, MixerColor.Muted);
+        var autoMix = Toggle("Автоматический переход в конце", _settings.AutoMix,
+            value => _settings = _settings with { AutoMix = value });
+        var transitionHint = MixerStyle.Label("При автоматическом или ручном переходе подбирает входной удар, " +
+            "при необходимости пропускает часть вступления и подстраивает темп только следующего трека (80–120%). " +
+            "После сведения плавно возвращает его исходный BPM, сохраняя высоту звука. " +
+            "При недостаточных данных используется обычный кроссфейд.", 11, MixerColor.Muted);
         var normalize = Toggle("Выравнивать громкость треков (LUFS)", _settings.NormalizeLoudness,
             value => _settings = _settings with { NormalizeLoudness = value });
         var loudnessHint = MixerStyle.Label("Цель −14 LUFS, усиление не более 6 дБ. " +
@@ -453,5 +449,6 @@ public sealed partial class PlayerSettingsPanel
             ControlRow("Яркость по уровню сигнала", adaptive), brightnessOptions);
     }
 }
+
 
 
