@@ -79,11 +79,13 @@ public sealed partial class PlayerSettingsPanel
             _settings.CrossfadeMilliseconds, value => _settings = _settings with { CrossfadeMilliseconds = value });
         var intelligentAutoMix = Toggle("Интеллектуальный автомикс", _settings.IntelligentAutoMix,
             value => _settings = _settings with { IntelligentAutoMix = value });
+        var masterTempo = Toggle("Общий BPM DJ-сета", _settings.ContinuousMasterTempo,
+            value => _settings = _settings with { ContinuousMasterTempo = value });
         var autoMix = Toggle("Автоматический переход в конце", _settings.AutoMix,
             value => _settings = _settings with { AutoMix = value });
         var transitionHint = MixerStyle.Label("При автоматическом или ручном переходе подбирает входной удар, " +
             "при необходимости пропускает часть вступления и подстраивает темп только следующего трека (80–120%). " +
-            "После сведения плавно возвращает его исходный BPM, сохраняя высоту звука. " +
+            "Общий BPM сохраняет темп между треками и плавно корректирует большие отклонения; без этой настройки темп возвращается к исходному. " +
             "При недостаточных данных используется обычный кроссфейд.", 11, MixerColor.Muted);
         var normalize = Toggle("Выравнивать громкость треков (LUFS)", _settings.NormalizeLoudness,
             value => _settings = _settings with { NormalizeLoudness = value });
@@ -95,7 +97,7 @@ public sealed partial class PlayerSettingsPanel
             Children =
             {
                 Section("Плавное воспроизведение", Pair(fadeIn.Row, fadeOut.Row)),
-                Section("Переход между треками", autoMix, crossfade.Row, intelligentAutoMix, transitionHint),
+                Section("Переход между треками", autoMix, crossfade.Row, intelligentAutoMix, masterTempo, transitionHint),
                 Section("Громкость", normalize, loudnessHint)
             }
         };
@@ -449,6 +451,7 @@ public sealed partial class PlayerSettingsPanel
             ControlRow("Яркость по уровню сигнала", adaptive), brightnessOptions);
     }
 }
+
 
 
 

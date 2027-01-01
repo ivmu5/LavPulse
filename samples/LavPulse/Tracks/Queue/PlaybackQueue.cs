@@ -71,6 +71,14 @@ internal sealed class PlaybackQueue
         _detachedIndex = _members.Contains(file) ? null : _detachedIndex ?? 0;
     }
 
+    /// <summary>Advances a recommendation without inserting or reordering ordinary queue entries.</summary>
+    public void SetRecommendedCurrent(TrackFile file)
+    {
+        int boundary = NextIndex;
+        Current = file;
+        _detachedIndex = _members.Contains(file) ? null : Math.Clamp(boundary, 0, _tracks.Count);
+    }
+
     public bool IsBeforeCurrent(TrackFile file)
     {
         int index = _tracks.IndexOf(file);

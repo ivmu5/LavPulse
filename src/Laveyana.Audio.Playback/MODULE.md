@@ -78,3 +78,25 @@ The status and schema-3/4 trace expose preparation, manual starts, metric stride
 planned and actual nonzero incoming entry,
 planned/applied incoming rate and actual execution. Device listening is required
 before considering the experimental algorithm production-quality.
+
+
+## Continuous master tempo (opt-in)
+
+`SetMasterTempoEnabled` keeps a successful intelligent incoming tempo after
+promotion. A correction within twelve percent is retained for the session;
+larger changes converge toward native tempo at one percentage point of rate
+per second. The next tail is planned in output-frame coordinates using the
+settled outgoing rate, including existing half-/double-time evidence.
+Unsupported rhythm, unsettled rate or missing prepared PCM still takes the
+ordinary native-rate fallback (the shared target then reseeds). No claim of
+alignment is made for those transitions.
+
+The prepared overlap ends on a native PCM boundary without the old release.
+A bounded stereo WSOLA stream (40 ms grains, 20 ms hop) then maintains the
+rate with no interpolation-induced pitch shift. Buffers belong to the voice;
+the native reader supplies sequential source samples and the public cursor
+reports the nominal audible position rather than its look-ahead. Render work
+is bounded, and unavailable prefetched samples never cause a synchronous wait.
+The nominal clock is not a sample-accurate perceptual beat guarantee. The
+rate is local-region-based, not continuous variable-beat-grid warping.
+Device listening and real-time performance validation remain required.

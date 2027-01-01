@@ -75,6 +75,9 @@ public sealed partial class MainPage
             {
                 Interlocked.Exchange(ref _mixRhythmRefreshPending, 0);
                 if (!_closed && _windowVisible) _view.RefreshMixRhythm();
+                if (!_closed && _recommendations && _shownCurrent is { } playing &&
+                    !ReferenceEquals(_recommendationRhythm, playing.EffectiveRhythm))
+                    _ = EnsureRecommendationsAsync();
             })) return;
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -167,4 +170,5 @@ public sealed partial class MainPage
         }
     }
 }
+
 

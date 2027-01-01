@@ -42,6 +42,11 @@ public sealed class QueuePlaybackSession : IDisposable
     public IntelligentAutoMixPreview? MixPreview => _queue.MixPreview;
     public IntelligentMixStatus MixStatus => _queue.MixStatus;
 
+    /// <summary>Current shared tempo policy and observed deck rate.</summary>
+    public MasterTempoStatus MasterTempo => _queue.MasterTempo;
+
+    public void SetMasterTempoEnabled(bool enabled) => _queue.SetMasterTempoEnabled(enabled);
+
     /// <summary>Closes retired readers on the control thread before evicting PCM files.</summary>
     public void ReleaseRetiredReaders() => _queue.DrainRetired();
     /// <summary>Presentation-time snapshot; use for drawing only, never for audio transport decisions.</summary>
@@ -206,6 +211,7 @@ public sealed class QueuePlaybackSession : IDisposable
 
 /// <summary>Output frames with source PCM, frames filled with silence, and shortfall chunks.</summary>
 public readonly record struct PcmPrefetchStatistics(long SourceFrames, long SilenceFrames, long StarvedReads);
+
 
 
 

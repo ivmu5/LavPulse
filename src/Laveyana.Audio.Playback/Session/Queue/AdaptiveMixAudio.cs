@@ -55,7 +55,7 @@ internal sealed class AdaptiveMixAudio
     /// <summary>Reads only the required head of the original PCM cache.
     /// Must run outside the audio render owner. Unsupported or unavailable
     /// preparation returns null; never modify the original cache.</summary>
-    internal static AdaptiveMixAudio? TryPrepare(CachedTrack incoming, int outputFadeFrames, double incomingRate, long entry = 0, CancellationToken cancellation = default)
+    internal static AdaptiveMixAudio? TryPrepare(CachedTrack incoming, int outputFadeFrames, double incomingRate, long entry = 0, CancellationToken cancellation = default, bool retainTempo = false)
     {
         if (cancellation.IsCancellationRequested || !double.IsFinite(incomingRate) || incomingRate < .8 || incomingRate > 1.2 ||
             outputFadeFrames < Rate || outputFadeFrames > 12 * Rate || entry < 0)
@@ -63,6 +63,7 @@ internal sealed class AdaptiveMixAudio
 
         int releaseFrames = GetReleaseFrames(incoming.Waveform.TotalFrames, entry, outputFadeFrames, incomingRate);
         if (releaseFrames == 0) return null;
+        if (retainTempo) releaseFrames = 0;
         int outputFrames = outputFadeFrames + releaseFrames;
         long sourceEnd = Map(outputFrames, outputFadeFrames, incomingRate, releaseFrames);
         if (entry + sourceEnd + 1 > incoming.Waveform.TotalFrames || sourceEnd <= Grain)
@@ -174,3 +175,4 @@ internal sealed class AdaptiveMixAudio
         for (int i = 0; i < frames * Channels; i++) output[o + i] = source[s + i] / 32768f;
     }
 }
+

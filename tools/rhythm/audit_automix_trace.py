@@ -33,6 +33,7 @@ EXTENDED_COLUMNS = ("manual", "enhanced", "plannedStartFrame", "plannedIncomingR
                     "plannedOutgoingStride", "plannedIncomingStride", "appliedIncomingRate", "preparedAudioReady")
 COLUMNS_V3 = COLUMNS_V2 + EXTENDED_COLUMNS
 COLUMNS_V4 = COLUMNS_V3 + ("plannedIncomingStartFrame",)
+COLUMNS_V5 = COLUMNS_V4 + ("masterTempo", "plannedOutgoingRate")
 
 def require(condition, message):
     if not condition:
@@ -84,9 +85,15 @@ def check_row(row, rate, max_block_frames=None):
             and .75 <= speed <= 1.25, "invalid actual transition geometry")
     require(actual == 0 or actual >= 2, "one-frame promotion should have no actual overlap")
     # At unity rate, output overlap cannot consume more than the remaining source frames.
-    require(speed != 1 or actual <= outgoing_total - outgoing_start,
+    require(speed != 1 or actual <= outgoing_total - outgoing_start + (1 if row.get("masterTempo") == "True" else 0),
             "actual overlap exceeds outgoing tail at unity speed")
     has_plan = bool(row["plannedFadeFrames"])
+    master = boolean(row["masterTempo"]) if "masterTempo" in row else False
+    outgoing_rate = finite(row["plannedOutgoingRate"]) if row.get("plannedOutgoingRate") else 1
+    if "plannedOutgoingRate" in row:
+        require(bool(row["plannedOutgoingRate"]) == has_plan and .8 <= outgoing_rate <= 1.2,
+                "invalid planned outgoing rate")
+        require(master or outgoing_rate == 1, "non-native outgoing rate without master tempo")
     extended = "manual" in row
     manual = boolean(row["manual"]) if extended else False
     enhanced = boolean(row["enhanced"]) if extended else False
@@ -130,27 +137,38 @@ def check_row(row, rate, max_block_frames=None):
             planned_start = nonnegative(row["plannedStartFrame"])
             require((os, ins) in ((1, 1), (2, 1), (1, 2)) and .8 <= planned_rate <= 1.2,
                     "invalid extended tempo/metric geometry")
-            require(abs((out_bpm / os) / (in_bpm / ins) - planned_rate) <= .001 + 1e-12,
+            require(abs((out_bpm * outgoing_rate / os) / (in_bpm / ins) - planned_rate) <= .001 + 1e-12,
                     "planned incoming rate does not match local tempo")
-            require(planned_start + fade <= outgoing_total and (manual or planned_start + fade == outgoing_total),
-                    "extended boundary exceeds source")
-            tolerance = min(rate * 35 // 1000, rate * 60 * os / out_bpm * .10)
+            if master:
+                available_frames = math.ceil((outgoing_total - planned_start) / outgoing_rate - 1e-9)
+                require(planned_start <= outgoing_total and fade <= available_frames and (manual or fade == available_frames),
+                        "master boundary exceeds source")
+            else:
+                require(planned_start + fade <= outgoing_total and (manual or planned_start + fade == outgoing_total),
+                        "extended boundary exceeds source")
+            tolerance = min(rate * 35 // 1000, rate * 60 * os / (out_bpm * outgoing_rate) * .10)
         else:
             require(abs(out_bpm / in_bpm - 1) <= .035 + 1e-12, "planned tempo difference exceeds gate")
             tolerance = min(rate * 35 // 1000, rate * 60 / in_bpm * .10)
         require(0 <= mean <= peak and peak <= tolerance + 1e-9 and mean <= tolerance * .55 + 1e-9,
                 "stored phase evidence exceeds alignment gate")
         if reason == "Aligned":
-            require(speed == 1 and incoming_start == entry and actual == fade and
-                    (outgoing_start == planned_start and abs(applied - planned_rate) <= 1e-9 if enhanced
-                     else outgoing_total - outgoing_start == fade),
-                    "aligned decision did not execute its exact planned geometry" if enhanced else "aligned decision did not execute its exact planned tail")
+            if master:
+                require(enhanced and abs(speed - outgoing_rate) < .001 + 1e-12 and
+                        incoming_start == entry and actual == fade and abs(outgoing_start - planned_start) <= 1 and
+                        abs(applied - planned_rate) <= 1e-9,
+                        "aligned master transition did not execute its planned geometry")
+            else:
+                require(speed == 1 and incoming_start == entry and actual == fade and
+                        (outgoing_start == planned_start and abs(applied - planned_rate) <= 1e-9 if enhanced
+                         else outgoing_total - outgoing_start == fade),
+                        "aligned decision did not execute its exact planned geometry" if enhanced else "aligned decision did not execute its exact planned tail")
         if reason in ("MissedBoundary", "SuccessorNotReadyAtBoundary"):
             require((outgoing_start > planned_start if enhanced else outgoing_total - outgoing_start < fade) and
                     waited == (reason == "SuccessorNotReadyAtBoundary"),
                     "missed boundary has contradictory timing/readiness evidence")
     if reason == "SpeedChanged":
-        require(speed != 1, "speed fallback did not change speed")
+        require(speed != 1 or master, "speed fallback did not change speed")
     if max_block_frames is not None:
         replaced, reads = (row[column] for column in COMPLETION_COLUMNS)
         require(bool(replaced) == bool(reads), "partial completion evidence")
@@ -208,11 +226,11 @@ def audit(archive):
     inventory = {item["path"]: item for item in manifest["entries"]}
     config = json.loads(read_entry(archive, "configuration.json", 64 * 1024, inventory))
     schema = config.get(PREFIX + "TraceSchema")
-    require(schema in ("1", "2", "3", "4"), "unsupported or absent automix trace schema")
+    require(schema in ("1", "2", "3", "4", "5"), "unsupported or absent automix trace schema")
     require(config.get(PREFIX + "CountsScope") == "exporting-playback-session-lifetime", "ambiguous counter scope")
     rate = nonnegative(config["sampleRateHz"])
     require(rate > 0, "invalid sample rate")
-    max_block_frames = nonnegative(config["maxBlockFrames"]) if schema in ("2", "3", "4") else None
+    max_block_frames = nonnegative(config["maxBlockFrames"]) if schema in ("2", "3", "4", "5") else None
     require(max_block_frames is None or 0 < max_block_frames <= rate, "invalid render block bound")
     aligned = nonnegative(config[PREFIX + "AlignedStarted"])
     fallback = nonnegative(config[PREFIX + "FallbackStarted"])
@@ -230,7 +248,7 @@ def audit(archive):
         require(retained > 0, "unexpected trace for empty history")
         data = read_entry(archive, TRACE, 64 * 1024, inventory)
         reader = csv.DictReader(io.StringIO(data.decode("utf-8")))
-        require(tuple(reader.fieldnames or ()) == (COLUMNS_V4 if schema == "4" else COLUMNS_V3 if schema == "3" else COLUMNS_V2 if schema == "2" else COLUMNS),
+        require(tuple(reader.fieldnames or ()) == (COLUMNS_V5 if schema == "5" else COLUMNS_V4 if schema == "4" else COLUMNS_V3 if schema == "3" else COLUMNS_V2 if schema == "2" else COLUMNS),
                 "unexpected trace columns")
         last_start, last_age, count = 0, math.inf, 0
         for row in reader:
@@ -256,9 +274,9 @@ def audit(archive):
         "retainedTraceRows": retained,
         "auditedTraceRows": sum(visible.values()),
         "tracePresent": TRACE in archive.namelist(),
-        "completionEvidenceAvailable": schema in ("2", "3", "4") and bool(visible),
+        "completionEvidenceAvailable": schema in ("2", "3", "4", "5") and bool(visible),
         "windowSummariesScope": "audited retained starts and observed queue promotions only; not lifetime completion counters",
-        "windowSummaries": [summarize_window(window, rows, rate, schema in ("2", "3", "4"))
+        "windowSummaries": [summarize_window(window, rows, rate, schema in ("2", "3", "4", "5"))
                             for window, rows in sorted(by_window.items())],
         "scope": "numeric start and queue promotion evidence only; not full plan reconstruction, native output, PCM reconstruction, or perceptual verification",
     }
@@ -266,7 +284,7 @@ def audit(archive):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", help="LavPulse diagnostics ZIP exported with trace schema 1–4")
+    parser.add_argument("archive", help="LavPulse diagnostics ZIP exported with trace schema 1–5")
     args = parser.parse_args()
     try:
         with zipfile.ZipFile(args.archive) as source:
@@ -278,5 +296,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 

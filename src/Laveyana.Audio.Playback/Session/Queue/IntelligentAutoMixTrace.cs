@@ -52,6 +52,8 @@ public readonly record struct IntelligentAutoMixStart(
     public long? PlannedStartFrame { get; init; }
     public long? PlannedIncomingStartFrame { get; init; }
     public double? PlannedIncomingRate { get; init; }
+    public double? PlannedOutgoingRate { get; init; }
+    public bool MasterTempo { get; init; }
     public int? PlannedOutgoingStride { get; init; }
     public int? PlannedIncomingStride { get; init; }
     public double AppliedIncomingRate { get; init; }
@@ -91,7 +93,7 @@ internal sealed class IntelligentAutoMixTrace
     internal long Record(IntelligentAutoMixStartReason reason, int configuredFrames, int actualFrames,
         long outgoingTotalFrames, long outgoingStartFrame, long incomingStartFrame, double speed,
         bool waitedForAlignedSuccessor, IntelligentAutoMixPlan? plan, bool outgoingAccepted, bool incomingAccepted,
-        bool manual = false, double appliedIncomingRate = 1, bool preparedAudioReady = true)
+        bool manual = false, double appliedIncomingRate = 1, bool preparedAudioReady = true, bool masterTempo = false)
     {
         long stamp = Interlocked.Increment(ref _stamp);
         try
@@ -109,7 +111,8 @@ internal sealed class IntelligentAutoMixTrace
                 plan?.OutgoingBpm, plan?.IncomingBpm, plan?.SelectionScore,
                 plan is null ? null : outgoingAccepted, plan is null ? null : incomingAccepted)
             {
-                Manual = manual, Enhanced = plan?.Enhanced == true,
+                Manual = manual, Enhanced = plan?.Enhanced == true, MasterTempo = masterTempo,
+                PlannedOutgoingRate = plan?.OutgoingRate,
                 PlannedStartFrame = plan?.Preview?.SelectedStartFrame, PlannedIncomingRate = plan?.IncomingRate,
                 PlannedIncomingStartFrame = plan?.IncomingStartFrame,
                 PlannedOutgoingStride = plan?.OutgoingStride, PlannedIncomingStride = plan?.IncomingStride,
@@ -179,5 +182,6 @@ internal sealed class IntelligentAutoMixTrace
         }
     }
 }
+
 
 

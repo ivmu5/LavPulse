@@ -8,9 +8,11 @@ public sealed partial class MainPage
     private void UpdateQueue()
     {
         UpdateQueueAnalysis();
+        RecordRecommendationPreparation();
         if (IsPlayerVisible)
         {
             _view.ShowQueue(_queue.CaptureTracks(), _queue.Current, _queue.PlayedCount, ReadQueueItem);
+            _view.ShowRecommendations(_recommendationFiles, _recommendationMessage, ReadRecommendationItem);
         }
         UpdateTransport();
     }
@@ -48,8 +50,9 @@ public sealed partial class MainPage
             bool idle = !_closed && !IsTransitioning(snapshot) && !IsStopping;
             _view.SetTransport(!_closed && snapshot.Current.HasValue && !IsStopping,
                 _worker is not null && _stop?.IsCancellationRequested == false,
-                idle && !_recommendations && _selected is not null, idle && snapshot.Current.HasValue, _settings.AutoMix);
+                idle && _selected is not null, idle && snapshot.Current.HasValue, _settings.AutoMix);
             _view.SetRepeatOne(_repeatOne);
+            _view.SetMasterTempo(_playback.MasterTempo);
             UpdateMixPreview();
         }
         UpdateSystemPlayback(snapshot.Current, updateCommands: true);
@@ -118,6 +121,7 @@ public sealed partial class MainPage
         Finish(() => _lifetime.Cancel());
         Finish(CloseOperationNotifications);
         Finish(_view.ClearNotifications);
+        Finish(CancelRecommendationSearch);
         Finish(() => SetSelection(null, null));
         Finish(_positions.Stop);
         Finish(_view.ResetAnimations);
@@ -129,7 +133,7 @@ public sealed partial class MainPage
 #endif
             _worker ?? Task.CompletedTask, _coverAnimation ?? Task.CompletedTask, _analysisWorker,
             _restoreQueue ?? Task.CompletedTask, AwaitImportSavesAsync(), _pendingBeatWrites, _libraryNotificationScan,
-            _computePressureWorker, _archivePackingWorker, _visualDelaySample
+            _computePressureWorker, _archivePackingWorker, _visualDelaySample, _recommendationWorker
 #if WINDOWS
             , _reportExportWorker
 #endif
@@ -172,4 +176,5 @@ public sealed partial class MainPage
         if (failures.Count != 0) throw new AggregateException("Player window shutdown reported failures.", failures);
     }
 }
+
 

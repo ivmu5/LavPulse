@@ -189,6 +189,16 @@ internal sealed class TrackReportStore(string filePath)
             : machineAvailable;
     }
 
+    internal async Task<TrackBeatGrid?> ReadRecommendationGridAsync(string id, TrackWaveform waveform,
+        CancellationToken token)
+    {
+        if (!IsValidId(id)) return null;
+        var report = await ReadTrackAsync(id, token).ConfigureAwait(false);
+        var grid = AdaptiveGridAnalyzer.GetDisplayGrid(waveform, report?.AcceptedGrid,
+            report is { AcceptedGridRevision: > 0 });
+        return grid is not null && CachedTrack.CanUseRhythm(grid, waveform.TotalFrames) ? grid : null;
+    }
+
     public async Task SetAdaptiveGridEnabledAsync(string id, bool enabled, CancellationToken token)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -342,5 +352,6 @@ internal sealed class TrackReportStore(string filePath)
         }
     }
 }
+
 
 

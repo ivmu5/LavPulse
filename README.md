@@ -15,7 +15,7 @@ For player transitions, text roles and diagnostics, see [UI responsiveness](docs
 - Inspect the waveform, estimated BPM/key, beat and transient markers while listening; choose the overview or progress bar and scrub with a cancelable preview.
 - Customize the master EQ, loudness normalization, spectrum, display cadence and themes; export diagnostic reports when a rhythm estimate is wrong.
 
-The current player has two decks. Recommendation, beat-matched time stretching and automatic harmonic track selection are not implemented. See the platform-specific installation notes below.
+The current player has two decks, local rhythm-aware track recommendations and optional shared DJ-set tempo with pitch-preserving stretch. See the platform-specific installation notes below.
 
 ## Adaptive panel layout
 
@@ -82,7 +82,7 @@ Default swipes: left-to-right adds to the queue in the library and moves a queue
 
 The current track is brought to the top after a track change if the queue has been idle for ten seconds. In the editor it is centered where possible. Selecting another track changes the playback/history boundary, not the order of the list. On Windows, Back/Forward mouse buttons navigate between player panels; F11 toggles fullscreen; the centered section title remains visible independently of the shared caption auto-hide.
 
-The Recommendations tab is reserved for future recommendations; it is not a working streaming or AI recommendation service.
+The Recommendations tab assesses already analyzed local tracks against the actual transition planner, shows up to three candidates, preloads their PCM and selects the best candidate by default. Tap a different candidate to arm it; Next or automatic advance starts the mix. It does not reorder the ordinary queue or use streaming services. The bounded library scan prioritizes fresh tracks and rotates through large collections. The shared BPM option holds small tempo corrections and gradually converges larger corrections; unsupported pairs use a normal crossfade.
 
 ## Media library and storage
 
@@ -244,7 +244,7 @@ dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release -- --rhythm
 
 The first command runs the deterministic console suite (not xUnit/NUnit); the second replays saved numerical rhythm evidence and compares annotated excerpts. Test fixtures cover decoders, PCM clipping, mixing, repeat/seek, EQ, spectrum, cancellation, cache retention, queue limits, analysis profiles, rhythmic gaps, loudness and key detection. Real-device playback, gestures, OS integration, audio timing and accuracy on real music require separate checks. Report replays are not a substitute for decoding the original audio, and manual taps may be sparse or subdivisions.
 
-Current limits: two decks, one stereo master output, no streaming providers, no recommendation engine, no beat-matched time stretching/pitch locking, no automatic harmonic selection, no guaranteed low-latency disk access. The API supports pitch-changing rate resampling, but playback speed has been removed from the current player UI. Some features and accepted formats depend on system codecs. Cached analysis can be wrong; use diagnostics and rescan as needed.
+Current limits: two decks, one stereo master output, no streaming providers, bounded local recommendation and pitch-preserving tempo ranges (not arbitrary variable-tempo alignment), no guaranteed low-latency disk access. The API supports pitch-changing rate resampling, but playback speed has been removed from the current player UI. Some features and accepted formats depend on system codecs. Cached analysis can be wrong; use diagnostics and rescan as needed.
 
 The [100-pass audit ledger](docs/audit-next.md) records focused cumulative source reviews, their changes and verification limits. Added regression source includes a fixed-seed 512-step transport scenario, 16 repeated output runs, malformed inputs, cancellation, ownership and cache recovery checks. Run the console suite and all platform builds on the exact candidate commit before relying on these changes; the ledger is not proof of a passing build or measured performance. For device acceptance, check multi-hour playback and FPS, background/resume, audio interruptions, cache recovery and representative annotated tracks. Do not equate FPS settings with measured frame rates.
 
@@ -358,4 +358,5 @@ Radial analysis feedback uses a single 11 DIP label size in both rings, word-wra
 Returning to the transparent feedback center retracts the active fan and highlights the cancellation target; clicking or releasing there cancels in both modes. A quick thumb click outside the open menu still records overall feedback. The active reason and its children share an accent, with a brighter selected child and a subtle connector. On Android, deck transitions use fixed-slot fades and translations rather than animated native clipping; track and cursor data are bound before a hidden deck becomes visible. Transition milestones are logged under `LavPulse.Deck`.
 
 On Windows, optional deck timing and draw milestones use the `LavPulse-PlaybackUI` event provider. Unhandled managed failures have a bounded local log. [Playback and native crash diagnostics](tools/runtime-diagnostics/README.md)
+
 

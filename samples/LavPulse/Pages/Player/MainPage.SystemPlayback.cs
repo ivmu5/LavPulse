@@ -48,10 +48,11 @@ public sealed partial class MainPage
     {
         if (_closed || track is not { } current) return;
         bool playing = overridePlaying ?? (_worker is not null && !_pausing && !(_stop?.IsCancellationRequested ?? false));
-        bool playbackChanged = _lastSystemState is not { } last || !ReferenceEquals(last.Track, current.Track) ||
-            last.Playing != playing || last.Speed != current.Speed ||
-            (_worker is null && last.PositionFrames != current.Position);
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool playbackChanged = _lastSystemState is not { } last || !ReferenceEquals(last.Track, current.Track) ||
+            last.Playing != playing || (_worker is null && last.PositionFrames != current.Position) ||
+            Math.Abs(last.Speed - current.Speed) >= .005 &&
+            System.Diagnostics.Stopwatch.GetElapsedTime(_lastSystemUpdate, now).TotalMilliseconds >= 250;
 #if WINDOWS
         // Windows SMTC extrapolates the position itself; avoid expensive COM calls every frame.
         const int reportingIntervalMilliseconds = 5000;
@@ -63,7 +64,7 @@ public sealed partial class MainPage
         bool publish = force || playbackChanged || positionDue;
         if (!publish && !updateCommands) return;
 
-        bool canNext = !_recommendations && (_selected is not null || _queue.Next is not null);
+        bool canNext = _selected is not null || !_recommendations && _queue.Next is not null;
         if (!publish && _lastSystemState?.CanNext == canNext) return;
 
         var state = new SystemPlaybackState(current.Track, current.Position, playing, canNext, true, current.Speed);

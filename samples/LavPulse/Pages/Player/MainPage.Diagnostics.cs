@@ -123,6 +123,17 @@ public sealed partial class MainPage
 
     private void OnDiagnosticAnalysisCompleted(TrackFile file, TrackWaveform waveform, TrackAnalysisRun run)
     {
+        // An empty recommendation feed can become usable after a library scan.
+        if (_recommendations && !_closed) Dispatcher.Dispatch(() =>
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (!_closed && _recommendations && _recommended.Length == 0 && _recommendationRequest is null &&
+                (_lastRecommendationRefresh == 0 || Stopwatch.GetElapsedTime(_lastRecommendationRefresh, now).TotalSeconds >= 10))
+            {
+                _lastRecommendationRefresh = now;
+                _ = EnsureRecommendationsAsync(force: true);
+            }
+        });
         if (!_diagnostics.IsEnabled(DiagnosticCategory.Analysis)) return;
         string? track = DiagnosticTrackKey(file);
         Guid operation = Guid.NewGuid();
@@ -341,6 +352,8 @@ public sealed partial class MainPage
             ["intelligentAutoMixEnabled"] = _settings.AutoMix && _settings.IntelligentAutoMix ? 1 : 0,
             ["intelligentAutoMixEnhancedEnabled"] = _settings.AutoMix && _settings.IntelligentAutoMix ? 1 : 0,
             ["intelligentManualMixEnabled"] = _settings.IntelligentAutoMix ? 1 : 0,
+            ["continuousMasterTempo"] = _settings.ContinuousMasterTempo ? 1 : 0,
+            ["recommendationMode"] = _recommendations ? 1 : 0, ["recommendationCount"] = _recommendationFiles.Length,
             ["intelligentAutoMixAlignedStarted"] = transitions.AlignedStarted,
             ["intelligentAutoMixFallbackStarted"] = transitions.FallbackStarted
         });
@@ -501,6 +514,12 @@ public sealed partial class MainPage
             ["intelligentAutoMixEnabled"] = (_settings.AutoMix && _settings.IntelligentAutoMix).ToString(),
             ["intelligentAutoMixEnhancedEnabled"] = (_settings.AutoMix && _settings.IntelligentAutoMix).ToString(),
             ["intelligentManualMixEnabled"] = _settings.IntelligentAutoMix.ToString(),
+            ["continuousMasterTempo"] = _settings.ContinuousMasterTempo.ToString(),
+            ["masterTempoEnabled"] = _playback.MasterTempo.Enabled.ToString(),
+            ["masterTempoTargetBpm"] = _playback.MasterTempo.TargetBpm?.ToString("R", CultureInfo.InvariantCulture) ?? "unknown",
+            ["masterTempoEffectiveBpm"] = _playback.MasterTempo.EffectiveBpm?.ToString("R", CultureInfo.InvariantCulture) ?? "unknown",
+            ["recommendationMode"] = _recommendations.ToString(),
+            ["recommendationCount"] = Number(_recommendationFiles.Length),
             ["visualDelayMs"] = Number(_settings.VisualDelayMilliseconds),
             ["visualDelayMode"] = _settings.VisualDelayMode.ToString(),
             ["visualDelayCorrectionMs"] = Number(_settings.VisualDelayCorrectionMilliseconds),
@@ -543,6 +562,7 @@ file static class DiagnosticMetricExtensions
         return metrics;
     }
 }
+
 
 
 
