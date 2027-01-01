@@ -85,8 +85,9 @@ public sealed partial class PlayerSettingsPanel
             _settings = _settings with { AutoMix = value };
             intelligentAutoMix.IsEnabled = value;
         });
-        var transitionHint = MixerStyle.Label("Эксперимент: при достаточных ритмических данных подбирает точку перехода, " +
-            "иначе используется обычный кроссфейд. Работает только при включённом автомиксе, без изменения темпа или высоты звука.",
+        var transitionHint = MixerStyle.Label("Эксперимент: подбирает точку сведения, учитывает половинный и двойной темп, " +
+            "при необходимости подстраивает входящий темп (80–120%) с сохранением высоты звука. " +
+            "Ручной переход может ожидать подходящий удар до 1 с. При недостаточных данных используется обычный кроссфейд.",
             11, MixerColor.Muted);
         var normalize = Toggle("Выравнивать громкость треков (LUFS)", _settings.NormalizeLoudness,
             value => _settings = _settings with { NormalizeLoudness = value });
@@ -452,4 +453,5 @@ public sealed partial class PlayerSettingsPanel
             ControlRow("Яркость по уровню сигнала", adaptive), brightnessOptions);
     }
 }
+
 

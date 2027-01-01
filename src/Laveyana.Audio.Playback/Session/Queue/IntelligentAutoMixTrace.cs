@@ -47,6 +47,14 @@ public readonly record struct IntelligentAutoMixStart(
     /// <summary>Starved render segments over the same completed overlap.</summary>
     public long? CompletedStarvedReads { get; init; }
     public bool CompletionObserved => CompletedReplacedFrames.HasValue;
+    public bool Manual { get; init; }
+    public bool Enhanced { get; init; }
+    public long? PlannedStartFrame { get; init; }
+    public double? PlannedIncomingRate { get; init; }
+    public int? PlannedOutgoingStride { get; init; }
+    public int? PlannedIncomingStride { get; init; }
+    public double AppliedIncomingRate { get; init; }
+    public bool PreparedAudioReady { get; init; }
 }
 
 /// <summary>A coherent session-lifetime counter snapshot and bounded, opt-in recent trace.
@@ -81,7 +89,8 @@ internal sealed class IntelligentAutoMixTrace
 
     internal long Record(IntelligentAutoMixStartReason reason, int configuredFrames, int actualFrames,
         long outgoingTotalFrames, long outgoingStartFrame, long incomingStartFrame, double speed,
-        bool waitedForAlignedSuccessor, IntelligentAutoMixPlan? plan, bool outgoingAccepted, bool incomingAccepted)
+        bool waitedForAlignedSuccessor, IntelligentAutoMixPlan? plan, bool outgoingAccepted, bool incomingAccepted,
+        bool manual = false, double appliedIncomingRate = 1, bool preparedAudioReady = true)
     {
         long stamp = Interlocked.Increment(ref _stamp);
         try
@@ -97,7 +106,13 @@ internal sealed class IntelligentAutoMixTrace
                 outgoingStartFrame, incomingStartFrame, speed, waitedForAlignedSuccessor,
                 plan?.FadeFrames, plan?.MatchedBeats, plan?.MeanPhaseErrorFrames, plan?.MaximumPhaseErrorFrames,
                 plan?.OutgoingBpm, plan?.IncomingBpm, plan?.SelectionScore,
-                plan is null ? null : outgoingAccepted, plan is null ? null : incomingAccepted);
+                plan is null ? null : outgoingAccepted, plan is null ? null : incomingAccepted)
+            {
+                Manual = manual, Enhanced = plan?.Enhanced == true,
+                PlannedStartFrame = plan?.Preview?.SelectedStartFrame, PlannedIncomingRate = plan?.IncomingRate,
+                PlannedOutgoingStride = plan?.OutgoingStride, PlannedIncomingStride = plan?.IncomingStride,
+                AppliedIncomingRate = appliedIncomingRate, PreparedAudioReady = preparedAudioReady
+            };
             return sequence;
         }
         finally { Volatile.Write(ref _stamp, stamp + 1); }
@@ -162,3 +177,4 @@ internal sealed class IntelligentAutoMixTrace
         }
     }
 }
+

@@ -21,3 +21,19 @@ public sealed class IntelligentAutoMixPreview
     /// <summary>Sorted outgoing PCM positions, including the selected start.</summary>
     public IReadOnlyList<long> CandidateStartFrames { get; }
 }
+
+
+public enum IntelligentMixAvailability { Evaluated, Disabled, Suspended, NoSuccessor, Preparing, AudioUnavailable }
+
+/// <summary>Lightweight control/presentation status; does not initiate analysis.</summary>
+public readonly record struct IntelligentMixStatus(IntelligentAutoMixStartReason Reason,
+    IntelligentMixAvailability Availability = IntelligentMixAvailability.Evaluated,
+    double IncomingRate = 1, int OutgoingStride = 1, int IncomingStride = 1)
+{
+    internal static IntelligentMixStatus Disabled => new(default, IntelligentMixAvailability.Disabled);
+    internal static IntelligentMixStatus Suspended => new(default, IntelligentMixAvailability.Suspended);
+    internal static IntelligentMixStatus NoSuccessor => new(default, IntelligentMixAvailability.NoSuccessor);
+    internal static IntelligentMixStatus Preparing => new(default, IntelligentMixAvailability.Preparing);
+    internal static IntelligentMixStatus AudioUnavailable => new(default, IntelligentMixAvailability.AudioUnavailable);
+    internal static IntelligentMixStatus SpeedChanged => new(IntelligentAutoMixStartReason.SpeedChanged);
+}

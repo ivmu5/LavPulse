@@ -273,6 +273,7 @@ public sealed partial class MainPage
         _playback.SetAutoMix(value.AutoMix);
         _playback.SetLoudnessNormalization(value.NormalizeLoudness);
         _playback.SetCrossfadeDuration(value.CrossfadeMilliseconds);
+        _playback.SetEnhancedIntelligentAutoMix(value.IntelligentAutoMix);
         _playback.SetIntelligentAutoMix(value.IntelligentAutoMix);
         ApplyVisualDelay();
         _library.SetComputeBudget(value.ComputeBudget, playing: _worker is not null);
@@ -296,4 +297,5 @@ public sealed partial class MainPage
         UpdateQueue();
     }
 }
+
 

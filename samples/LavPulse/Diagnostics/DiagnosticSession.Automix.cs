@@ -18,7 +18,7 @@ internal sealed partial class DiagnosticSession
         configuration["intelligentAutoMixAlignedStarted"] = evidence.AlignedStarted.ToString(CultureInfo.InvariantCulture);
         configuration["intelligentAutoMixFallbackStarted"] = evidence.FallbackStarted.ToString(CultureInfo.InvariantCulture);
         configuration["intelligentAutoMixCountsScope"] = "exporting-playback-session-lifetime";
-        configuration["intelligentAutoMixTraceSchema"] = IntelligentAutoMixTraceSchema;
+        configuration["intelligentAutoMixTraceSchema"] = ExtendedTrace(evidence) ? "3" : IntelligentAutoMixTraceSchema;
         configuration["intelligentAutoMixTraceCount"] = evidence.TraceCount.ToString(CultureInfo.InvariantCulture);
         configuration["intelligentAutoMixTraceClearedThrough"] = evidence.TraceClearedThrough.ToString(CultureInfo.InvariantCulture);
         configuration["intelligentAutoMixTraceRetained"] = evidence.RecentStarts.Length.ToString(CultureInfo.InvariantCulture);
@@ -36,20 +36,30 @@ internal sealed partial class DiagnosticSession
         selection.Track is null && (selection.Tracks is null or { Count: 0 }) &&
         selection.Capture is null && !selection.ErrorsOnly;
 
+    private static bool ExtendedTrace(IntelligentAutoMixDiagnostics evidence) =>
+        evidence.RecentStarts.Any(start => start.Manual || start.Enhanced);
+
     private static byte[] SerializeIntelligentAutoMixTrace(IntelligentAutoMixDiagnostics evidence)
     {
+        bool extended = ExtendedTrace(evidence);
         var csv = new StringBuilder("traceSequence,startSequence,startAgeMs,reason,configuredFadeFrames,actualFadeFrames," +
             "outgoingTotalFrames,outgoingStartFrame,incomingStartFrame,speed,waitedForAlignedSuccessor,plannedFadeFrames," +
             "plannedMatchedBeats,plannedMeanPhaseErrorFrames,plannedMaximumPhaseErrorFrames,plannedOutgoingBpm,plannedIncomingBpm," +
-            "plannedSelectionScore,plannedOutgoingAccepted,plannedIncomingAccepted,completedReplacedFrames,completedStarvedReads\n");
+            "plannedSelectionScore,plannedOutgoingAccepted,plannedIncomingAccepted,completedReplacedFrames,completedStarvedReads");
+        if (extended) csv.Append(",manual,enhanced,plannedStartFrame,plannedIncomingRate,plannedOutgoingStride,plannedIncomingStride,appliedIncomingRate,preparedAudioReady");
+        csv.Append('\n');
         foreach (var start in evidence.RecentStarts)
         {
             double age = Stopwatch.GetElapsedTime(start.TimestampTicks, evidence.CapturedTimestampTicks).TotalMilliseconds;
             // Numeric fields and enum names only; no escaping of user text is
             // needed because the render trace cannot carry names, IDs or paths.
             csv.Append(FormattableString.Invariant(
-                $"{start.TraceSequence},{start.StartSequence},{age:R},{start.Reason},{start.ConfiguredFadeFrames},{start.ActualFadeFrames},{start.OutgoingTotalFrames},{start.OutgoingStartFrame},{start.IncomingStartFrame},{start.Speed:R},{start.WaitedForAlignedSuccessor},{start.PlannedFadeFrames},{start.PlannedMatchedBeats},{start.PlannedMeanPhaseErrorFrames:R},{start.PlannedMaximumPhaseErrorFrames},{start.PlannedOutgoingBpm:R},{start.PlannedIncomingBpm:R},{start.PlannedSelectionScore:R},{start.PlannedOutgoingAccepted},{start.PlannedIncomingAccepted},{start.CompletedReplacedFrames},{start.CompletedStarvedReads}\n"));
+                $"{start.TraceSequence},{start.StartSequence},{age:R},{start.Reason},{start.ConfiguredFadeFrames},{start.ActualFadeFrames},{start.OutgoingTotalFrames},{start.OutgoingStartFrame},{start.IncomingStartFrame},{start.Speed:R},{start.WaitedForAlignedSuccessor},{start.PlannedFadeFrames},{start.PlannedMatchedBeats},{start.PlannedMeanPhaseErrorFrames:R},{start.PlannedMaximumPhaseErrorFrames},{start.PlannedOutgoingBpm:R},{start.PlannedIncomingBpm:R},{start.PlannedSelectionScore:R},{start.PlannedOutgoingAccepted},{start.PlannedIncomingAccepted},{start.CompletedReplacedFrames},{start.CompletedStarvedReads}"));
+            if (extended) csv.Append(FormattableString.Invariant(
+                $",{start.Manual},{start.Enhanced},{start.PlannedStartFrame},{start.PlannedIncomingRate:R},{start.PlannedOutgoingStride},{start.PlannedIncomingStride},{start.AppliedIncomingRate:R},{start.PreparedAudioReady}"));
+            csv.Append('\n');
         }
         return Encoding.UTF8.GetBytes(csv.ToString());
     }
 }
+
