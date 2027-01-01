@@ -12,7 +12,7 @@ import zipfile
 from audit_automix_trace import COLUMNS, PREFIX, REASONS, TRACE, audit, main
 
 
-def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False, rows=None):
+def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False, rows=None, untraced_aligned=0):
     row = row or [1, 1, 10.25, "Aligned", 120000, 114000, 384000, 270000, 0, 1,
                   "False", 114000, 5, 0, 0, 120, 120, .985, "False", "False"]
     output = io.StringIO(newline="")
@@ -25,12 +25,14 @@ def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False, rows=N
         "sampleRateHz": "48000",
         PREFIX + "TraceSchema": "1",
         PREFIX + "CountsScope": "exporting-playback-session-lifetime",
-        PREFIX + "AlignedStarted": str(aligned),
+        PREFIX + "AlignedStarted": str(aligned + untraced_aligned),
         PREFIX + "FallbackStarted": str(len(rows) - aligned),
         PREFIX + "TraceCount": str(len(rows)),
         PREFIX + "TraceClearedThrough": "0",
         PREFIX + "TraceRetained": str(len(rows)),
-        **{PREFIX + "Reason." + reason: str(sum(reason == item[3] for item in rows)) for reason in REASONS},
+        **{PREFIX + "Reason." + reason: str(
+            sum(reason == item[3] for item in rows) + (untraced_aligned if reason == "Aligned" else 0))
+           for reason in REASONS},
     }
     if bad_count:
         configuration[PREFIX + "AlignedStarted"] = "2"
@@ -96,6 +98,15 @@ class AuditAutomixTraceTests(unittest.TestCase):
         self.assertEqual(long["fallbackStarted"], 1)
         self.assertIsNone(long["alignedMeanOfPlanMeanPhaseErrorMs"])
         self.assertIsNone(long["alignedMaximumPlanPhaseErrorMs"])
+
+    def test_window_counts_do_not_include_untraced_lifetime_starts(self):
+        row = [1, 6, 2, "Aligned", 120000, 114000, 384000, 270000, 0, 1,
+               "False", 114000, 5, 0, 0, 120, 120, .985, "False", "False"]
+        with fixture(row, untraced_aligned=5) as archive:
+            result = audit(archive)
+        self.assertEqual(result["alignedStarted"], 6)
+        self.assertEqual(result["auditedTraceRows"], 1)
+        self.assertEqual(result["windowSummaries"][0]["alignedStarted"], 1)
 
     def test_detect_fallback_beyond_outgoing_tail(self):
         row = [1, 1, 2, "MissingOrInvalidGrid", 120000, 120000, 384000, 264001, 0, 1,

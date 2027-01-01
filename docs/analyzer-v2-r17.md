@@ -62,9 +62,9 @@ python3 -m unittest discover -s tools/rhythm -p test_audit_automix_trace.py -v
 dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release -- --automix-study /private/LavPulse_Diagnostics.zip
 ```
 
-Ten local standard-library audit tests passed, including mixed 0/2500/4000 ms
-trace evidence, exclusion of a rejected plan's phase metrics, trace absence,
-and an impossible fallback tail. The user archive from 2026-12-31 predates
+Eleven local standard-library audit tests passed, including mixed 0/2500/4000 ms
+trace evidence, exclusion of a rejected plan's phase metrics, trace absence, untraced lifetime counts isolated from window summaries,
+and an impossible fallback tail. The short Python suite is included in fast CI. The user archive from 2026-12-31 predates
 R15; it does not establish a current-version observed window distribution.
 The R16 study is a separate machine rhythm projection and must never be
 joined to anonymous actual starts as if they were identified pair outcomes.
