@@ -54,7 +54,8 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             var inGrid = incoming.EffectiveRhythm;
             if (ReferenceEquals(_outgoing, outgoing) && ReferenceEquals(_incoming, incoming) &&
                 ReferenceEquals(_outGrid, outGrid) && ReferenceEquals(_inGrid, inGrid) && _maximum == maximum &&
-                _enhanced == enhanced && _manualPosition == manualPosition)
+                _enhanced == enhanced && _manualPosition == manualPosition &&
+                _plan?.PreparationCancellation?.IsCancellationRequested != true)
                 return (_plan, _rejection);
             // A retry can invalidate an unpublished candidate.
             var superseded = _plan;
@@ -283,8 +284,8 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             if (ReferenceEquals(publication, RenderLease)) publication = Volatile.Read(ref _renderSnapshot)!;
             var state = publication.State;
             if (!state.IntelligentAutoMix) return IntelligentMixStatus.Disabled;
-            if (!state.AutoMix || state.RepeatOne) return IntelligentMixStatus.ManualOnly;
-            if (state.RepeatOne || !state.QueueEnabled || state.Manual || state.FadeLength != 0)
+            if ((!state.AutoMix || state.RepeatOne) && !state.Manual) return IntelligentMixStatus.ManualOnly;
+            if (!state.QueueEnabled || state.FadeLength != 0)
                 return IntelligentMixStatus.Suspended;
             if (state.Current is not { } current || state.Next is not { } next)
                 return IntelligentMixStatus.NoSuccessor;

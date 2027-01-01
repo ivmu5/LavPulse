@@ -175,6 +175,30 @@ internal static partial class Program
             lateTrace.IncomingStartFrame == late.IncomingStartFrame &&
             lateTrace.PlannedIncomingStartFrame == late.IncomingStartFrame,
             "Trace did not record the actual nonzero source entry.");
+        using var explicitMix = new QueueSource();
+        explicitMix.SetFirst(outgoing);
+        explicitMix.ConfigureMix(false, true, 4000);
+        explicitMix.SetIntelligentAutoMixTraceEnabled(true);
+        var explicitPlan = IntelligentAutoMixPlanner.PlanEnhanced(outgoing, delayed, outgoing.EffectiveRhythm,
+            delayed.EffectiveRhythm, fade, Rate, out _);
+        Require(explicitPlan is { Manual: true, IncomingStartFrame: > 0 } &&
+            explicitPlan.IncomingRate < 1, "Manual skip did not find a delayed, tempo-adjusted entry.");
+        Require(explicitMix.SetNext(delayed) && explicitMix.TrySeek(outgoing, Rate) && explicitMix.RequestMix() &&
+            SpinWait.SpinUntil(() => explicitMix.MixStatus is { Availability: IntelligentMixAvailability.Evaluated,
+                Reason: IntelligentAutoMixStartReason.Aligned }, TimeSpan.FromSeconds(10)),
+            "Explicit skip did not prepare tempo-adjusted audio independently of end-of-track advance.");
+        int waitFrames = (int)(explicitPlan!.StartFrame - Rate);
+        while (waitFrames > 0)
+        {
+            int count = Math.Min(waitFrames, BlockSize);
+            Require(explicitMix.Read(samples.AsSpan(0, count * PlaybackFormat.Channels)) == count, "Explicit skip wait lost PCM.");
+            waitFrames -= count;
+        }
+        Require(explicitMix.Read(samples) == BlockSize && explicitMix.Snapshot.Current?.Speed == 1 &&
+            explicitMix.Snapshot.Incoming is { Speed: < 1 }, "Explicit skip did not apply only incoming tempo.");
+        Require(explicitMix.CaptureIntelligentAutoMixDiagnostics().RecentStarts.Single() is
+            { Reason: IntelligentAutoMixStartReason.Aligned, Manual: true, IncomingStartFrame: > 0 },
+            "Explicit tempo-adjusted skip was not observed.");
         using var noAuto = new QueueSource();
         noAuto.SetFirst(outgoing);
         noAuto.ConfigureMix(false, true, 4000);
@@ -184,3 +208,4 @@ internal static partial class Program
         Console.WriteLine("OK: adaptive rate, half-tempo, exact source handoff and bounded manual automix.");
     }
 }
+

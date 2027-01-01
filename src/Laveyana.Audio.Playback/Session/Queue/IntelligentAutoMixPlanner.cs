@@ -21,6 +21,7 @@ internal sealed record IntelligentAutoMixPlan(TrackBeatGrid OutgoingRhythm, Trac
     internal AdaptiveMixAudio? ReadyAudio => PreparedAudio is { IsCompletedSuccessfully: true } task ? task.Result : null;
 
     internal bool IsCurrent(CachedTrack outgoing, CachedTrack incoming) =>
+        (Preview is null || ReferenceEquals(Preview.Outgoing, outgoing) && ReferenceEquals(Preview.Incoming, incoming)) &&
         ReferenceEquals(OutgoingRhythm, outgoing.EffectiveRhythm) &&
         ReferenceEquals(IncomingRhythm, incoming.EffectiveRhythm);
 }
