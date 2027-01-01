@@ -40,8 +40,11 @@ data is necessary for this test.
 
 The checks run automatically in `dotnet run --project
 tests/Laveyana.Audio.Playback.Checks -c Release`. Execution requires
-.NET 10; local executor lacks an SDK. CI verification of the new code is
-pending until the exact revision completes its checks.
+.NET 10; local executor lacks an SDK. [Fast CI at 6d03ba0](https://github.com/ivmu5/LavPulse/actions/runs/53115985183)
+passed all standalone and integrated Playback checks, including the exact
+R17 result: 13 cases, 2,600,034 frames, no sample or trace discrepancy in
+the bounded synchronous fixtures. The 840 R16 controls retained their
+previous counts. Native platform builds were skipped by fast CI.
 
 ## Executed transition duration study
 
@@ -64,8 +67,12 @@ dotnet run --project tests/Laveyana.Audio.Playback.Checks -c Release -- --automi
 
 Eleven local standard-library audit tests passed, including mixed 0/2500/4000 ms
 trace evidence, exclusion of a rejected plan's phase metrics, trace absence, untraced lifetime counts isolated from window summaries,
-and an impossible fallback tail. The short Python suite is included in fast CI. The user archive from 2026-12-31 predates
-R15; it does not establish a current-version observed window distribution.
+and an impossible fallback tail. The short Python suite is included in fast CI. At the time
+of this note, [fast CI at 008465c](https://github.com/ivmu5/LavPulse/actions/runs/53116167540)
+for the expanded Python step was still in progress; the C# test code is
+unchanged from 6d03ba0. The user archive from 2026-12-31 was also checked locally: the audit
+explicitly rejected its absent trace schema (exit 2). It predates R15 and
+does not establish a current-version observed window distribution.
 The R16 study is a separate machine rhythm projection and must never be
 joined to anonymous actual starts as if they were identified pair outcomes.
 
@@ -81,7 +88,7 @@ Do not duplicate these checks merely to increase the count.
 | Format, channels, nonfinite and corrupted input | WAV import, mono, 24-bit and 96 kHz downsampling, malformed-file cleanup, saturation/finite decoder samples, anti-phase tonality, prefetch fault/EOF, LPTR corruption | Full rate/channel/codec and NaN/Inf fault matrix on platform decoders; real clipping and listening quality |
 | MP3, seek and duration | MP3 properties across read-ahead windows, platform decode retry/cancellation, PCM seek and native-head checks, short-tail termination | Sample-accurate encoder delay/padding and VBR seek across independent encoded fixtures; long/native runs |
 | Cache, user data and cancellation | Relocation/rollback, durable track copies and queue restore, profile/cache recovery, bounded archive ownership and worker drain, accepted-grid reset, concurrent transport edits | Device process kill/restart, interrupted writes under storage pressure, high-load migration and resource measurements |
-| Audio engine | Equalizer, envelope and PCM prefetch parity, warm render allocations, coherent trace, safe ordinary/manual fallback, R16 geometry controls | R17 frame oracle on new CI revision, deterministic successor-readiness interruption at aligned boundary, long device runs with pressure, actual completions and listening |
+| Audio engine | Equalizer, envelope and PCM prefetch parity, warm render allocations, coherent trace, safe ordinary/manual fallback, R16 geometry controls | Deterministic successor-readiness interruption at aligned boundary, long device runs with pressure, actual completions and listening |
 | UI / native targets | Managed shared UI ownership, preferences, waveform geometry, list virtualization, native-head presentation model and 60/120 FPS calculations | Windows/Android native build, x64/ARM64 deployed output, AOT/trimming, actual device synchronization and interactive usability |
 
 The 840 R16 synthetic configurations yielded 201 baseline and 321
@@ -114,7 +121,7 @@ protected source audio or user diagnostic archives into public CI.
    compatible rhythm, similar but drifting tempo, octave/different tempo,
    quiet or unmetered intro/tail, weak/no grid, accepted/reset corrections.
    Record independent pair labels and direction privately before testing.
-3. Enable Audio diagnostic collection at Basic or higher; use full
+3. Enable Audio diagnostic collection at Basic (Стандартная) or higher; use full
    current-session export without track/date/error filters. In playback
    settings turn on Automix and Intelligent automix. Keep PCM speed 1,
    normalization, output device and other settings fixed for comparison.
@@ -146,9 +153,9 @@ The original planner stays the only production planner. The existing
 opt-in switch and ordinary crossfade are the rollback path; there is no
 package version, public API, serialized schema or default duration change.
 No release/merge or production phase-centering enablement is implied.
-R17 is partial verification until the new integrated checks pass, the
-independent before/after genre matrix and negative controls are available,
-and Windows/Android (including native AOT/ABI, audio/device performance and
-UI) have been exercised. The broader independent R01–R16 acceptance items
-remain open. Reassess coverage on fresh reports before selecting any new
+R17 is still partial verification. The integrated frame-level checks passed;
+independent before/after genre comparisons and negative-control evidence
+are missing, and Windows/Android (including native AOT/ABI, audio/device
+performance and UI) still need to be exercised. The broader independent
+R01–R16 acceptance items remain open. Reassess coverage on fresh reports before selecting any new
 experimental algorithm or longer default overlap.
