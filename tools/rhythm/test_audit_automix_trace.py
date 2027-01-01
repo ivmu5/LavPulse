@@ -12,23 +12,25 @@ import zipfile
 from audit_automix_trace import COLUMNS, PREFIX, REASONS, TRACE, audit, main
 
 
-def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False):
+def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False, rows=None):
     row = row or [1, 1, 10.25, "Aligned", 120000, 114000, 384000, 270000, 0, 1,
                   "False", 114000, 5, 0, 0, 120, 120, .985, "False", "False"]
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow(COLUMNS)
-    writer.writerow(row)
+    rows = rows if rows is not None else [row]
+    writer.writerows(rows)
+    aligned = sum(item[3] == "Aligned" for item in rows)
     configuration = {
         "sampleRateHz": "48000",
         PREFIX + "TraceSchema": "1",
         PREFIX + "CountsScope": "exporting-playback-session-lifetime",
-        PREFIX + "AlignedStarted": "1" if row[3] == "Aligned" else "0",
-        PREFIX + "FallbackStarted": "0" if row[3] == "Aligned" else "1",
-        PREFIX + "TraceCount": "1",
+        PREFIX + "AlignedStarted": str(aligned),
+        PREFIX + "FallbackStarted": str(len(rows) - aligned),
+        PREFIX + "TraceCount": str(len(rows)),
         PREFIX + "TraceClearedThrough": "0",
-        PREFIX + "TraceRetained": "1",
-        **{PREFIX + "Reason." + reason: str(int(reason == row[3])) for reason in REASONS},
+        PREFIX + "TraceRetained": str(len(rows)),
+        **{PREFIX + "Reason." + reason: str(sum(reason == item[3] for item in rows)) for reason in REASONS},
     }
     if bad_count:
         configuration[PREFIX + "AlignedStarted"] = "2"
@@ -64,6 +66,42 @@ class AuditAutomixTraceTests(unittest.TestCase):
         self.assertFalse(result["tracePresent"])
         self.assertEqual(result["retainedTraceRows"], 1)
         self.assertEqual(result["auditedTraceRows"], 0)
+        self.assertEqual(result["windowSummaries"], [])
+
+    def test_retained_window_statistics_exclude_rejected_plan_geometry(self):
+        rows = [
+            [1, 1, 12, "Aligned", 120000, 114000, 384000, 270000, 0, 1,
+             "False", 114000, 5, 96, 240, 120, 120, .985, "False", "False"],
+            [2, 2, 6, "MissingOrInvalidGrid", 192000, 192000, 384000, 192000, 0, 1,
+             "False"] + [""] * 9,
+            [3, 3, 3, "SuccessorNotReadyAtBoundary", 120000, 110000, 384000, 274000, 0, 1,
+             "True", 114000, 5, 480, 960, 120, 120, .8, "False", "False"],
+            [4, 4, 1, "UnsupportedOverlap", 0, 0, 384000, 384000, 0, 1,
+             "False"] + [""] * 9,
+        ]
+        with fixture(rows=rows) as archive:
+            result = audit(archive)
+        zero, short, long = result["windowSummaries"]
+        self.assertEqual(result["auditedTraceRows"], 4)
+        self.assertEqual(zero["zeroOverlapStarts"], 1)
+        self.assertEqual(short["configuredFadeMs"], 2500)
+        self.assertEqual(short["auditedStarts"], 2)
+        self.assertEqual(short["alignedStarted"], 1)
+        self.assertEqual(short["fallbackStarted"], 1)
+        self.assertEqual(short["waitedForAlignedSuccessorStarts"], 1)
+        self.assertAlmostEqual(short["meanActualFadeMs"], 112000 / 48)
+        self.assertAlmostEqual(short["alignedMeanOfPlanMeanPhaseErrorMs"], 2)
+        self.assertAlmostEqual(short["alignedMaximumPlanPhaseErrorMs"], 5)
+        self.assertEqual(long["configuredFadeMs"], 4000)
+        self.assertEqual(long["fallbackStarted"], 1)
+        self.assertIsNone(long["alignedMeanOfPlanMeanPhaseErrorMs"])
+        self.assertIsNone(long["alignedMaximumPlanPhaseErrorMs"])
+
+    def test_detect_fallback_beyond_outgoing_tail(self):
+        row = [1, 1, 2, "MissingOrInvalidGrid", 120000, 120000, 384000, 264001, 0, 1,
+               "False"] + [""] * 9
+        with fixture(row) as archive, self.assertRaisesRegex(ValueError, "exceeds outgoing tail"):
+            audit(archive)
 
     def test_detect_phase_gate_violation(self):
         row = [1, 1, 2, "Aligned", 120000, 114000, 384000, 270000, 0, 1,

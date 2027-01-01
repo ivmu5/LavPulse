@@ -76,6 +76,9 @@ def check_row(row, rate):
     require(configured <= 12 * rate and actual <= configured and outgoing_start <= outgoing_total
             and .75 <= speed <= 1.25, "invalid actual transition geometry")
     require(actual == 0 or actual >= 2, "one-frame promotion should have no actual overlap")
+    # At unity rate, output overlap cannot consume more than the remaining source frames.
+    require(speed != 1 or actual <= outgoing_total - outgoing_start,
+            "actual overlap exceeds outgoing tail at unity speed")
     has_plan = bool(row["plannedFadeFrames"])
     plan_columns = COLUMNS[11:]
     require(all(bool(row[column]) == has_plan for column in plan_columns), "partially fabricated plan metrics")
@@ -114,6 +117,35 @@ def check_row(row, rate):
     return reason
 
 
+def summarize_window(configured, rows, rate):
+    """Describe only audited retained starts at this configured overlap, never lifetime counts."""
+    reasons = collections.Counter(row["reason"] for row in rows)
+    actual = [int(row["actualFadeFrames"]) for row in rows]
+    aligned = [row for row in rows if row["reason"] == "Aligned"]
+    ms = 1000 / rate
+    return {
+        "configuredFadeFrames": configured,
+        "configuredFadeMs": configured * ms,
+        "auditedStarts": len(rows),
+        "alignedStarted": len(aligned),
+        "fallbackStarted": len(rows) - len(aligned),
+        "zeroOverlapStarts": actual.count(0),
+        "waitedForAlignedSuccessorStarts": sum(
+            row["waitedForAlignedSuccessor"] == "True" for row in rows),
+        "minimumActualFadeMs": min(actual) * ms,
+        "meanActualFadeMs": sum(actual) / len(actual) * ms,
+        "maximumActualFadeMs": max(actual) * ms,
+        # Rejected or stale plan geometry must never be treated as executed alignment.
+        "alignedMeanOfPlanMeanPhaseErrorMs": (
+            sum(float(row["plannedMeanPhaseErrorFrames"]) for row in aligned) / len(aligned) * ms
+            if aligned else None),
+        "alignedMaximumPlanPhaseErrorMs": (
+            max(int(row["plannedMaximumPhaseErrorFrames"]) for row in aligned) * ms
+            if aligned else None),
+        "reasons": dict(sorted(reasons.items())),
+    }
+
+
 def audit(archive):
     manifest = json.loads(read_entry(archive, "manifest.json", 128 * 1024))
     inventory = {item["path"]: item for item in manifest["entries"]}
@@ -133,6 +165,7 @@ def audit(archive):
     require(cleared <= traced <= aligned + fallback and retained == min(traced - cleared, 64),
             "trace scope/capacity does not match counters")
     visible = collections.Counter()
+    by_window = collections.defaultdict(list)
     if TRACE in archive.namelist():
         require(retained > 0, "unexpected trace for empty history")
         data = read_entry(archive, TRACE, 64 * 1024, inventory)
@@ -141,6 +174,7 @@ def audit(archive):
         last_start, last_age, count = 0, math.inf, 0
         for row in reader:
             count += 1
+            require(count <= retained, "trace exceeds declared retention")
             require(None not in row and all(value is not None for value in row.values()), "invalid trace row width")
             sequence = nonnegative(row["traceSequence"])
             start = nonnegative(row["startSequence"])
@@ -148,6 +182,7 @@ def audit(archive):
             require(sequence == traced - retained + count and last_start < start <= aligned + fallback
                     and start >= sequence and 0 <= age <= last_age, "non-monotonic or missing trace sequence")
             visible[check_row(row, rate)] += 1
+            by_window[int(row["configuredFadeFrames"])].append(row)
             last_start, last_age = start, age
         require(count == retained and all(count <= totals[reason] for reason, count in visible.items()),
                 "retained outcomes disagree with session totals")
@@ -159,6 +194,9 @@ def audit(archive):
         "retainedTraceRows": retained,
         "auditedTraceRows": sum(visible.values()),
         "tracePresent": TRACE in archive.namelist(),
+        "windowSummariesScope": "audited retained starts only; not lifetime counters or completed transitions",
+        "windowSummaries": [summarize_window(window, rows, rate)
+                            for window, rows in sorted(by_window.items())],
         "scope": "numeric decision evidence only; not full plan reconstruction, PCM, or perceptual verification",
     }
 
