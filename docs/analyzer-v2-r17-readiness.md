@@ -24,7 +24,7 @@ used only when preparing voices, never by the render path. Production
 file opens, worker lifetime, queue behavior, public PCM entry points,
 fade curve and planner remain unchanged. The outgoing source is a real
 synchronous file reader in two controls to isolate incoming readiness;
-the third control also holds the outgoing prefetch stream. This is not a
+the remaining control also holds the outgoing prefetch stream. This is not a
 native decoder or hardware load benchmark.
 
 The fixed test budget is three cases, eight-second stereo frame-coded
@@ -82,12 +82,19 @@ It validates paired completion fields, nonnegative gap counts bounded
 by the maximum render block, and zero gaps for immediate promotion.
 Per-window summaries separate observed completions, unknown completions
 and gaps in completed overlaps, without folding retained samples into
-lifetime rates. Fifteen local audit tests passed. New integrated C#
-checks (including concurrent trace snapshot integrity, 100,000 warm
-start/completion pairs, stale/disabled/duplicate completion protection,
-archive scope/hash and the three controlled readiness cases) await CI
-at the candidate revision. This executor has no .NET SDK; native builds
-and devices have not been tested.
+lifetime rates. Fifteen local audit tests passed. At
+`2e9c66293613c9d4ebc5a0015f81c5688df39075`,
+[fast CI 53117802084](https://github.com/ivmu5/LavPulse/actions/runs/53117802084)
+passed all independent module checks (including caching), the 23-test
+combined Python corpus/confidence/automix suite, and integrated
+Playback checks. The log confirms all 13 synchronous frame-level cases
+(2,600,034 PCM frames), all three gated read-ahead interruptions with
+exact fallback/recovery PCM and worker teardown, coherent bounded trace
+snapshots, stale/disabled/duplicate completion protection, the archive
+checks, and 100,000 warm trace start/completion pairs with 0 managed
+bytes allocated. The fixed R16 geometry results are unchanged. This
+executor has no local .NET SDK; native builds were skipped by fast CI
+and physical devices/listening have not been tested.
 
 ## Data collection handoff
 
