@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from audit_automix_trace import COLUMNS, COLUMNS_V2, PREFIX, REASONS, TRACE, audit, main
+from audit_automix_trace import COLUMNS, COLUMNS_V2, COLUMNS_V5, PREFIX, REASONS, TRACE, audit, main
 
 
 def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False, rows=None, untraced_aligned=0, schema="1"):
@@ -17,7 +17,7 @@ def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False, rows=N
                   "False", 114000, 5, 0, 0, 120, 120, .985, "False", "False"]
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(COLUMNS_V2 if schema == "2" else COLUMNS)
+    writer.writerow(COLUMNS_V5 if schema == "5" else COLUMNS_V2 if schema == "2" else COLUMNS)
     rows = rows if rows is not None else [row]
     writer.writerows(rows)
     aligned = sum(item[3] == "Aligned" for item in rows)
@@ -52,6 +52,22 @@ def fixture(row=None, counts_only=False, bad_count=False, bad_hash=False, rows=N
 
 
 class AuditAutomixTraceTests(unittest.TestCase):
+    def test_master_tempo_nonunit_source_and_late_entry(self):
+        row = [1, 1, 1.0, "Aligned", 192000, 169091, 384000, 198001, 96000, 1.1,
+               "False", 169091, 7, 0, 0, 120, 120, .98, "False", "False",
+               0, 0, "False", "True", 198000, 1.1, 1, 1, 1.1, "True",
+               96000, "True", 1.1]
+        with fixture(row, schema="5") as archive:
+            self.assertEqual(audit(archive)["auditedTraceRows"], 1)
+        wrong = row.copy()
+        wrong[9] = 1.0
+        with fixture(wrong, schema="5") as archive, self.assertRaisesRegex(ValueError, "planned geometry"):
+            audit(archive)
+        wrong = row.copy()
+        wrong[8] = 0
+        with fixture(wrong, schema="5") as archive, self.assertRaisesRegex(ValueError, "planned geometry"):
+            audit(archive)
+
     def test_exact_aligned_tail(self):
         with fixture() as archive:
             result = audit(archive)

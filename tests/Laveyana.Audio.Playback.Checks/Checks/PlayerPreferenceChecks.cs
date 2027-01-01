@@ -77,7 +77,7 @@ internal static partial class Program
         const string key = "intelligent-automix";
         var store = new RecordingPreferences();
         var defaults = PlayerPreferences.Load(store);
-        Require(defaults.AutoMix && defaults.IntelligentAutoMix && defaults.CrossfadeMilliseconds == 6000,
+        Require(defaults.AutoMix && defaults.IntelligentAutoMix && defaults.ContinuousMasterTempo && defaults.CrossfadeMilliseconds == 6000,
             "Smart transitions are not enabled for a fresh profile.");
         store.Set("automix", false);
         var migrated = PlayerPreferences.Load(store);
@@ -106,6 +106,11 @@ internal static partial class Program
         PlayerPreferences.Save(repaired, store);
         Require(store.Writes.SequenceEqual([key]) && store.Get(key, false),
             "Saving did not repair just the malformed intelligent transition preference.");
+        store.Writes.Clear();
+        var legacyRelease = repaired with { ContinuousMasterTempo = false };
+        PlayerPreferences.Save(legacyRelease, store);
+        Require(store.Writes.SequenceEqual(["continuous-master-tempo"]) && PlayerPreferences.Load(store) == legacyRelease,
+            "The shared tempo setting did not persist independently of intelligent mixing.");
     }
 
     private static void CheckNotificationTimeoutPreferences()
@@ -237,5 +242,6 @@ internal static partial class Program
     }
 }
 #endif
+
 
 

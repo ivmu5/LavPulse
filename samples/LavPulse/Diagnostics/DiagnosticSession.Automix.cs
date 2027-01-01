@@ -18,7 +18,7 @@ internal sealed partial class DiagnosticSession
         configuration["intelligentAutoMixAlignedStarted"] = evidence.AlignedStarted.ToString(CultureInfo.InvariantCulture);
         configuration["intelligentAutoMixFallbackStarted"] = evidence.FallbackStarted.ToString(CultureInfo.InvariantCulture);
         configuration["intelligentAutoMixCountsScope"] = "exporting-playback-session-lifetime";
-        configuration["intelligentAutoMixTraceSchema"] = OffsetTrace(evidence) ? "4" : ExtendedTrace(evidence) ? "3" : IntelligentAutoMixTraceSchema;
+        configuration["intelligentAutoMixTraceSchema"] = MasterTempoTrace(evidence) ? "5" : OffsetTrace(evidence) ? "4" : ExtendedTrace(evidence) ? "3" : IntelligentAutoMixTraceSchema;
         configuration["intelligentAutoMixTraceCount"] = evidence.TraceCount.ToString(CultureInfo.InvariantCulture);
         configuration["intelligentAutoMixTraceClearedThrough"] = evidence.TraceClearedThrough.ToString(CultureInfo.InvariantCulture);
         configuration["intelligentAutoMixTraceRetained"] = evidence.RecentStarts.Length.ToString(CultureInfo.InvariantCulture);
@@ -36,6 +36,9 @@ internal sealed partial class DiagnosticSession
         selection.Track is null && (selection.Tracks is null or { Count: 0 }) &&
         selection.Capture is null && !selection.ErrorsOnly;
 
+    private static bool MasterTempoTrace(IntelligentAutoMixDiagnostics evidence) =>
+        evidence.RecentStarts.Any(start => start.MasterTempo || start.PlannedOutgoingRate is not null and not 1);
+
     private static bool OffsetTrace(IntelligentAutoMixDiagnostics evidence) =>
         evidence.RecentStarts.Any(start => start.PlannedIncomingStartFrame is > 0);
 
@@ -44,7 +47,8 @@ internal sealed partial class DiagnosticSession
 
     private static byte[] SerializeIntelligentAutoMixTrace(IntelligentAutoMixDiagnostics evidence)
     {
-        bool offset = OffsetTrace(evidence);
+        bool master = MasterTempoTrace(evidence);
+        bool offset = master || OffsetTrace(evidence);
         bool extended = offset || ExtendedTrace(evidence);
         var csv = new StringBuilder("traceSequence,startSequence,startAgeMs,reason,configuredFadeFrames,actualFadeFrames," +
             "outgoingTotalFrames,outgoingStartFrame,incomingStartFrame,speed,waitedForAlignedSuccessor,plannedFadeFrames," +
@@ -52,6 +56,7 @@ internal sealed partial class DiagnosticSession
             "plannedSelectionScore,plannedOutgoingAccepted,plannedIncomingAccepted,completedReplacedFrames,completedStarvedReads");
         if (extended) csv.Append(",manual,enhanced,plannedStartFrame,plannedIncomingRate,plannedOutgoingStride,plannedIncomingStride,appliedIncomingRate,preparedAudioReady");
         if (offset) csv.Append(",plannedIncomingStartFrame");
+        if (master) csv.Append(",masterTempo,plannedOutgoingRate");
         csv.Append('\n');
         foreach (var start in evidence.RecentStarts)
         {
@@ -63,10 +68,12 @@ internal sealed partial class DiagnosticSession
             if (extended) csv.Append(FormattableString.Invariant(
                 $",{start.Manual},{start.Enhanced},{start.PlannedStartFrame},{start.PlannedIncomingRate:R},{start.PlannedOutgoingStride},{start.PlannedIncomingStride},{start.AppliedIncomingRate:R},{start.PreparedAudioReady}"));
             if (offset) csv.Append(FormattableString.Invariant($",{start.PlannedIncomingStartFrame}"));
+            if (master) csv.Append(FormattableString.Invariant($",{start.MasterTempo},{start.PlannedOutgoingRate:R}"));
             csv.Append('\n');
         }
         return Encoding.UTF8.GetBytes(csv.ToString());
     }
 }
+
 
 

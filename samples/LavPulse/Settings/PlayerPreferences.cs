@@ -57,6 +57,7 @@ internal static class PlayerPreferences
             VisualDelayCorrectionMilliseconds = Math.Clamp(ReadSetting("visual-delay-correction-ms", defaults.VisualDelayCorrectionMilliseconds), -1500, 1500),
             AutoMix = ReadSetting("automix", defaults.AutoMix),
             IntelligentAutoMix = ReadSetting("intelligent-automix", defaults.IntelligentAutoMix),
+            ContinuousMasterTempo = ReadSetting("continuous-master-tempo", defaults.ContinuousMasterTempo),
             NormalizeLoudness = ReadSetting("normalize-loudness", defaults.NormalizeLoudness),
             StorageDirectory = ReadSetting("library-storage-requested", defaults.StorageDirectory),
             ComputeBudget = LoadComputeBudget(preferences),
@@ -124,6 +125,7 @@ internal static class PlayerPreferences
         Write("visual-delay-correction-ms", settings.VisualDelayCorrectionMilliseconds);
         Write("automix", settings.AutoMix);
         Write("intelligent-automix", settings.IntelligentAutoMix);
+        Write("continuous-master-tempo", settings.ContinuousMasterTempo);
         Write("normalize-loudness", settings.NormalizeLoudness);
         Write("library-storage-requested", settings.StorageDirectory);
         Write("compute-budget", Math.Max(0, settings.ComputeBudget));
@@ -203,4 +205,5 @@ internal static class PlayerPreferences
         }
     }
 }
+
 

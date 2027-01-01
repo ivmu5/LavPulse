@@ -11,6 +11,7 @@ public sealed partial class MainPage
     private Task SelectDefaultAsync()
     {
         UpdateQueue();
+        if (_recommendations) return EnsureRecommendationsAsync();
         return _selected is null && _queue.Current is not null && _queue.Next is { } next && TrySetSelection(next)
             ? ArmAsync(next) : Task.CompletedTask;
     }
@@ -74,7 +75,7 @@ public sealed partial class MainPage
     }
 
     private bool UpdateQueueSuccessor(TrackFile? next) =>
-        _shownCurrent is null ||
+        _shownCurrent is null || _recommendations ||
         (_selectedByUser && _selected is { } file && _queue.Contains(file)) ||
         TrySetSelection(next);
 
@@ -172,7 +173,7 @@ public sealed partial class MainPage
         }
         var token = request.Token;
         if (await PrepareAsync(file, token) is not { } track || _closed || token.IsCancellationRequested ||
-            !ReferenceEquals(_selected, file) || !_queue.Contains(file) || _shownCurrent is not { } current)
+            !ReferenceEquals(_selected, file) || !IsSelectedSource(file) || _shownCurrent is not { } current)
         {
             return false;
         }

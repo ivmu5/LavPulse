@@ -81,6 +81,7 @@ public sealed record PlayerSettings
     public bool AutoMix { get; init; } = true;
     /// <summary>Opt-in rhythm-informed automatic transitions; false preserves the legacy crossfade.</summary>
     public bool IntelligentAutoMix { get; init; } = true;
+    public bool ContinuousMasterTempo { get; init; } = true;
     public bool NormalizeLoudness { get; init; }
     /// <summary>Zero selects the compute budget automatically. Includes the PCM preparation reserve,
     /// except at the minimum where one ordinary lane and one reserved lane may coexist.</summary>
@@ -155,5 +156,6 @@ public readonly record struct PlayerColors(Color Accent, Color Alternate, Color 
         _ => LavPulse
     };
 }
+
 
 

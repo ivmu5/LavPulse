@@ -44,13 +44,6 @@ public sealed partial class MainPage
 
     private EqualizerPanel CreateEqualizerPanel() => new(_equalizer, ApplyEqualizer, ClosePanel);
 
-    private void SelectRecommendations(bool enabled)
-    {
-        _recommendations = enabled;
-        _playback.SetQueueEnabled(!enabled);
-        UpdateTransport();
-    }
-
     private bool OpenSettings() =>
 #if LAVPULSE_OWNED_WORKSPACE
         RequestPrimaryPanel(PrimaryPage.Settings);
@@ -269,8 +262,12 @@ public sealed partial class MainPage
     private void ApplySettings(PlayerSettings value, bool save = true)
     {
         _appearanceDraft = null;
+        bool replanRecommendations = value.CrossfadeMilliseconds != _settings.CrossfadeMilliseconds ||
+            value.IntelligentAutoMix != _settings.IntelligentAutoMix || value.ContinuousMasterTempo != _settings.ContinuousMasterTempo;
         _settings = value;
         _playback.ConfigureMix(value.AutoMix, value.IntelligentAutoMix, value.CrossfadeMilliseconds);
+        _playback.SetMasterTempoEnabled(value.IntelligentAutoMix && value.ContinuousMasterTempo);
+        if (replanRecommendations && _recommendations) _ = EnsureRecommendationsAsync(force: true);
         _playback.SetLoudnessNormalization(value.NormalizeLoudness);
         ApplyVisualDelay();
         _library.SetComputeBudget(value.ComputeBudget, playing: _worker is not null);
@@ -294,6 +291,7 @@ public sealed partial class MainPage
         UpdateQueue();
     }
 }
+
 
 
 

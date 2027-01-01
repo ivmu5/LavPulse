@@ -104,6 +104,20 @@ internal sealed partial class LocalTrackStore
 
     public StoredLibraryTrack[] LibrarySnapshot() => _queueStore.LibrarySnapshot();
 
+    // Resolve only original media already owned by the user's library.
+    internal TrackFile[] RecommendationFiles(CancellationToken token)
+    {
+        var result = new List<TrackFile>();
+        var paths = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var entry in _queueStore.LibrarySnapshot())
+        {
+            token.ThrowIfCancellationRequested();
+            if (_queueStore.RestoreTrack(entry.Track) is { LocalPath: { } path } file && paths.Add(path))
+                result.Add(file);
+        }
+        return result.ToArray();
+    }
+
     internal (int Tracks, int KnownAnalyses, int RestoredPcm) DiagnosticCounts() =>
         (_queueStore.MembershipCount, _analyzed.Count, _pcmStore.UnclaimedCount);
 

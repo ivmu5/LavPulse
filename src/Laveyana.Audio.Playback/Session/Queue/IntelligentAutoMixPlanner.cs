@@ -9,6 +9,8 @@ internal sealed record IntelligentAutoMixPlan(TrackBeatGrid OutgoingRhythm, Trac
     internal long MaximumPhaseErrorFrames { get; init; }
     internal IntelligentAutoMixPreview? Preview { get; init; }
     internal double IncomingRate { get; init; } = 1;
+    internal double OutgoingRate { get; init; } = 1;
+    internal bool MasterTempo { get; init; }
     internal long IncomingStartFrame { get; init; }
     internal bool RequiresPreparedAudio => IncomingRate != 1 || IncomingStartFrame != 0;
     internal int OutgoingStride { get; init; } = 1;
@@ -213,16 +215,22 @@ internal static class IntelligentAutoMixPlanner
     // The original unit-rate planner remains the first choice for automatic tails.
     internal static IntelligentAutoMixPlan? PlanEnhanced(CachedTrack outgoing, CachedTrack incoming,
         TrackBeatGrid? outGrid, TrackBeatGrid? inGrid, int maximum, long? manualPosition,
-        out IntelligentAutoMixStartReason rejection)
+        out IntelligentAutoMixStartReason rejection) =>
+        PlanEnhanced(outgoing, incoming, outGrid, inGrid, maximum, manualPosition, out rejection, 1, false);
+
+    internal static IntelligentAutoMixPlan? PlanEnhanced(CachedTrack outgoing, CachedTrack incoming,
+        TrackBeatGrid? outGrid, TrackBeatGrid? inGrid, int maximum, long? manualPosition,
+        out IntelligentAutoMixStartReason rejection, double outgoingRate, bool masterTempo)
     {
         long total = outgoing.Waveform.TotalFrames, inTotal = incoming.Waveform.TotalFrames;
-        if (!manualPosition.HasValue)
+        if (!manualPosition.HasValue && !masterTempo && outgoingRate == 1)
         {
             var original = Plan(outgoing, incoming, outGrid, inGrid, maximum, out rejection);
             if (original is not null) return original;
         }
         rejection = IntelligentAutoMixStartReason.UnsupportedOverlap;
-        if (maximum < Rate || maximum > 12 * Rate || total <= Rate || inTotal <= maximum) return null;
+        if (maximum < Rate || maximum > 12 * Rate || total <= Rate || inTotal <= maximum ||
+            !double.IsFinite(outgoingRate) || outgoingRate < .8 || outgoingRate > 1.2) return null;
         rejection = IntelligentAutoMixStartReason.MissingOrInvalidGrid;
         if (outGrid is null || inGrid is null || !outgoing.CanUseAcceptedRhythm(outGrid) ||
             !incoming.CanUseAcceptedRhythm(inGrid)) return null;
@@ -231,13 +239,13 @@ internal static class IntelligentAutoMixPlanner
         bool oa = !ReferenceEquals(outGrid, outgoing.Waveform.Rhythm);
         bool ia = !ReferenceEquals(inGrid, incoming.Waveform.Rhythm);
         bool manual = manualPosition.HasValue;
-        long firstStart = manual ? manualPosition!.Value + Rate / 8 : total - maximum;
-        long lastStart = manual ? Math.Min(total - Rate, manualPosition!.Value + Rate) :
-            firstStart + Math.Min(Rate, maximum / 3);
+        long firstStart = manual ? manualPosition!.Value + (long)(Rate / 8 * outgoingRate) : total - (long)Math.Floor(maximum * outgoingRate);
+        long lastStart = manual ? Math.Min(total - (long)Math.Ceiling(Rate * outgoingRate), manualPosition!.Value + (long)(Rate * outgoingRate)) :
+            firstStart + (long)(Math.Min(Rate, maximum / 3) * outgoingRate);
         rejection = IntelligentAutoMixStartReason.NoBoundedAnchor;
         if (lastStart < firstStart) return null;
         int first = LowerBound(ob, firstStart);
-        int last = LowerBound(ob, lastStart + Rate + 1);
+        int last = LowerBound(ob, lastStart + (long)Math.Ceiling(Rate * outgoingRate) + 1);
         if (last <= first || last - first > MaximumCandidates) return null;
         var ov = outgoing.Waveform with { Rhythm = outGrid, MusicProfile = outgoing.Waveform.MusicProfile?.RecoverValidFeatures(total) };
         var iv = incoming.Waveform with { Rhythm = inGrid, MusicProfile = incoming.Waveform.MusicProfile?.RecoverValidFeatures(inTotal) };
@@ -266,21 +274,23 @@ internal static class IntelligentAutoMixPlanner
                     for (int mode = 0; mode < 3; mode++)
                     {
                         int os = mode == 1 ? 2 : 1, ins = mode == 2 ? 2 : 1;
-                        double ratio = (outBpm / os) / (inBpm / ins);
+                        double ratio = (outBpm * outgoingRate / os) / (inBpm / ins);
                         Raise(IntelligentAutoMixStartReason.IncompatibleTempo, ref rejection);
-                        if (ratio < .8 || ratio > 1.2) continue;
+                        if (ratio < .8 - 1e-9 || ratio > 1.2 + 1e-9) continue;
+                        ratio = Math.Clamp(ratio, .8, 1.2);
                         double speed = Math.Abs(ratio - 1) < .001 ? 1 : ratio;
-                        long start = ob[a] - (long)Math.Round(firstIncoming / speed);
+                        long start = ob[a] - (long)Math.Round(firstIncoming * outgoingRate / speed);
                         bool prepared = entry != 0 || speed != 1;
                         if (start < firstStart || start > lastStart ||
-                            manual && prepared && start < manualPosition!.Value + Rate / 2) continue;
-                        int fade = (int)Math.Min(maximum, total - start);
+                            manual && prepared && start < manualPosition!.Value + Rate / 2 * outgoingRate) continue;
+                        int fade = (int)Math.Min(maximum, Math.Ceiling((total - start) / outgoingRate));
                         if (fade < Rate || (prepared
                             ? AdaptiveMixAudio.GetReleaseFrames(inTotal, entry, fade, speed) == 0
                             : entry + fade >= inTotal)) continue;
-                        double period = Rate * 60d * os / outBpm;
+                        double period = Rate * 60d * os / (outBpm * outgoingRate);
                         double tolerance = Math.Min(PhaseToleranceFrames, period * .10);
-                        int outStop = LowerBound(ob, start + fade), inStop = LowerBound(ib, entry + (long)Math.Ceiling(fade * speed));
+                        long outEnd = Math.Min(total, start + (long)Math.Ceiling(fade * outgoingRate));
+                        int outStop = LowerBound(ob, outEnd), inStop = LowerBound(ib, entry + (long)Math.Ceiling(fade * speed));
                         int outPairs = (outStop - a + os - 1) / os, inPairs = (inStop - b + ins - 1) / ins;
                         int pairs = Math.Min(outPairs, inPairs);
                         if (pairs < 4 || pairs > MaximumPairs || Math.Abs(outPairs - inPairs) > 1) continue;
@@ -288,13 +298,13 @@ internal static class IntelligentAutoMixPlanner
                         if (!MixRhythmEvidence.TrySupportedTempo(outGrid, oa, a, ol, out _) ||
                             !MixRhythmEvidence.TrySupportedTempo(inGrid, ia, b, il, out _)) continue;
                         Raise(IntelligentAutoMixStartReason.UnmeteredBoundary, ref rejection);
-                        if (firstIncoming / speed > period * 1.1 || start + fade - ob[ol] > period * 1.25 ||
+                        if (firstIncoming / speed > period * 1.1 || (outEnd - ob[ol]) / outgoingRate > period * 1.25 ||
                             fade - (ib[il] - entry) / speed > period * 1.25 || a - LowerBound(ob, start) > os) continue;
                         Raise(IntelligentAutoMixStartReason.PhaseMismatch, ref rejection);
                         double sum = 0; long peak = 0;
                         for (int j = 0; j < pairs; j++)
                         {
-                            long error = Math.Abs(ob[a + j * os] - start - (long)Math.Round((ib[b + j * ins] - entry) / speed));
+                            long error = Math.Abs((long)Math.Round((ob[a + j * os] - start) / outgoingRate) - (long)Math.Round((ib[b + j * ins] - entry) / speed));
                             sum += error; peak = Math.Max(peak, error);
                         }
                         double mean = sum / pairs;
@@ -325,7 +335,8 @@ internal static class IntelligentAutoMixPlanner
                         {
                             best = new(outGrid, inGrid, fade, pairs, mean, score) { OutgoingBpm = outBpm, IncomingBpm = inBpm,
                                 MaximumPhaseErrorFrames = peak, IncomingRate = speed, IncomingStartFrame = entry,
-                                OutgoingStride = os, IncomingStride = ins, Manual = manual, Enhanced = true };
+                                OutgoingStride = os, IncomingStride = ins, Manual = manual, Enhanced = true,
+                                OutgoingRate = outgoingRate, MasterTempo = masterTempo };
                             bestStart = start;
                         }
                     }
@@ -338,7 +349,7 @@ internal static class IntelligentAutoMixPlanner
         starts.Sort();
         var shown = starts.Take(MaximumCandidates).ToList();
         if (!shown.Contains(bestStart)) { shown[^1] = bestStart; shown.Sort(); }
-        return best with { Preview = new(outgoing, incoming, bestStart, bestStart + best.FadeFrames, shown.ToArray()) };
+        return best with { Preview = new(outgoing, incoming, bestStart, Math.Min(total, bestStart + (long)Math.Ceiling(best.FadeFrames * outgoingRate)), shown.ToArray()) };
     }
 
     private static void Raise(IntelligentAutoMixStartReason candidate, ref IntelligentAutoMixStartReason reason)
@@ -484,6 +495,7 @@ internal static class IntelligentAutoMixPlanner
             ? meter[lo] : null;
     }
 }
+
 
 
 

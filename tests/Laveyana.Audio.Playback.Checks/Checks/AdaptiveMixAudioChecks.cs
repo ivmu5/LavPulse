@@ -59,10 +59,12 @@ internal static partial class Program
             new FileInfo(path).Length == total * 4L,
             "Adaptive preparation exceeded bounds or changed the source PCM file.");
         Console.WriteLine("OK: adaptive pitch-preserving intro, stereo phase, bounded release and exact native handoff.");
+        CheckStreamingMasterTempo(path, total, frequency);
     }
 
     private static void CheckEnhancedAutomix(string directory)
     {
+        CheckMasterTempoChain(directory);
         var a = MakeTrack(directory, "adaptive-outgoing", 8192, 0);
         var b = MakeTrack(directory, "adaptive-incoming", 0, 8192);
         var outgoing = new CachedTrack(a.Name, a.Path, a.Waveform with { Rhythm = MixTestRhythm(a.Waveform.TotalFrames, 6000) });
@@ -208,4 +210,5 @@ internal static partial class Program
         Console.WriteLine("OK: adaptive rate, half-tempo, exact source handoff and bounded manual automix.");
     }
 }
+
 

@@ -101,14 +101,15 @@ public sealed partial class MainPage
     private async Task ContinueAfterNaturalEndAsync(CachedTrack ended)
     {
         bool StillEnded() => !_closed && !_pausing && _worker is null && _settings.AutoMix &&
-            !_repeatOne && !_recommendations && !_playback.Snapshot.IsMixing &&
+            !_repeatOne && !_playback.Snapshot.IsMixing &&
             _playback.Snapshot.Current is { } current && ReferenceEquals(current.Track, ended) &&
             current.Position >= ended.Waveform.TotalFrames;
         try
         {
             await Task.Yield();
             if (!StillEnded()) return;
-            if (_selected is null && _queue.Next is { } next && !TrySetSelection(next)) return;
+            if (_selected is null) await SelectDefaultAsync();
+            if (!StillEnded()) return;
             if (_selected is { } selected && await ArmAsync(selected) && StillEnded() &&
                 ReferenceEquals(_selected, selected) && ReferenceEquals(_armed, selected))
                 await PlayAsync(restartAtEnd: false, resumedAfterEnd: ended);
@@ -189,6 +190,7 @@ public sealed partial class MainPage
         }
 
         UpdateDecks(snapshot);
+        UpdateMasterTempo();
         UpdateSystemPlayback(snapshot.Current);
         if (snapshot.Current is not { } current)
         {
@@ -206,7 +208,9 @@ public sealed partial class MainPage
             SetSelection(null, null);
             if (_library.Find(current.Track) is { } file)
             {
-                _queue.SetCurrent(file);
+                if (_recommendations || !_queue.Contains(file)) _queue.SetRecommendedCurrent(file);
+                else _queue.SetCurrent(file);
+                RememberPlayedTrack(file);
                 _ = SaveQueueAsync();
             }
             if (animate)
@@ -234,7 +238,7 @@ public sealed partial class MainPage
     private async Task FinishCoverAsync(CachedTrack track)
     {
         var animation = _view.FinishMixAsync(track, UpdateQueue);
-        var preparation = _queue.Next is { } next && TrySetSelection(next) ? ArmAsync(next) : Task.CompletedTask;
+        var preparation = SelectDefaultAsync();
         await animation;
         if (!_closed)
         {
@@ -277,6 +281,7 @@ public sealed partial class MainPage
     private void ShowCurrent(PlayingTrack track)
     {
         _shownCurrent = track.Track;
+        if (_library.Find(track.Track) is { } file) RememberPlayedTrack(file);
         if (!IsPlayerVisible) return;
         _view.ShowCurrent(track.Track);
         _view.CurrentDeck.Show(track, true);
@@ -291,6 +296,7 @@ public sealed partial class MainPage
         UpdateTransport();
     }
 }
+
 
 
 

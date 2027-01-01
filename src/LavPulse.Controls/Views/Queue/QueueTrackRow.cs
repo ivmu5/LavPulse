@@ -14,6 +14,8 @@ public readonly record struct QueueTrackItem(string Title, string? Artist, ReadO
     public QueuePlaybackState PlaybackState { get; init; }
     /// <summary>Whether the track has a rhythm region usable for beat-aware mixing.</summary>
     public bool HasMixRhythm { get; init; }
+    public bool IsRecommendedSelection { get; init; }
+    public string? RecommendationInfo { get; init; }
 }
 
 internal sealed class QueueTrackRow : TrackListRow
@@ -130,11 +132,11 @@ internal sealed class QueueTrackRow : TrackListRow
             QueuePlaybackState.Starting => "Воспроизводится · начало",
             QueuePlaybackState.Ending => "Воспроизводится · завершение",
             QueuePlaybackState.Playing => "Воспроизводится",
-            _ => current ? "Текущий трек" : null
+            _ => current ? "Текущий трек" : item.RecommendationInfo
         };
         _text.StatusColor = accent;
-        Stroke = current ? accent : Colors.Transparent;
-        BackgroundColor = current ? theme[MixerColor.Selected] :
+        Stroke = current || item.IsRecommendedSelection ? accent : Colors.Transparent;
+        BackgroundColor = current || item.IsRecommendedSelection ? theme[MixerColor.Selected] :
             played ? Gray(theme[MixerColor.Surface]) : theme[MixerColor.Button];
         CoverOpacity = played ? .55 : 1;
         if (!_loading) Opacity = current || played || item.IsLoaded ? 1 : .56;
@@ -144,7 +146,7 @@ internal sealed class QueueTrackRow : TrackListRow
             _loading ? "Подготовка" :
             item.IsLoaded ? "Готов" : "Не подготовлен";
         SemanticProperties.SetDescription(this, string.Join(". ", new[] { item.Title, item.Artist, status,
-                item.HasMixRhythm ? "Есть ритмика для интеллектуального сведения" : null }
+                item.HasMixRhythm ? "Есть ритмика для интеллектуального сведения" : null, item.RecommendationInfo }
             .Where(text => !string.IsNullOrWhiteSpace(text))));
         _graphics.Invalidate();
         if (animated != NeedsAnimation) AnimationStateChanged?.Invoke();
@@ -259,4 +261,5 @@ internal sealed class QueueTrackRow : TrackListRow
         }
     }
 }
+
 

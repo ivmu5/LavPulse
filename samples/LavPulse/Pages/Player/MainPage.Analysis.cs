@@ -19,7 +19,13 @@ public sealed partial class MainPage
 
         int analysisLookahead = _settings.QueueAnalysisLookahead;
         int pcmLookahead = _settings.QueuePcmLookahead;
-        var upcoming = _queue.GetUpcoming(Math.Max(analysisLookahead, pcmLookahead));
+        if (_recommendations)
+        {
+            pcmLookahead = RecommendationLimit;
+            analysisLookahead = 0; // ranking only admits already analyzed tracks
+        }
+        var upcoming = _recommendations ? _recommendationFiles :
+            _queue.GetUpcoming(Math.Max(analysisLookahead, pcmLookahead));
 
         // Give the initial deck its selected track before starting the lookahead.
         bool allowed = _queue.Current is not null;

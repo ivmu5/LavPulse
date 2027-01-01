@@ -14,6 +14,8 @@ public sealed partial class PlayerView : Grid
     private readonly ImageButton _play = MixerStyle.IconButton(PlayIcon, 56, primary: true);
     private readonly ImageButton _previous = MixerStyle.IconButton("player_previous.png", 44);
     private readonly ImageButton _next = MixerStyle.IconButton("player_next.png", 44);
+    private readonly Label _masterTempoLabel = MixerStyle.Label("", 12, MixerColor.Accent);
+    private (double? Effective, double? Target, bool PitchPreserved)? _shownMasterTempo;
     private readonly Button _automix = MixerStyle.Button("Автомикс", icon: "player_automix.png", stacked: true);
     private readonly ImageButton _repeatOne = MixerStyle.IconButton("player_repeat_one.png", 44);
     private readonly ImageButton _equalizer = MixerStyle.IconButton("player_equalizer.png", 44);
@@ -124,7 +126,9 @@ public sealed partial class PlayerView : Grid
         };
         player.Add(_queue);
         player.Add(deckScroll, row: 1);
-        var transport = new VerticalStackLayout { Spacing = 5, Children = { Status, CreateTransport() } };
+        _masterTempoLabel.HorizontalTextAlignment = TextAlignment.Center;
+        _masterTempoLabel.IsVisible = false;
+        var transport = new VerticalStackLayout { Spacing = 5, Children = { Status, _masterTempoLabel, CreateTransport() } };
         player.Add(transport, row: 2);
         bool split = false;
         void UpdatePlayerLayout()
@@ -287,6 +291,17 @@ public sealed partial class PlayerView : Grid
     {
         add => _queue.RecommendationsSelected += value;
         remove => _queue.RecommendationsSelected -= value;
+    }
+
+    public event Action<TrackFile>? RecommendationRequested
+    {
+        add => _queue.RecommendationRequested += value;
+        remove => _queue.RecommendationRequested -= value;
+    }
+    public event Action? RecommendationsRefreshRequested
+    {
+        add => _queue.RecommendationsRefreshRequested += value;
+        remove => _queue.RecommendationsRefreshRequested -= value;
     }
 
     public bool IsHandingOff => _queue.IsHandingOff;
@@ -488,6 +503,25 @@ public sealed partial class PlayerView : Grid
     public void ShowQueue(IReadOnlyList<TrackFile> tracks, TrackFile? current, int playedCount, Func<TrackFile, QueueTrackItem> read)
         => _queue.ShowQueue(tracks, current, playedCount, read);
 
+    public void ShowRecommendations(IReadOnlyList<TrackFile> tracks, string message, Func<TrackFile, QueueTrackItem> read)
+        => _queue.ShowRecommendations(tracks, message, read);
+
+    public void SetMasterTempo(MasterTempoStatus status)
+    {
+        bool visible = status.Enabled && (status.TargetBpm.HasValue || status.EffectiveBpm.HasValue);
+        if (_masterTempoLabel.IsVisible != visible) _masterTempoLabel.IsVisible = visible;
+        if (!visible) { _shownMasterTempo = null; return; }
+        var shown = (Effective: status.EffectiveBpm is { } effective ? (double?)Math.Round(effective) : null,
+            Target: status.TargetBpm is { } target ? (double?)Math.Round(target) : null, status.PitchPreserved);
+        if (_shownMasterTempo == shown) return;
+        _shownMasterTempo = shown;
+        string text = shown.Effective is { } actual ? $"Сет ≈{actual:0} BPM" : "Сет";
+        if (shown.Target is { } desired && shown.Target != shown.Effective)
+            text += $" → {desired:0} BPM";
+        if (!status.PitchPreserved) text += " · без растяжения";
+        if (_masterTempoLabel.Text != text) _masterTempoLabel.Text = text;
+    }
+
     public void ShowCurrent(CachedTrack? track) => _queue.ShowCurrent(track);
     public void ShowQueueFeed() => _queue.SelectRecommendations(false);
     public Task BeginMixAsync(CachedTrack track, TrackFile? file) => _queue.BeginMixAsync(track, file);
@@ -523,4 +557,5 @@ public sealed partial class PlayerView : Grid
 #endif
     }
 }
+
 

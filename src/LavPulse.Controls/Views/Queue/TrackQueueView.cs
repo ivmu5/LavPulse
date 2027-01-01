@@ -48,6 +48,8 @@ internal sealed partial class TrackQueueView : Grid
     private readonly TrackListView<TrackFile, QueueTrackRow> _queueScroll;
     private readonly TrackListView<TrackFile, QueueTrackRow> _recommendations;
     private IReadOnlyList<TrackFile> _tracks = [];
+    private IReadOnlyList<TrackFile> _recommendedTracks = [];
+    private Func<TrackFile, QueueTrackItem>? _readRecommendation;
     private Func<TrackFile, QueueTrackItem>? _readRow;
     private int _playedCount;
     private TrackFile? _currentTrack;
@@ -78,12 +80,13 @@ internal sealed partial class TrackQueueView : Grid
         {
             MaximumHeightRequest = ViewportHeight
         };
-        _recommendations = new TrackListView<TrackFile, QueueTrackRow>(CreateRow, BindRow, ReleaseRow)
+        _recommendations = new TrackListView<TrackFile, QueueTrackRow>(CreateRecommendationRow, BindRecommendationRow, ReleaseRow)
         {
             HeightRequest = TrackListLayout.RowHeight,
             IsVisible = false
         };
-        _recommendations.SetItems([], "Рекомендации пока недоступны");
+        _recommendations.SetItems([], "Начните воспроизведение трека");
+        _recommendations.RowsRefreshed += SyncRowClock;
         Loaded += (_, _) =>
         {
             if (_focusWindow is null && Window is { } window)
@@ -423,6 +426,9 @@ internal sealed partial class TrackQueueView : Grid
         _queueScroll.MaximumHeightRequest = maximum;
         double viewport = Math.Min(TrackRowsHeight, maximum);
         _queueScroll.HeightRequest = viewport;
+        _recommendations.MaximumHeightRequest = maximum;
+        _recommendations.HeightRequest = Math.Min(maximum, Math.Max(TrackListLayout.RowHeight,
+            _recommendedTracks.Count * RowStride));
         _queueScroll.SetEndPadding(!IsEditing && _tracks.Count > 0 ? QueueViewport.EndPadding(viewport, TrackListLayout.RowHeight) : 0);
         ScheduleQueuePosition();
     }
@@ -433,6 +439,8 @@ internal sealed partial class TrackQueueView : Grid
     public event Action<TrackFile, TrackFile, bool>? MoveRequested;
     public event Action<TrackFile>? RemoveRequested;
     public event Action<bool>? RecommendationsSelected;
+    public event Action<TrackFile>? RecommendationRequested;
+    public event Action? RecommendationsRefreshRequested;
     private MixerTheme _theme = MixerTheme.Default;
 
     internal void SetTheme(MixerTheme theme)
@@ -441,6 +449,7 @@ internal sealed partial class TrackQueueView : Grid
         _current.ApplyPalette(theme.Artwork);
         _incoming.ApplyPalette(theme.Artwork);
         _queueScroll.Refresh(force: true);
+        _recommendations.Refresh(force: true);
     }
 
     /// <summary>Groups the two playback sources in a single segmented control.</summary>
@@ -460,7 +469,11 @@ internal sealed partial class TrackQueueView : Grid
             if (_showRecommendations) SelectRecommendations(false);
             else RequestEditorChange(true);
         };
-        _recommendationsTab.Clicked += (_, _) => SelectRecommendations(true);
+        _recommendationsTab.Clicked += (_, _) =>
+        {
+            if (_showRecommendations) RecommendationsRefreshRequested?.Invoke();
+            else SelectRecommendations(true);
+        };
         var library = MixerStyle.IconButton("player_folder.png", 44);
         library.CornerRadius = _queueTab.CornerRadius;
         SemanticProperties.SetDescription(library, "Открыть медиатеку");
@@ -521,7 +534,7 @@ internal sealed partial class TrackQueueView : Grid
         StyleTab(_queueTab, !_showRecommendations);
         StyleTab(_recommendationsTab, _showRecommendations);
         SemanticProperties.SetDescription(_queueTab, _showRecommendations ? "Открыть очередь" : "Редактировать очередь");
-        SemanticProperties.SetDescription(_recommendationsTab, _showRecommendations ? "Рекомендации (выбраны)" : "Рекомендации");
+        SemanticProperties.SetDescription(_recommendationsTab, _showRecommendations ? "Обновить рекомендации" : "Рекомендации");
     }
 
     private static void StyleTab(Button button, bool selected)
@@ -551,6 +564,37 @@ internal sealed partial class TrackQueueView : Grid
         _queueScroll.SetItems(_tracks, "Очередь пуста");
 #endif
         UpdateQueueViewport();
+    }
+
+    public void ShowRecommendations(IReadOnlyList<TrackFile> tracks, string emptyMessage,
+        Func<TrackFile, QueueTrackItem> read)
+    {
+        _recommendedTracks = tracks.Count <= 3 ? tracks : tracks.Take(3).ToArray();
+        _readRecommendation = read;
+        _recommendations.SetItems(_recommendedTracks, emptyMessage);
+        UpdateQueueViewport();
+    }
+
+    private QueueTrackRow CreateRecommendationRow()
+    {
+        var row = new QueueTrackRow();
+        row.AnimationStateChanged += SyncRowClock;
+        row.AttachPrimaryTap(() =>
+        {
+            if (_showRecommendations && !IsEditing && !_queue.InputTransparent && _rowAnimationsEnabled &&
+                row.File is { } file && _recommendedTracks.Contains(file))
+                RecommendationRequested?.Invoke(file);
+        });
+        return row;
+    }
+
+    private void BindRecommendationRow(QueueTrackRow row, TrackFile file, int index)
+    {
+        row.Bind(file, index);
+        row.SetEditorActions(false, false);
+        row.SetSelectionMark(false, false);
+        if (_readRecommendation is { } read)
+            row.Show(read(file), false, false, _theme);
     }
 
     private void BindRow(QueueTrackRow row, TrackFile file, int index)

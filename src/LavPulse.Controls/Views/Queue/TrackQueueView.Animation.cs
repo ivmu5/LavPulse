@@ -13,8 +13,9 @@ internal sealed partial class TrackQueueView
     private bool _rowAnimationsEnabled = true;
     private bool _framesRequested;
 
-    private bool CanAnimateRows => IsLoaded && _rowAnimationsEnabled && !_showRecommendations &&
-        _queue.Opacity > 0 && _queueScroll.Height > 0;
+    private TrackListView<TrackFile, QueueTrackRow> AnimatedFeed => _showRecommendations ? _recommendations : _queueScroll;
+    private bool CanAnimateRows => IsLoaded && _rowAnimationsEnabled &&
+        _queue.Opacity > 0 && AnimatedFeed.Height > 0;
 
     private void SyncRowClock()
     {
@@ -22,10 +23,10 @@ internal sealed partial class TrackQueueView
         if (!needed && CanAnimateRows)
         {
             needed = _dragScrollDirection != 0 || _revealingDelete;
-            foreach (var row in _queueScroll.RealizedRows)
+            foreach (var row in AnimatedFeed.RealizedRows)
             {
                 if (needed) break;
-                needed = row.NeedsAnimation && _queueScroll.IsInViewport(row.Index);
+                needed = row.NeedsAnimation && AnimatedFeed.IsInViewport(row.Index);
             }
         }
         RequestFrames(needed);
@@ -79,9 +80,9 @@ internal sealed partial class TrackQueueView
         }
 
         double seconds = Stopwatch.GetElapsedTime(_start).TotalSeconds;
-        foreach (var row in _queueScroll.RealizedRows)
+        foreach (var row in AnimatedFeed.RealizedRows)
         {
-            if (row.NeedsAnimation && _queueScroll.IsInViewport(row.Index)) row.Animate(seconds);
+            if (row.NeedsAnimation && AnimatedFeed.IsInViewport(row.Index)) row.Animate(seconds);
         }
     }
 

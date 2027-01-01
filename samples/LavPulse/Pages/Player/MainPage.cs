@@ -108,6 +108,8 @@ public sealed partial class MainPage : ContentPage
         _view.QueueEditingChanged += OnQueueEditingChanged;
 #endif
         _view.RecommendationsSelected += SelectRecommendations;
+        _view.RecommendationRequested += async file => await SelectRecommendedTrackAsync(file);
+        _view.RecommendationsRefreshRequested += () => _ = EnsureRecommendationsAsync(force: true);
         _view.QueueRequested += async file => await ChooseAsync(file);
         _view.HistoryRequested += async file => await ReplayHistoryAsync(file);
         _view.QueueClearRequested += async () => await ClearQueueAsync();
@@ -169,5 +171,6 @@ public sealed partial class MainPage : ContentPage
     }
 
 }
+
 
 

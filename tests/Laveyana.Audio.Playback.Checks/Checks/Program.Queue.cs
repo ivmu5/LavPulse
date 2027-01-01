@@ -185,6 +185,13 @@ internal static partial class Program
         Require(queue.Tracks.SequenceEqual(files), "Replaying history reordered the queue.");
         Require(queue.PlayedCount == 1 && queue.Previous == files[0] && queue.Next == files[2],
             "Replaying history did not restore the proper gray/upcoming boundary.");
+
+        var outside = TrackFile.FromPath(Path.Combine("unused", "recommendation.mp3"));
+        queue.SetRecommendedCurrent(outside);
+        Require(queue.Current == outside && queue.Tracks.SequenceEqual(files) && queue.Next == files[2],
+            "Playing a library recommendation changed the regular queue or lost its resume boundary.");
+        queue.SetRecommendedCurrent(TrackFile.FromPath(Path.Combine("unused", "recommendation2.mp3")));
+        Require(queue.Next == files[2], "A second external recommendation moved the ordinary queue boundary.");
     }
 
 

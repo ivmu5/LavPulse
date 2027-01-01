@@ -7,6 +7,13 @@ namespace Laveyana.Audio.Playback;
 /// <summary>Describes a deck's track, position and physical input.</summary>
 public readonly record struct PlayingTrack(CachedTrack Track, long Position, Deck Deck, double Speed = 1);
 
+/// <summary>Shared tempo goal and actual deck clock. BPM is unavailable without a valid rhythm.</summary>
+public readonly record struct MasterTempoStatus(bool Enabled, double? TargetBpm, double? EffectiveBpm,
+    double CurrentRate, double? IncomingRate, bool IsConverging, bool PitchPreserved)
+{
+    public double GoalRate { get; init; } = 1;
+}
+
 /// <summary>Provides a consistent snapshot of the two decks and their pending transition.</summary>
 public readonly record struct QueueSnapshot(PlayingTrack? Current, PlayingTrack? Incoming)
 {
@@ -29,7 +36,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
     {
         public Voice? Current, Next;
         public int FadeLength, CrossfadeFrames;
-        public bool Manual, AutoMix, IntelligentAutoMix, EnhancedIntelligentAutoMix, RepeatOne, QueueEnabled, Disposed, NormalizeLoudness;
+        public bool Manual, AutoMix, IntelligentAutoMix, EnhancedIntelligentAutoMix, RepeatOne, QueueEnabled, Disposed, NormalizeLoudness, MasterTempo;
         public IntelligentAutoMixPlan? TransitionPlan;
         public IntelligentAutoMixStartReason TransitionRejection;
         public double Speed;
@@ -41,20 +48,22 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         private CachedTrack? _outgoing, _incoming;
         private TrackBeatGrid? _outGrid, _inGrid;
         private int _maximum;
-        private bool _enhanced;
+        private bool _enhanced, _masterTempo;
+        private double _outgoingRate;
         private long? _manualPosition;
         private static readonly SemaphoreSlim AudioPreparationGate = new(1, 1);
         private IntelligentAutoMixPlan? _plan;
         private IntelligentAutoMixStartReason _rejection;
 
         public (IntelligentAutoMixPlan? Plan, IntelligentAutoMixStartReason Rejection) Get(
-            CachedTrack outgoing, CachedTrack incoming, int maximum, bool enhanced, long? manualPosition = null, IntelligentAutoMixPlan? previous = null)
+            CachedTrack outgoing, CachedTrack incoming, int maximum, bool enhanced, long? manualPosition = null, IntelligentAutoMixPlan? previous = null,
+            double outgoingRate = 1, bool masterTempo = false)
         {
             var outGrid = outgoing.EffectiveRhythm;
             var inGrid = incoming.EffectiveRhythm;
             if (ReferenceEquals(_outgoing, outgoing) && ReferenceEquals(_incoming, incoming) &&
                 ReferenceEquals(_outGrid, outGrid) && ReferenceEquals(_inGrid, inGrid) && _maximum == maximum &&
-                _enhanced == enhanced && _manualPosition == manualPosition &&
+                _enhanced == enhanced && _manualPosition == manualPosition && _outgoingRate == outgoingRate && _masterTempo == masterTempo &&
                 _plan?.PreparationCancellation?.IsCancellationRequested != true)
                 return (_plan, _rejection);
             // A retry can invalidate an unpublished candidate.
@@ -65,9 +74,11 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             _inGrid = inGrid;
             _maximum = maximum;
             _enhanced = enhanced;
+            _outgoingRate = outgoingRate;
+            _masterTempo = masterTempo;
             _manualPosition = manualPosition;
             _plan = enhanced ? IntelligentAutoMixPlanner.PlanEnhanced(outgoing, incoming, outGrid, inGrid, maximum,
-                    manualPosition, out _rejection) :
+                    manualPosition, out _rejection, outgoingRate, masterTempo) :
                 IntelligentAutoMixPlanner.Plan(outgoing, incoming, outGrid, inGrid, maximum, out _rejection);
             if (superseded?.PreparedAudio is not null &&
                 !ReferenceEquals(superseded.PreparedAudio, previous?.PreparedAudio))
@@ -76,6 +87,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             {
                 if (previous is { PreparedAudio: { } prior } && previous.IsCurrent(outgoing, incoming) &&
                     previous.FadeFrames == adaptive.FadeFrames && previous.IncomingRate == adaptive.IncomingRate &&
+                    previous.MasterTempo == adaptive.MasterTempo &&
                     previous.IncomingStartFrame == adaptive.IncomingStartFrame && !prior.IsCanceled &&
                     previous.PreparationCancellation?.IsCancellationRequested != true &&
                     (!prior.IsCompleted || previous.ReadyAudio is not null))
@@ -91,7 +103,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                         {
                             if (!await AudioPreparationGate.WaitAsync(800, token).ConfigureAwait(false)) return null;
                             try { return AdaptiveMixAudio.TryPrepare(incoming, adaptive.FadeFrames, adaptive.IncomingRate,
-                                adaptive.IncomingStartFrame, token); }
+                                adaptive.IncomingStartFrame, token, adaptive.MasterTempo); }
                             finally { AudioPreparationGate.Release(); }
                         }
                         catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
@@ -114,7 +126,8 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         }
         (state.TransitionPlan, state.TransitionRejection) = state.IntelligentAutoMix && state.FadeLength == 0 &&
             state.Current is { } current && state.Next is { } next
-            ? (preparation ??= new()).Get(current.Track, next.Track, state.CrossfadeFrames, state.EnhancedIntelligentAutoMix, previous: state.TransitionPlan)
+            ? (preparation ??= new()).Get(current.Track, next.Track, state.CrossfadeFrames, state.EnhancedIntelligentAutoMix, previous: state.TransitionPlan,
+                outgoingRate: state.MasterTempo ? current.MasterGoal : 1, masterTempo: state.MasterTempo)
             : (null, IntelligentAutoMixStartReason.NoPreparedPlan);
     }
 
@@ -254,6 +267,30 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         }
     }
 
+    internal MasterTempoStatus MasterTempo
+    {
+        get
+        {
+            var publication = Volatile.Read(ref _published);
+            if (ReferenceEquals(publication, RenderLease)) publication = Volatile.Read(ref _renderSnapshot)!;
+            var state = publication.State;
+            var snapshot = publication.Snapshot;
+            double? native = snapshot.Current is { } playing && playing.Track.EffectiveRhythm is { HasBeatGrid: true } rhythm
+                ? rhythm.BpmAt(playing.Position) : null;
+            if (native is double bpm && (!double.IsFinite(bpm) || bpm <= 0)) native = null;
+            double rate = snapshot.Current?.Speed ?? 1;
+            double target = state.MasterTempo ? state.Current?.MasterGoal ?? 1 : 1;
+            return new(state.MasterTempo, native * target, native * rate, rate, snapshot.Incoming?.Speed,
+                Math.Abs(target - rate) > .001, state.Speed == 1) { GoalRate = target };
+        }
+    }
+
+    private static bool CanAlign(State state, Voice current, IntelligentAutoMixPlan plan) =>
+        state.Speed == 1 && !current.IsAdaptive &&
+        plan.MasterTempo == state.MasterTempo &&
+        Math.Abs(current.SpeedEstimate - plan.OutgoingRate) < .001 &&
+        Math.Abs(current.MasterGoal - plan.OutgoingRate) < .001;
+
     /// <summary>Reads the current prepared preview without waiting for the render owner or replanning.</summary>
     internal IntelligentAutoMixPreview? MixPreview
     {
@@ -264,8 +301,8 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             var state = publication.State;
             if (state.Disposed || !state.AutoMix || !state.IntelligentAutoMix || !state.QueueEnabled ||
                 state.RepeatOne || state.Manual || state.FadeLength != 0 || state.Speed != 1 ||
-                state.Current is not { } current || current.IsAdaptive || state.Next is not { } next ||
-                state.TransitionPlan is not { Preview: { } preview } plan ||
+                state.Current is not { } current || state.Next is not { } next ||
+                state.TransitionPlan is not { Preview: { } preview } plan || !CanAlign(state, current, plan) ||
                 !plan.IsCurrent(current.Track, next.Track) || plan.RequiresPreparedAudio && plan.ReadyAudio is null ||
                 !ReferenceEquals(preview.Outgoing, current.Track) || !ReferenceEquals(preview.Incoming, next.Track))
                 return null;
@@ -289,9 +326,9 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                 return IntelligentMixStatus.Suspended;
             if (state.Current is not { } current || state.Next is not { } next)
                 return IntelligentMixStatus.NoSuccessor;
-            if (state.Speed != 1 || current.IsAdaptive) return IntelligentMixStatus.SpeedChanged;
             if (state.TransitionPlan is not { } plan)
                 return new(state.TransitionRejection);
+            if (!CanAlign(state, current, plan)) return IntelligentMixStatus.SpeedChanged;
             if (!plan.IsCurrent(current.Track, next.Track)) return new(IntelligentAutoMixStartReason.RhythmChanged);
             if (publication.Snapshot.Current is not { } playing || playing.Position > plan.StartFrame)
                 return new(IntelligentAutoMixStartReason.MissedBoundary);
@@ -411,20 +448,23 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             if (!state.QueueEnabled || state.Next is null || state.FadeLength != 0 || state.Manual && state.EnhancedIntelligentAutoMix) return null;
             state.Manual = true;
             if (state.EnhancedIntelligentAutoMix && state.IntelligentAutoMix &&
-                state.Current is { } current && !current.IsAdaptive && state.Speed == 1)
+                state.Current is { } current && !current.IsAdaptive && state.Speed == 1 &&
+                Math.Abs(current.SpeedEstimate - current.MasterGoal) < .001)
             {
                 requestedAt ??= state.SeekFrame ?? current.Cursor.Position;
                 long position = state.SeekFrame ?? current.Cursor.Position;
                 var prior = state.TransitionPlan;
                 if (prior is not null && prior.IsCurrent(current.Track, state.Next.Track) &&
-                    prior.StartFrame >= position && prior.StartFrame <= requestedAt.Value + PlaybackFormat.SampleRate &&
+                    prior.StartFrame >= position && prior.StartFrame <= requestedAt.Value + PlaybackFormat.SampleRate * current.MasterGoal &&
+                    CanAlign(state, current, prior) &&
                     (!prior.RequiresPreparedAudio || prior.ReadyAudio is not null))
                 {
                     state.TransitionPlan = prior with { Manual = true };
                 }
                 else
                     (state.TransitionPlan, state.TransitionRejection) = (preparation ??= new()).Get(
-                        current.Track, state.Next.Track, state.CrossfadeFrames, true, requestedAt, prior);
+                        current.Track, state.Next.Track, state.CrossfadeFrames, true, requestedAt, prior,
+                        state.MasterTempo ? current.MasterGoal : 1, state.MasterTempo);
             }
             else if (state.EnhancedIntelligentAutoMix && state.IntelligentAutoMix)
             {
@@ -450,6 +490,18 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             state.IntelligentAutoMix = state.EnhancedIntelligentAutoMix = intelligent;
             state.CrossfadeFrames = frames;
             if (replan) PrepareTransition(ref state, ref preparation);
+            return state;
+        });
+    }
+
+    public void SetMasterTempoEnabled(bool enabled)
+    {
+        PlanPreparation? preparation = null;
+        Edit(state =>
+        {
+            if (state.MasterTempo == enabled) return null;
+            state.MasterTempo = enabled;
+            PrepareTransition(ref state, ref preparation);
             return state;
         });
     }
@@ -520,7 +572,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         return Edit(state =>
         {
             if (state.Current is not { } current || !ReferenceEquals(track, current.Track) ||
-                state.Manual || state.FadeLength != 0) return null;
+                state.Manual || state.FadeLength != 0 || state.MasterTempo || current.HasStreamingTempo) return null;
             state.Speed = rate;
             return state;
         });
@@ -588,6 +640,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             int requested = Math.Min(PlaybackFormat.BlockFrames,
                 destination.Length / PlaybackFormat.Channels - written);
             var output = destination[(written * PlaybackFormat.Channels)..];
+            if (!state.MasterTempo && current.HasStreamingTempo) current.SetMasterGoal(1);
             long remaining = current.RemainingAtRate(state.Speed);
             bool autoAdvance = state.AutoMix && !state.RepeatOne;
             if ((state.QueueEnabled || state.FadeLength > 0) && state.Next is { } next)
@@ -597,13 +650,14 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                 var plan = state.TransitionPlan;
                 bool manualPlan = state.Manual && state.EnhancedIntelligentAutoMix && plan is { Manual: true };
                 bool aligned = (autoAdvance && !state.Manual || manualPlan) && state.FadeLength == 0 &&
-                    state.IntelligentAutoMix && state.Speed == 1 && !current.IsAdaptive && plan is not null &&
-                    plan.IsCurrent(current.Track, next.Track) && current.Cursor.Position <= plan.StartFrame &&
+                    state.IntelligentAutoMix && plan is not null && CanAlign(state, current, plan) &&
+                    plan.IsCurrent(current.Track, next.Track) && current.Cursor.Position <= plan.StartFrame + (plan.MasterTempo ? 1 : 0) &&
                     next.Cursor.Position == 0 && next.RemainingAtRate(1) > plan.FadeFrames;
-                long untilBoundary = aligned ? plan!.StartFrame - current.Cursor.Position : 0;
+                long untilBoundary = aligned ? Math.Max(0, (long)Math.Ceiling((plan!.StartFrame - current.Cursor.Position) / plan.OutgoingRate)) : 0;
                 if (aligned && !state.Manual) automaticFrames = plan!.FadeFrames;
                 bool manualReady = state.Manual && (!aligned || untilBoundary == 0);
-                if (state.FadeLength == 0 && (manualReady || !state.Manual && autoAdvance && remaining <= automaticFrames))
+                if (state.FadeLength == 0 && (manualReady || !state.Manual && autoAdvance &&
+                    (aligned ? untilBoundary == 0 : remaining <= automaticFrames)))
                 {
                     bool exact = aligned && untilBoundary == 0;
                     var audio = exact ? plan!.ReadyAudio : null;
@@ -611,6 +665,10 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                     int wanted = exact ? plan!.FadeFrames : state.Manual ? state.CrossfadeFrames : automaticFrames;
                     int length = (int)Math.Min(wanted,
                         Math.Min(remaining, Math.Max(0, next.RemainingAtRate(1) - 1)));
+                    // A non-unit nominal cursor can round the final native source frame.
+                    // Preserve the complete prepared overlap if only one output frame is at issue.
+                    if (exact && plan!.MasterTempo && audioReady && Math.Abs(length - plan.FadeFrames) <= 1)
+                        length = plan.FadeFrames;
                     if (audio is null && !next.ReadyFor(Math.Min(requested, Math.Max(1, length)), 1))
                     {
                         waitingForIncoming = true;
@@ -634,7 +692,8 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                             retired = Promote(ref state);
                             continue;
                         }
-                        if (audio is not null && length == audio.FadeFrames) next.BeginAdaptive(audio);
+                        if (audio is not null && length == audio.FadeFrames)
+                            next.BeginAdaptive(audio, state.MasterTempo && exact && audioReady ? plan!.IncomingRate : null);
                         state.FadeLength = length;
                         _fadePosition = 0;
                     }
@@ -668,7 +727,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                     if (state.Manual && aligned && untilBoundary > 0)
                         requested = (int)Math.Min(requested, untilBoundary);
                     else if (autoAdvance && !state.Manual)
-                        requested = (int)Math.Min(requested, remaining - automaticFrames);
+                        requested = (int)Math.Min(requested, aligned ? untilBoundary : Math.Max(0, remaining - automaticFrames));
                 }
             }
 
@@ -678,7 +737,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
                 continue;
             }
             int read = current.ReadAtRate(output[..(requested * PlaybackFormat.Channels)], state.Speed);
-            if (read == 0 && current.Source.Starved)
+            if (read == 0 && current.Starved && remaining > 0)
             {
                 WriteGap(output[..(requested * PlaybackFormat.Channels)]);
                 written += requested;
@@ -708,7 +767,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         IntelligentAutoMixStartReason reason =
             aligned && plan is not null && length == plan.FadeFrames ? IntelligentAutoMixStartReason.Aligned :
             !audioReady ? IntelligentAutoMixStartReason.OverlapChanged :
-            state.Speed != 1 ? IntelligentAutoMixStartReason.SpeedChanged :
+            state.Speed != 1 || ((state.MasterTempo || current.HasStreamingTempo) && plan is not null && !CanAlign(state, current, plan)) ? IntelligentAutoMixStartReason.SpeedChanged :
             plan is null ? state.TransitionRejection :
             !plan.IsCurrent(current.Track, next.Track) ? IntelligentAutoMixStartReason.RhythmChanged :
             next.Cursor.Position != 0 ? IntelligentAutoMixStartReason.SuccessorAdvanced :
@@ -718,10 +777,10 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             IntelligentAutoMixStartReason.OverlapChanged;
 
         _activeTraceSequence = _automix.Record(reason, state.CrossfadeFrames, length < 2 ? 0 : length, current.Cursor.Length,
-            current.Cursor.Position, aligned && plan is not null && length == plan.FadeFrames ? plan.IncomingStartFrame : next.Cursor.Position, state.Speed, waited, plan,
+            current.Cursor.Position, aligned && plan is not null && length == plan.FadeFrames ? plan.IncomingStartFrame : next.Cursor.Position, state.MasterTempo || current.HasStreamingTempo ? state.Speed * current.SpeedEstimate : state.Speed, waited, plan,
             plan is not null && !ReferenceEquals(plan.OutgoingRhythm, current.Track.Waveform.Rhythm),
             plan is not null && !ReferenceEquals(plan.IncomingRhythm, next.Track.Waveform.Rhythm),
-            state.Manual, reason == IntelligentAutoMixStartReason.Aligned ? appliedRate : 1, audioReady);
+            state.Manual, reason == IntelligentAutoMixStartReason.Aligned ? appliedRate : 1, audioReady, state.MasterTempo || current.HasStreamingTempo);
         if (_activeTraceSequence != 0)
         {
             _traceStartReplacedFrames = _replacedFrames;
@@ -766,6 +825,11 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
     {
         var previous = state.Current;
         state.Current = state.Next;
+        if (state.Current is { HasStreamingTempo: true } promoted)
+        {
+            double rate = promoted.MasterGoal;
+            promoted.SetMasterGoal(state.MasterTempo && Math.Abs(rate - 1) <= .12 ? rate : 1);
+        }
         state.Next = null;
         state.TransitionPlan = null;
         state.TransitionRejection = IntelligentAutoMixStartReason.NoPreparedPlan;
@@ -854,15 +918,31 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         public CachedPcmSource Source { get; }
         private AdaptiveMixAudio? _adaptive;
         private int _adaptivePosition;
+        private readonly StreamingTempoAudio _tempo = new();
+        private int _streaming;
+        private double _masterGoal = 1;
         private double _speedEstimate = 1;
+        public bool HasStreamingTempo => Volatile.Read(ref _streaming) != 0;
+        public double MasterGoal => Volatile.Read(ref _masterGoal);
+        public bool Starved => HasStreamingTempo && !IsAdaptive ? _tempo.Starved : Source.Starved;
+        public void SetMasterGoal(double rate) => Volatile.Write(ref _masterGoal, rate);
         public bool IsAdaptive => Volatile.Read(ref _adaptive) is not null;
         public double SpeedEstimate => Volatile.Read(ref _speedEstimate);
 
-        public void BeginAdaptive(AdaptiveMixAudio audio)
+        public void BeginAdaptive(AdaptiveMixAudio audio, double? retainRate = null)
         {
             _adaptivePosition = 0;
-            // Prepare the native reader for the exact end of the release while playing the buffer.
-            Source.Reposition(audio.EndSourceFrame);
+            if (retainRate is double rate)
+            {
+                SetMasterGoal(rate);
+                _tempo.Begin(Source, audio.EndSourceFrame, rate);
+                Volatile.Write(ref _streaming, 1);
+            }
+            else
+            {
+                // Prepare the native reader for the exact end of the release while playing the buffer.
+                Source.Reposition(audio.EndSourceFrame);
+            }
             Cursor.Report(audio.StartSourceFrame, Cursor.Pending);
             Volatile.Write(ref _speedEstimate, (audio.SourceFrameAt(PlaybackFormat.BlockFrames) - audio.StartSourceFrame) / (double)PlaybackFormat.BlockFrames);
             Volatile.Write(ref _adaptive, audio);
@@ -871,28 +951,49 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         public void Reposition(long frame)
         {
             Volatile.Write(ref _adaptive, null);
-            Volatile.Write(ref _speedEstimate, 1);
-            Source.Reposition(frame);
+            if (HasStreamingTempo)
+            {
+                _tempo.Begin(Source, frame, SpeedEstimate);
+            }
+            else
+            {
+                Volatile.Write(ref _speedEstimate, 1);
+                Source.Reposition(frame);
+            }
         }
 
         public long RemainingAtRate(double rate)
         {
-            if (_adaptive is not { } audio) return Source.RemainingAtRate(rate);
+            if (_adaptive is not { } audio) return HasStreamingTempo ? _tempo.Remaining(Cursor.Length, MasterGoal) : Source.RemainingAtRate(rate);
             if (rate != 1) { Reposition(Cursor.Position); return Source.RemainingAtRate(rate); }
-            return audio.OutputFrames - _adaptivePosition + Cursor.Length - audio.EndSourceFrame;
+            return audio.OutputFrames - _adaptivePosition + (HasStreamingTempo ? _tempo.Remaining(Cursor.Length, MasterGoal) : Cursor.Length - audio.EndSourceFrame);
         }
 
         public bool ReadyFor(int frames, double rate)
         {
-            if (_adaptive is not { } audio) return Source.ReadyFor(frames, rate);
+            if (_adaptive is not { } audio) return HasStreamingTempo ? _tempo.ReadyFor(Source, Cursor, frames, MasterGoal) : Source.ReadyFor(frames, rate);
             if (rate != 1) { Reposition(Cursor.Position); return Source.ReadyFor(frames, rate); }
             int tail = frames - (audio.OutputFrames - _adaptivePosition);
-            return tail <= 0 || Source.ReadyFor(tail, 1);
+            return tail <= 0 || (HasStreamingTempo ? ReadyStreamingTail(audio, tail) : Source.ReadyFor(tail, 1));
+        }
+
+        private bool ReadyStreamingTail(AdaptiveMixAudio audio, int frames)
+        {
+            bool ready = _tempo.ReadyFor(Source, Cursor, frames, MasterGoal);
+            Cursor.Report(audio.SourceFrameAt(_adaptivePosition), Cursor.Pending);
+            return ready;
+        }
+
+        private int ReadStreaming(Span<float> target)
+        {
+            int read = _tempo.Read(Source, Cursor, target, MasterGoal);
+            Volatile.Write(ref _speedEstimate, _tempo.Speed);
+            return read;
         }
 
         public int ReadAtRate(Span<float> target, double rate)
         {
-            if (_adaptive is not { } audio) return Source.ReadAtRate(target, rate);
+            if (_adaptive is not { } audio) return HasStreamingTempo ? ReadStreaming(target) : Source.ReadAtRate(target, rate);
             if (rate != 1) { Reposition(Cursor.Position); return Source.ReadAtRate(target, rate); }
             int frames = Math.Min(target.Length / PlaybackFormat.Channels, audio.OutputFrames - _adaptivePosition);
             audio.Samples.AsSpan(_adaptivePosition * PlaybackFormat.Channels, frames * PlaybackFormat.Channels).CopyTo(target);
@@ -903,9 +1004,10 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
             if (_adaptivePosition == audio.OutputFrames)
             {
                 Volatile.Write(ref _adaptive, null);
-                Volatile.Write(ref _speedEstimate, 1);
+                Volatile.Write(ref _speedEstimate, HasStreamingTempo ? _tempo.Speed : 1);
                 int extra = target.Length / PlaybackFormat.Channels - frames;
-                if (extra > 0) frames += Source.ReadAtRate(target[(frames * PlaybackFormat.Channels)..], 1);
+                if (extra > 0) frames += HasStreamingTempo ? ReadStreaming(target[(frames * PlaybackFormat.Channels)..]) :
+                    Source.ReadAtRate(target[(frames * PlaybackFormat.Channels)..], 1);
             }
             else if (frames > 0)
                 Volatile.Write(ref _speedEstimate, (position - audio.SourceFrameAt(before)) / (double)frames);
@@ -915,6 +1017,7 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         public void Dispose() => Source.Dispose();
     }
 }
+
 
 
 
