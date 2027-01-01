@@ -339,6 +339,7 @@ public sealed partial class MainPage
             ["autoMix"] = _settings.AutoMix ? 1 : 0, ["crossfadeMs"] = _settings.CrossfadeMilliseconds,
             ["intelligentAutoMix"] = _settings.IntelligentAutoMix ? 1 : 0,
             ["intelligentAutoMixEnabled"] = _settings.AutoMix && _settings.IntelligentAutoMix ? 1 : 0,
+            ["intelligentAutoMixEnhancedEnabled"] = _settings.AutoMix && _settings.IntelligentAutoMix ? 1 : 0,
             ["intelligentAutoMixAlignedStarted"] = transitions.AlignedStarted,
             ["intelligentAutoMixFallbackStarted"] = transitions.FallbackStarted
         });
@@ -497,6 +498,7 @@ public sealed partial class MainPage
             ["autoMix"] = _settings.AutoMix.ToString(), ["crossfadeMs"] = Number(_settings.CrossfadeMilliseconds),
             ["intelligentAutoMix"] = _settings.IntelligentAutoMix.ToString(),
             ["intelligentAutoMixEnabled"] = (_settings.AutoMix && _settings.IntelligentAutoMix).ToString(),
+            ["intelligentAutoMixEnhancedEnabled"] = (_settings.AutoMix && _settings.IntelligentAutoMix).ToString(),
             ["visualDelayMs"] = Number(_settings.VisualDelayMilliseconds),
             ["visualDelayMode"] = _settings.VisualDelayMode.ToString(),
             ["visualDelayCorrectionMs"] = Number(_settings.VisualDelayCorrectionMilliseconds),
@@ -539,5 +541,6 @@ file static class DiagnosticMetricExtensions
         return metrics;
     }
 }
+
 
 

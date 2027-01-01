@@ -55,6 +55,8 @@ internal static partial class Program
             ModuleCompatibilityChecks.Run();
             AutomixStudyChecks.Run(directory);
             CheckAutomixRenderAcceptance(directory);
+            CheckAdaptiveMixAudio(directory);
+            CheckEnhancedAutomix(directory);
             await CheckAutomixReadinessAsync(directory);
             TelemetryChecks.Run();
 #if LAVEYANA_SHARED_UI
@@ -149,4 +151,5 @@ internal static partial class Program
         }
     }
 }
+
 

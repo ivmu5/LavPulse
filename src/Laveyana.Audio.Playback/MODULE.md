@@ -55,3 +55,21 @@ The aggregate compatibility check verifies the entire explicit forwarding set an
 
 
 
+
+
+## Enhanced intelligent automix (experimental)
+
+The app enables the extended policy with its existing intelligent-automix opt-in.
+Library consumers opt in separately with `SetEnhancedIntelligentAutoMix`.
+The original unwarped tail planner remains the first choice. If insufficient,
+the enhanced planner tests direct and 2:1/1:2 beat correspondences plus a bounded
+0.8–1.2 incoming tempo ratio, with local supported beats, phase and harmony gates.
+The incoming intro is prepared outside the renderer using stereo-linked WSOLA;
+one bounded background preparer, no audio callbacks wait. A one-second release
+returns to unit tempo and an exact contiguous native PCM boundary. The original
+cache is never modified. The source clock is nominal within the grain search
+tolerance, not a sample-accurate perceptual beat guarantee. Manual next may wait
+at most a second for an eligible start; absent or missed plans fall back.
+The status and schema-3 trace expose preparation, manual starts, metric strides,
+planned/applied incoming rate and actual execution. Device listening is required
+before considering the experimental algorithm production-quality.

@@ -241,9 +241,11 @@ public sealed partial class MainPage
     {
         if (!IsPlayerVisible) return;
         var snapshot = _playback.PresentedSnapshot;
-        var preview = !_closed && !IsStopping && !IsTransitioning(snapshot) ? _playback.MixPreview : null;
-        _view.CurrentDeck.SetMixPreview(preview);
+        bool available = !_closed && !IsStopping && !IsTransitioning(snapshot);
+        _view.CurrentDeck.SetMixPreview(available ? _playback.MixPreview : null);
+        _view.CurrentDeck.SetMixStatus(available ? _playback.MixStatus : null);
         _view.IncomingDeck.SetMixPreview(null);
+        _view.IncomingDeck.SetMixStatus(null);
     }
 
     private void ShowCurrent(PlayingTrack track)
@@ -263,4 +265,5 @@ public sealed partial class MainPage
         UpdateTransport();
     }
 }
+
 

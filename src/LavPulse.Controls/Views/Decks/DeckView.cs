@@ -26,6 +26,8 @@ public sealed partial class DeckView : Border
         CornerRadius = 6, VerticalOptions = LayoutOptions.Fill, IsVisible = false
     };
     private readonly Label _previewLabel = MixerStyle.Label("", MixerStyle.PhoneFont(12, 11));
+    private readonly Label _mixStatusLabel = MixerStyle.Label("", 11, MixerColor.Muted);
+    private IntelligentMixStatus? _shownMixStatus;
     private readonly WaveformDrawable _detailDrawable = new() { Detailed = true };
     private readonly WaveformDrawable _overviewDrawable = new() { UseProgressBar = true };
     private readonly GraphicsView _detail;
@@ -173,7 +175,9 @@ public sealed partial class DeckView : Border
         waveformRow.Add(_markRhythm, 2);
         waveformRow.Add(_overviewLayer, row: 1);
         Grid.SetColumnSpan(_overviewLayer, 3);
-        MixerStyle.StyleCard(this, new VerticalStackLayout { Spacing = 5, Children = { header, waveformRow } });
+        _mixStatusLabel.IsVisible = false;
+        _mixStatusLabel.LineBreakMode = LineBreakMode.WordWrap;
+        MixerStyle.StyleCard(this, new VerticalStackLayout { Spacing = 5, Children = { header, waveformRow, _mixStatusLabel } });
         Padding = new Thickness(10, 7);
 
         TimelineInput.Attach(_detail, p => Begin(_detail, p), Move, End, CancelScrub);
@@ -327,6 +331,45 @@ public sealed partial class DeckView : Border
         _detail.Invalidate();
         _overview.Invalidate();
     }
+    /// <summary>Explains the current advisory result without re-running the planner.</summary>
+    public void SetMixStatus(IntelligentMixStatus? status)
+    {
+        if (_track is null) status = null;
+        if (_shownMixStatus == status) return;
+        _shownMixStatus = status;
+        _mixStatusLabel.IsVisible = status.HasValue;
+        if (status is not { } value) { _mixStatusLabel.Text = ""; return; }
+        string message = value.Availability switch
+        {
+            IntelligentMixAvailability.Disabled => "интеллектуальный автомикс выключен",
+            IntelligentMixAvailability.Suspended => "приостановлен (повтор или переход)",
+            IntelligentMixAvailability.NoSuccessor => "ожидается следующий трек",
+            IntelligentMixAvailability.Preparing => "подготовка темпа…",
+            IntelligentMixAvailability.AudioUnavailable => "подготовка звука недоступна",
+            _ => value.Reason switch
+            {
+                IntelligentAutoMixStartReason.Aligned => value.OutgoingStride != value.IncomingStride
+                    ? $"готово · ритм {value.OutgoingStride}:{value.IncomingStride} · темп {value.IncomingRate:P0}"
+                    : value.IncomingRate != 1 ? $"готово · темп {value.IncomingRate:P0}" : "готово",
+                IntelligentAutoMixStartReason.UnsupportedOverlap => "слишком короткий переход",
+                IntelligentAutoMixStartReason.MissingOrInvalidGrid => "нет достоверной сетки",
+                IntelligentAutoMixStartReason.DistantIntro => "длительное вступление",
+                IntelligentAutoMixStartReason.NoBoundedAnchor => "нет подходящей точки",
+                IntelligentAutoMixStartReason.InsufficientPairs => "мало совпадающих ударов",
+                IntelligentAutoMixStartReason.WeakLocalRhythm => "слабая локальная ритмика",
+                IntelligentAutoMixStartReason.IncompatibleTempo => "несовместимый темп",
+                IntelligentAutoMixStartReason.UnmeteredBoundary => "неритмичный участок",
+                IntelligentAutoMixStartReason.PhaseMismatch => "удары не совпадают",
+                IntelligentAutoMixStartReason.HarmonyClash => "конфликт тональностей",
+                IntelligentAutoMixStartReason.SpeedChanged => "темп текущей деки изменён",
+                IntelligentAutoMixStartReason.RhythmChanged => "сетка изменилась",
+                IntelligentAutoMixStartReason.MissedBoundary => "точка перехода уже пройдена",
+                _ => "нет подготовленного плана"
+            }
+        };
+        _mixStatusLabel.Text = "Сведение: " + message;
+    }
+
     internal bool IsOverviewAnimating => _overviewAnimating;
     internal bool IsOverviewCollapsed => !_overviewAnimating && _overviewProgress <= .00001;
 
@@ -364,6 +407,7 @@ public sealed partial class DeckView : Border
         if (_track is null) return;
         _activeFeedbackMenu?.Cancel();
         SetMixPreview(null);
+        SetMixStatus(null);
         SetBassTapEnabled(false);
         // Preserve the measured outgoing waveform until the containing slot
         // collapses. Do not abruptly hide the overview on a manual skip.
@@ -413,6 +457,7 @@ public sealed partial class DeckView : Border
         {
             SetOverview(false, animate: false);
             SetMixPreview(null);
+            SetMixStatus(null);
             _track = null;
             RefreshDetailSource();
             ResetAdaptiveGrid();
@@ -429,6 +474,7 @@ public sealed partial class DeckView : Border
         if (trackChanged)
         {
             SetMixPreview(null);
+            SetMixStatus(null);
 #if ANDROID && LAVPULSE_PERF_TRACE
             using var trace = new global::Laveyana.LavPulse.Diagnostics.AndroidTraceScope("LavPulse.Ui.DeckBind");
 #endif
@@ -629,4 +675,5 @@ public sealed partial class DeckView : Border
         return $"{seconds / 60}:{seconds % 60:00}";
     }
 }
+
 

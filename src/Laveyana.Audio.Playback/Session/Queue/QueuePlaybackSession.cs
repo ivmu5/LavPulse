@@ -40,6 +40,7 @@ public sealed class QueuePlaybackSession : IDisposable
     /// <summary>Current advisory overlap and eligible outgoing starts, or null if no aligned automatic start remains.
     /// Real-time source readiness may still require an ordinary fallback.</summary>
     public IntelligentAutoMixPreview? MixPreview => _queue.MixPreview;
+    public IntelligentMixStatus MixStatus => _queue.MixStatus;
 
     /// <summary>Closes retired readers on the control thread before evicting PCM files.</summary>
     public void ReleaseRetiredReaders() => _queue.DrainRetired();
@@ -68,6 +69,9 @@ public sealed class QueuePlaybackSession : IDisposable
 
     /// <summary>Opt-in beat-aligned automatic tail transition. Manual mixes and the legacy fallback are unchanged.</summary>
     public void SetIntelligentAutoMix(bool enabled) => _queue.SetIntelligentAutoMix(enabled);
+
+    /// <summary>Enables bounded pitch-preserving tempo/metrical alignment and intelligent manual starts.</summary>
+    public void SetEnhancedIntelligentAutoMix(bool enabled) => _queue.SetEnhancedIntelligentAutoMix(enabled);
 
     /// <summary>Replans a staged successor after its current or incoming rhythm is explicitly revised.</summary>
     public void RefreshIntelligentAutoMixPlan() => _queue.RefreshIntelligentAutoMixPlan();
@@ -199,5 +203,6 @@ public sealed class QueuePlaybackSession : IDisposable
 
 /// <summary>Output frames with source PCM, frames filled with silence, and shortfall chunks.</summary>
 public readonly record struct PcmPrefetchStatistics(long SourceFrames, long SilenceFrames, long StarvedReads);
+
 
 
