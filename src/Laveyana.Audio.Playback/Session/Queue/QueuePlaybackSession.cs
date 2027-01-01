@@ -65,6 +65,9 @@ public sealed class QueuePlaybackSession : IDisposable
     public bool RequestMix() => _queue.RequestMix();
 
     /// <summary>Configures whether to mix into the next track at the end of the current one.</summary>
+    public void ConfigureMix(bool automatic, bool intelligent, int milliseconds) =>
+        _queue.ConfigureMix(automatic, intelligent, milliseconds);
+
     public void SetAutoMix(bool enabled) => _queue.SetAutoMix(enabled);
 
     /// <summary>Opt-in beat-aligned automatic tail transition. Manual mixes and the legacy fallback are unchanged.</summary>
@@ -203,6 +206,7 @@ public sealed class QueuePlaybackSession : IDisposable
 
 /// <summary>Output frames with source PCM, frames filled with silence, and shortfall chunks.</summary>
 public readonly record struct PcmPrefetchStatistics(long SourceFrames, long SilenceFrames, long StarvedReads);
+
 
 
 

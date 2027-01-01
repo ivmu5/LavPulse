@@ -50,6 +50,7 @@ public readonly record struct IntelligentAutoMixStart(
     public bool Manual { get; init; }
     public bool Enhanced { get; init; }
     public long? PlannedStartFrame { get; init; }
+    public long? PlannedIncomingStartFrame { get; init; }
     public double? PlannedIncomingRate { get; init; }
     public int? PlannedOutgoingStride { get; init; }
     public int? PlannedIncomingStride { get; init; }
@@ -110,6 +111,7 @@ internal sealed class IntelligentAutoMixTrace
             {
                 Manual = manual, Enhanced = plan?.Enhanced == true,
                 PlannedStartFrame = plan?.Preview?.SelectedStartFrame, PlannedIncomingRate = plan?.IncomingRate,
+                PlannedIncomingStartFrame = plan?.IncomingStartFrame,
                 PlannedOutgoingStride = plan?.OutgoingStride, PlannedIncomingStride = plan?.IncomingStride,
                 AppliedIncomingRate = appliedIncomingRate, PreparedAudioReady = preparedAudioReady
             };
@@ -177,4 +179,5 @@ internal sealed class IntelligentAutoMixTrace
         }
     }
 }
+
 

@@ -12,14 +12,18 @@ internal sealed class AdaptiveMixAudio
     private const int Hop = Rate / 50; // 20 ms overlap; 40 ms grains.
     private const int Grain = 2 * Hop;
     private const int Search = Rate * 75 / 10_000; // +/- 7.5 ms.
-    private const int ReleaseFrames = Rate;
+    internal const int MaximumReleaseFrames = 4 * Rate;
+    private readonly int _releaseFrames;
+    internal long StartSourceFrame { get; }
     private readonly double _rate;
 
-    private AdaptiveMixAudio(float[] samples, int fadeFrames, double rate)
+    private AdaptiveMixAudio(float[] samples, int fadeFrames, double rate, long entry, int releaseFrames)
     {
         Samples = samples;
         FadeFrames = fadeFrames;
         _rate = rate;
+        StartSourceFrame = entry;
+        _releaseFrames = releaseFrames;
     }
 
     internal float[] Samples { get; }
@@ -31,37 +35,48 @@ internal sealed class AdaptiveMixAudio
     // individual grain positions. The local waveform alignment may differ
     // by at most Search frames during overlap-add.
     internal long SourceFrameAt(int outputFrame) =>
-        Map(Math.Clamp(outputFrame, 0, OutputFrames), FadeFrames, _rate);
+        StartSourceFrame + Map(Math.Clamp(outputFrame, 0, OutputFrames), FadeFrames, _rate, _releaseFrames);
 
-    private static long Map(int frame, int fade, double rate)
+    private static long Map(int frame, int fade, double rate, int releaseFrames)
     {
         if (frame <= fade) return (long)Math.Round(frame * rate);
         double t = frame - fade;
-        return (long)Math.Round(fade * rate + t * rate + (1 - rate) * t * t / (2 * ReleaseFrames));
+        return (long)Math.Round(fade * rate + t * rate + (1 - rate) * t * t / (2 * releaseFrames));
+    }
+
+    // A long release is preferred, but never consume the last native frame or
+    // change the requested overlap to fit a short successor.
+    internal static int GetReleaseFrames(long total, long entry, int fade, double rate)
+    {
+        double available = (total - entry - 1 - fade * rate) * 2 / (1 + rate);
+        return available < Rate ? 0 : (int)Math.Min(MaximumReleaseFrames, Math.Floor(available));
     }
 
     /// <summary>Reads only the required head of the original PCM cache.
     /// Must run outside the audio render owner. Unsupported or unavailable
     /// preparation returns null; never modify the original cache.</summary>
-    internal static AdaptiveMixAudio? TryPrepare(CachedTrack incoming, int outputFadeFrames, double incomingRate)
+    internal static AdaptiveMixAudio? TryPrepare(CachedTrack incoming, int outputFadeFrames, double incomingRate, long entry = 0, CancellationToken cancellation = default)
     {
-        if (!double.IsFinite(incomingRate) || incomingRate < .8 || incomingRate > 1.2 ||
-            outputFadeFrames < Rate || outputFadeFrames > 12 * Rate)
+        if (cancellation.IsCancellationRequested || !double.IsFinite(incomingRate) || incomingRate < .8 || incomingRate > 1.2 ||
+            outputFadeFrames < Rate || outputFadeFrames > 12 * Rate || entry < 0)
             return null;
 
-        int outputFrames = outputFadeFrames + ReleaseFrames;
-        long sourceEnd = Map(outputFrames, outputFadeFrames, incomingRate);
-        if (sourceEnd + 1 > incoming.Waveform.TotalFrames || sourceEnd <= Grain)
+        int releaseFrames = GetReleaseFrames(incoming.Waveform.TotalFrames, entry, outputFadeFrames, incomingRate);
+        if (releaseFrames == 0) return null;
+        int outputFrames = outputFadeFrames + releaseFrames;
+        long sourceEnd = Map(outputFrames, outputFadeFrames, incomingRate, releaseFrames);
+        if (entry + sourceEnd + 1 > incoming.Waveform.TotalFrames || sourceEnd <= Grain)
             return null;
-        // A bounded 13-second output plus at most 15.6 seconds of PCM16.
+        // A bounded 16-second output plus at most 19.2 seconds of PCM16 at the entry.
         // Leave the final source frame for the native reader.
         short[] input;
         try
         {
             using var stream = new FileStream(incoming.Path, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete, 32 * 1024, FileOptions.SequentialScan);
-            if (stream.Length < (sourceEnd + 1) * Channels * sizeof(short)) return null;
+            if (stream.Length < (entry + sourceEnd + 1) * Channels * sizeof(short)) return null;
             input = new short[checked((int)sourceEnd * Channels)];
+            stream.Position = entry * Channels * sizeof(short);
             stream.ReadExactly(MemoryMarshal.AsBytes(input.AsSpan()));
         }
         catch (IOException) { return null; }
@@ -69,19 +84,26 @@ internal sealed class AdaptiveMixAudio
         catch (ArgumentException) { return null; }
         catch (NotSupportedException) { return null; }
 
+        if (cancellation.IsCancellationRequested) return null;
         var output = new float[outputFrames * Channels];
+        if (incomingRate == 1)
+        {
+            Copy(input, 0, output, 0, outputFrames);
+            return new(output, outputFadeFrames, incomingRate, entry, releaseFrames);
+        }
         Copy(input, 0, output, 0, Grain);
         int finalStart = outputFrames - Grain;
         for (int start = Hop; start < finalStart; start += Hop)
         {
-            int expected = (int)Map(start, outputFadeFrames, incomingRate);
+            if (cancellation.IsCancellationRequested) return null;
+            int expected = (int)Map(start, outputFadeFrames, incomingRate, releaseFrames);
             int position = FindGrain(input, output, start, expected);
             Overlap(input, position, output, start);
         }
         // Force an exactly contiguous native ending, blending its head with
         // the previously synthesized overlap. The final hop is never stretched.
         Overlap(input, (int)sourceEnd - Grain, output, finalStart);
-        return new(output, outputFadeFrames, incomingRate);
+        return new(output, outputFadeFrames, incomingRate, entry, releaseFrames);
     }
 
     private static int FindGrain(short[] source, float[] output, int outputStart, int expected)

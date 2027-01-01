@@ -56,6 +56,8 @@ public sealed partial class DeckView : Border
     private int _adaptiveTapCount = -1;
     private long _position;
     private double _shownBpm = double.NaN;
+    private double _playbackRate = 1;
+    private double _shownNativeBpm;
     private TrackMusicalKey? _shownKey;
     private bool _shownUnknownKey;
     private long _displayPosition;
@@ -222,10 +224,13 @@ public sealed partial class DeckView : Border
     {
         double localBpm = (_drawnRhythm ?? track.Waveform.Rhythm) is { HasBeatGrid: true } rhythm
             ? rhythm.DisplayBpmAt(position) : 0;
-        // The label displays whole BPM. A period interpolation within that
-        // number does not need another string or native label update.
-        localBpm = double.IsFinite(localBpm) && localBpm > 0
+        // Show the actual audible tempo during incoming adaptation/release.
+        // Round both values before comparing them to avoid per-frame strings.
+        double nativeBpm = double.IsFinite(localBpm) && localBpm > 0
             ? Math.Round(localBpm, MidpointRounding.AwayFromZero) : 0;
+        bool adapted = nativeBpm > 0 && double.IsFinite(_playbackRate) && Math.Abs(_playbackRate - 1) > .005;
+        localBpm = adapted ? Math.Round(localBpm * _playbackRate, MidpointRounding.AwayFromZero) : nativeBpm;
+        double shownNative = adapted ? nativeBpm : 0;
         var localKey = track.Waveform.MusicalKey;
         bool localUnknown = false;
         if (track.Waveform.MusicProfile is { } profile && profile.TryGetLocalKey(position, out var estimated))
@@ -234,14 +239,16 @@ public sealed partial class DeckView : Border
             localUnknown = estimated is null;
         }
         int kind = _previewGrid is not null ? 2 : _drawnRhythm is not null ? 1 : 0;
-        if (localBpm != _shownBpm || force || kind != _shownGridKind ||
+        if (localBpm != _shownBpm || shownNative != _shownNativeBpm || force || kind != _shownGridKind ||
             localKey != _shownKey || localUnknown != _shownUnknownKey)
         {
             _shownBpm = localBpm;
+            _shownNativeBpm = shownNative;
             _shownGridKind = kind;
             _shownKey = localKey;
             _shownUnknownKey = localUnknown;
             string tempo = localBpm > 0 ? $"≈{localBpm:0}\u00a0BPM" : "";
+            if (shownNative > 0) tempo += $" · исход. {shownNative:0}";
             if (localKey is { IsValid: true } key)
                 tempo += (tempo.Length == 0 ? "" : " · ") + $"{key.Name} / {key.Camelot}";
             if (localUnknown) tempo += (tempo.Length == 0 ? "" : " · ") + "Key ?";
@@ -341,10 +348,11 @@ public sealed partial class DeckView : Border
         if (status is not { } value) { _mixStatusLabel.Text = ""; return; }
         string message = value.Availability switch
         {
+            IntelligentMixAvailability.ManualOnly => "сведение при переключении",
             IntelligentMixAvailability.Disabled => "интеллектуальный автомикс выключен",
             IntelligentMixAvailability.Suspended => "приостановлен (повтор или переход)",
             IntelligentMixAvailability.NoSuccessor => "ожидается следующий трек",
-            IntelligentMixAvailability.Preparing => "подготовка темпа…",
+            IntelligentMixAvailability.Preparing => "подготовка сведения…",
             IntelligentMixAvailability.AudioUnavailable => "подготовка звука недоступна",
             _ => value.Reason switch
             {
@@ -459,6 +467,7 @@ public sealed partial class DeckView : Border
             SetMixPreview(null);
             SetMixStatus(null);
             _track = null;
+            _playbackRate = 1;
             RefreshDetailSource();
             ResetAdaptiveGrid();
             _manualTaps.Clear();
@@ -504,6 +513,7 @@ public sealed partial class DeckView : Border
         _snapPlayhead = false;
         _position = Math.Clamp(deck.Position, 0, Math.Max(0, deck.Track.Waveform.TotalFrames));
         RefreshDisplayRhythm(deck.Track);
+        _playbackRate = deck.Speed;
         UpdateTempoLabel(deck.Track, _position, trackChanged);
         double time = DeckPlayhead.Now;
         _playhead.Observe(_position, deck.Speed, time, snap);
@@ -675,5 +685,6 @@ public sealed partial class DeckView : Border
         return $"{seconds / 60}:{seconds % 60:00}";
     }
 }
+
 
 

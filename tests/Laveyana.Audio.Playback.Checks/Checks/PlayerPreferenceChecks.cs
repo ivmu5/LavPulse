@@ -77,15 +77,16 @@ internal static partial class Program
         const string key = "intelligent-automix";
         var store = new RecordingPreferences();
         var defaults = PlayerPreferences.Load(store);
-        Require(defaults.AutoMix && !defaults.IntelligentAutoMix,
-            "The intelligent transition opt-in changed legacy AutoMix defaults.");
+        Require(defaults.AutoMix && defaults.IntelligentAutoMix && defaults.CrossfadeMilliseconds == 6000,
+            "Smart transitions are not enabled for a fresh profile.");
         store.Set("automix", false);
         var migrated = PlayerPreferences.Load(store);
-        Require(!migrated.AutoMix && !migrated.IntelligentAutoMix && !store.ContainsKey(key),
-            "Reading legacy automix settings enabled intelligent transitions or mutated preferences.");
+        Require(!migrated.AutoMix && migrated.IntelligentAutoMix && !store.ContainsKey(key),
+            "Manual smart transitions should be enabled independently, without writing preferences.");
 
-        PlayerPreferences.Save(migrated, store);
+        PlayerPreferences.Save(migrated with { IntelligentAutoMix = false }, store);
         store.Writes.Clear();
+        Require(!PlayerPreferences.Load(store).IntelligentAutoMix, "An explicit opt-out was lost.");
         var optedIn = migrated with { IntelligentAutoMix = true };
         PlayerPreferences.Save(optedIn, store);
         Require(store.Writes.SequenceEqual([key]) && PlayerPreferences.Load(store) == optedIn,
@@ -99,11 +100,11 @@ internal static partial class Program
 
         store.Set(key, "damaged");
         var repaired = PlayerPreferences.Load(store);
-        Require(repaired.AutoMix && !repaired.IntelligentAutoMix,
-            "Malformed intelligent transition preferences changed legacy AutoMix or opted in.");
+        Require(repaired.AutoMix && repaired.IntelligentAutoMix,
+            "Malformed intelligent transition preferences did not restore the default.");
         store.Writes.Clear();
         PlayerPreferences.Save(repaired, store);
-        Require(store.Writes.SequenceEqual([key]) && !store.Get(key, true),
+        Require(store.Writes.SequenceEqual([key]) && store.Get(key, false),
             "Saving did not repair just the malformed intelligent transition preference.");
     }
 
@@ -236,4 +237,5 @@ internal static partial class Program
     }
 }
 #endif
+
 
