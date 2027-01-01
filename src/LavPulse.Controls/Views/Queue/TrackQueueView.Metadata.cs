@@ -17,6 +17,8 @@ internal sealed partial class TrackQueueView
         _ = _incoming.RefreshStorageAsync();
     }
 
+    internal void RefreshMixRhythm() => _queueScroll.Refresh(force: true);
+
     internal void RefreshImportedMetadata()
     {
         _current.RefreshMetadata();
@@ -25,3 +27,4 @@ internal sealed partial class TrackQueueView
         RefreshTrackCardStorage();
     }
 }
+

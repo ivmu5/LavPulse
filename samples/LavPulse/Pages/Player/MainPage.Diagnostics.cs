@@ -213,6 +213,7 @@ public sealed partial class MainPage
     {
         bool frameMetrics = _diagnostics.IsEnabled(DiagnosticCategory.Interface, DiagnosticLevel.Extended);
         _view.CollectWorkspaceMetrics = frameMetrics;
+        _playback.SetIntelligentAutoMixTraceEnabled(_diagnostics.IsEnabled(DiagnosticCategory.Audio));
         if (_performance is { Running: true }) return;
         _playback.SetRenderMetrics(_diagnostics.IsEnabled(DiagnosticCategory.Audio, DiagnosticLevel.Extended)
             ? _diagnosticAudio : null);
@@ -478,8 +479,8 @@ public sealed partial class MainPage
                 ["Laveyana.Audio.Playback"] = typeof(PlaybackFormat).Assembly.GetName().Version?.ToString() ?? "unknown",
                 ["Laveyana.Maui.UI"] = typeof(Laveyana.Maui.UI.Controls.Ui).Assembly.GetName().Version?.ToString() ?? "unknown"
             });
-        var transitions = _playback.IntelligentAutoMixCounts;
-        return new(environment, new()
+        var transitions = _playback.CaptureIntelligentAutoMixDiagnostics();
+        var configuration = new Dictionary<string, string>
         {
             ["diagnosticLevel"] = _diagnostics.Options.Level.ToString(),
             ["diagnosticStorageMiB"] = Number(_diagnostics.Options.MaxMiB),
@@ -496,8 +497,6 @@ public sealed partial class MainPage
             ["autoMix"] = _settings.AutoMix.ToString(), ["crossfadeMs"] = Number(_settings.CrossfadeMilliseconds),
             ["intelligentAutoMix"] = _settings.IntelligentAutoMix.ToString(),
             ["intelligentAutoMixEnabled"] = (_settings.AutoMix && _settings.IntelligentAutoMix).ToString(),
-            ["intelligentAutoMixAlignedStarted"] = Number(transitions.AlignedStarted),
-            ["intelligentAutoMixFallbackStarted"] = Number(transitions.FallbackStarted),
             ["visualDelayMs"] = Number(_settings.VisualDelayMilliseconds),
             ["visualDelayMode"] = _settings.VisualDelayMode.ToString(),
             ["visualDelayCorrectionMs"] = Number(_settings.VisualDelayCorrectionMilliseconds),
@@ -510,11 +509,14 @@ public sealed partial class MainPage
             ["waveOutDesiredLatencyMs"] = Number(PlatformAudioOutput.DesiredLatencyMs),
             ["waveOutBufferCount"] = Number(PlatformAudioOutput.BufferCount),
 #endif
-        });
+        };
+        DiagnosticSession.AddIntelligentAutoMixConfiguration(configuration, transitions);
+        return new(environment, configuration, transitions);
     }
 
     private async Task CloseDiagnosticsAsync()
     {
+        _playback.SetIntelligentAutoMixTraceEnabled(false);
         PlaybackUiDiagnostics.Captured -= OnUiDiagnostic;
         AppDomain.CurrentDomain.UnhandledException -= RecordUnhandledDiagnostic;
         TaskScheduler.UnobservedTaskException -= RecordUnobservedDiagnostic;
@@ -537,4 +539,5 @@ file static class DiagnosticMetricExtensions
         return metrics;
     }
 }
+
 

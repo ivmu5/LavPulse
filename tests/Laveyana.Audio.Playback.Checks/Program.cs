@@ -8,6 +8,17 @@ internal static partial class Program
 
     private static async Task Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--automix-study")
+        {
+            if (args is ["--automix-study", var archive])
+                Environment.ExitCode = AutomixStudyReplay.Run(archive);
+            else
+            {
+                Console.Error.WriteLine("Usage: --automix-study <diagnostic-report.zip>");
+                Environment.ExitCode = 2;
+            }
+            return;
+        }
         if (args is ["--analysis-baseline", var baselinePlan, var baselineOutput])
         {
             try { await AnalysisBaselineReplay.RunAsync(baselinePlan, baselineOutput); }
@@ -42,6 +53,9 @@ internal static partial class Program
         try
         {
             ModuleCompatibilityChecks.Run();
+            AutomixStudyChecks.Run(directory);
+            CheckAutomixRenderAcceptance(directory);
+            await CheckAutomixReadinessAsync(directory);
             TelemetryChecks.Run();
 #if LAVEYANA_SHARED_UI
             await CheckPlayerUiScopesAsync();
@@ -135,3 +149,4 @@ internal static partial class Program
         }
     }
 }
+

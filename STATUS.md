@@ -9,6 +9,10 @@ R07/R08: [tonality state and conservative structure](docs/analyzer-v2-r07-r08.md
 R09/R10: [energy normalization and analysis-depth measurement](docs/analyzer-v2-r09-r10.md).
 R11/R12: [resource cancellation and cache recovery](docs/analyzer-v2-r11-r12.md).
 R13/R14: [feedback ownership and presentation integration](docs/analyzer-v2-r13-r14.md).
+R15: [intelligent automix diagnostic evidence](docs/analyzer-v2-r15.md).
+R16: [preliminary transition coverage hypothesis](docs/analyzer-v2-r16.md).
+R17: [acceptance inventory and render verification](docs/analyzer-v2-r17.md).
+R17 follow-up: [read-ahead interruption and completion evidence](docs/analyzer-v2-r17-readiness.md).
 Production fixes cover phase evidence, short ternary meter eligibility,
 tonal state safety, coarse structure without invented semantic labels, duration-weighted energy, bounded worker teardown and independent profile recovery.
 Meter and structure derived revisions are 2; energy derived revision is 3. Unknown is an additive enum
@@ -30,17 +34,19 @@ cache schema change.
 | R11 | Cancellation fix implemented; device acceptance pending | Independent worker errors and disposal preserved when cancellation callbacks throw; bounded PCM-buffer drain. Historical Windows resource evidence is low-load only; new CI and high-load Windows/Android evaluation pending. |
 | R12 | Compatibility/recovery fix implemented; device/fault acceptance pending | Recover readable profile features independently, invalidate dependent structure, preserve raw forward-version data when rebinding PCM, and recover core from incompatible optional JSON. Tests cover partial refresh, malformed data, rejected/cancelled rebind and host reuse. |
 | R13 | Explicit acceptance lifecycle implemented; acceptance tests pending | Separate proposal, accepted snapshot/revision and source baseline; gesture-conflict rejection, atomic persistent selection, restoration, reset/clear and raw/effective tap preservation. Device validation pending. |
-| R14 | Opt-in bounded beat-aware transition and presentation implemented; acceptance pending | Effective rhythm, native-head presentation, separately persisted intelligent tail alignment with strict phase/tempo gates and safe legacy fallback; local compatibility and coarse meter/intensity advisory. No time stretching, phrase/vocal classifier or implicit quantized seek. Native and independent perceptual validation remain open. |
-| R15 | Not started | Diagnostics. |
-| R16 | Not started | Bounded independent research. |
-| R17 | Not started | Final acceptance. |
+| R14 | Opt-in bounded beat-aware transition and presentation implemented; acceptance pending | Effective rhythm, native-head presentation, separately persisted intelligent tail alignment with strict phase/tempo gates and safe legacy fallback; local compatibility and coarse meter/intensity advisory; shared rhythm-evidence markers in track lists with bounded lazy manifest lookup and accepted-grid invalidation. No time stretching, phrase/vocal classifier or implicit quantized seek. Native and independent perceptual validation remain open. |
+| R15 | Bounded transition decision tracing and numeric replay implemented; full acceptance pending | Actual aligned/fallback reason counts, opt-in 64-start history, archived numeric geometry and phase/tempo evidence, hashed export and bounded offline audit; no PCM/perceptual reconstruction. Broader analyzer replay and current-revision device/corpus validation remain open. |
+| R16 | Bounded phase-fit ablation and archive projection replay implemented; independent acceptance pending | Historical 14-track endpoint screen; constrained L1 phase-fit alternative retains original candidate and tempo/phase/boundary/harmony gates, offline only. Scalar oracle 1,000/1,000; CI 840 synthetic configurations, anchored 201, centered 321, 120 recovered, 0 lost, 82 common score improvements; bounded archive replay tests passed; current-revision independent labels, device/perceptual checks and other representations remain open. |
+| R17 | Readiness and completion follow-up implemented; independent and device acceptance blocked | Prior fast CI through f0f7a4b passed 13 frame-level cases and 2,600,034 frame comparisons; schema 2 adds observed-promotion/gap evidence with backward-compatible audit; 15 local Python tests passed. Fast CI at 2e9c662 passed all three gated read-ahead interruptions, intact 13 frame-level cases, archive and trace concurrency checks, and 100,000 start/completion pairs with 0 managed bytes. Current-version independent genre/negative controls, native Windows/Android, resource/listening evidence and full contract remain open. |
 
-Verification: #361 and #362 through 34948ba passed fast CI, including
+Verification: #361 and #362 through 666ff1e, and #363 through ac0bd36 (rhythm markers, R15 diagnostics and R16 research) passed fast CI, including
 standalone rhythm, tonality, music profile and integrated Playback checks.
 Earlier 29 Python tests and 1,000 matcher equivalence cases passed; R07/R08
-12 focused Python tests passed. New C# checks await CI. Historical Windows
+12 focused Python tests passed. R15: 8 focused numeric archive audit tests passed. R15 C# checks passed at 23464a5. R16 research C# checks passed at ac0bd36. R17 frame-level C# checks passed at 6d03ba0; follow-up C# and Python fast CI passed at 2e9c662. Historical Windows
 exports provide descriptive key coverage and intensity-region evidence.
 Full RWC scoring suite and local .NET execution remain unavailable.
-Next: R15/R16 diagnostics and bounded research (including opt-in transition outcomes), then final R17 acceptance. Keep R05–R14 independent acceptance open; collect current-revision fresh exports and grouped independent labels before tuning confidence thresholds or promoting new semantic classifiers.
+Next: collect fresh schema 2 diagnostic exports across matched user-selected windows and execute independent/device acceptance; run bounded R16 archive replay on current-revision grouped data. Keep R05–R14 independent acceptance open; collect current-revision fresh exports and grouped independent labels before tuning confidence thresholds or promoting new semantic classifiers.
+
+
 
 

@@ -176,6 +176,19 @@ internal sealed class TrackReportStore(string filePath)
         finally { _gate.Release(); }
     }
 
+    /// <summary>Projects the same accepted-rhythm policy as prepared playback without opening PCM.</summary>
+    internal async Task<bool> ReadMixRhythmAsync(string id, TrackWaveform waveform, bool machineAvailable,
+        CancellationToken token)
+    {
+        if (!IsValidId(id)) return machineAvailable;
+        var report = await ReadTrackAsync(id, token).ConfigureAwait(false);
+        var grid = AdaptiveGridAnalyzer.GetDisplayGrid(waveform, report?.AcceptedGrid,
+            report is { AcceptedGridRevision: > 0 });
+        return grid is not null && CachedTrack.CanUseRhythm(grid, waveform.TotalFrames)
+            ? MixRhythmEvidence.HasSupportedRegionOnValidatedGrid(grid, accepted: true)
+            : machineAvailable;
+    }
+
     public async Task SetAdaptiveGridEnabledAsync(string id, bool enabled, CancellationToken token)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -329,4 +342,5 @@ internal sealed class TrackReportStore(string filePath)
         }
     }
 }
+
 

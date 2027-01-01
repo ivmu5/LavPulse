@@ -26,19 +26,29 @@ internal sealed class CachedPcmSource : IPcmCacheReader
         if (!prefetch) _fileWindow = new byte[FileWindowBytes];
         var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1);
         if (!prefetch) _file = file;
-        else
+        else _readAhead = StartPrefetch(file);
+    }
+
+    // Internal stream boundary for deterministic read-ahead fault/latency checks.
+    // The same worker and ownership rules apply as for the normal file cache.
+    internal CachedPcmSource(Stream input, DeckCursor cursor)
+    {
+        _cursor = cursor;
+        _readAhead = StartPrefetch(input);
+    }
+
+    private PcmReadAhead StartPrefetch(Stream input)
+    {
+        try
         {
-            try
-            {
-                _applied = _cursor.Pending;
-                _position = _applied.Frame;
-                _readAhead = new PcmReadAhead(file, _cursor.Length, _position);
-            }
-            catch
-            {
-                file.Dispose();
-                throw;
-            }
+            _applied = _cursor.Pending;
+            _position = _applied.Frame;
+            return new PcmReadAhead(input, _cursor.Length, _position);
+        }
+        catch
+        {
+            input.Dispose();
+            throw;
         }
     }
 

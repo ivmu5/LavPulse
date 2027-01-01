@@ -475,6 +475,7 @@ public sealed partial class PlayerView
         void Release() { try { lifetime.Cancel(); } finally { lifetime.Dispose(); } }
         var browser = new CatalogBrowserView(FilterAsync, edit ?? NoAction, add ?? NoAction, play ?? NoAction, pageToken,
             profileMode: true, readOnly: edit is null && add is null && play is null, menu: menu, queryAction: roles);
+        ConfigureCatalogMixRhythm(browser);
         var layout = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)], RowSpacing = 8 };
         layout.Add(header);
         layout.Add(browser, row: 1);
@@ -547,3 +548,4 @@ public sealed partial class PlayerView
         }
     }
 }
+

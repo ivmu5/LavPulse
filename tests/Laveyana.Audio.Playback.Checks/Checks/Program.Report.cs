@@ -571,6 +571,8 @@ internal static partial class Program
 
     private static async Task CheckAdaptiveProposalPersistenceAsync(string root)
     {
+        await CheckMixRhythmEvidenceAsync(root);
+
         string storage = Path.Combine(root, "adaptive-report.json");
         var reports = new TrackReportStore(storage);
         string id = new string('C', 64);
@@ -755,4 +757,5 @@ internal static partial class Program
         Console.WriteLine("OK: tap-tempo range and skipped-beat counts use consistent evidence.");
     }
 }
+
 

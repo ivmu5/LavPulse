@@ -311,7 +311,37 @@ internal partial class TrackListRow : Border
 
     internal void DrawLoadingPulse(double seconds) => Opacity = .76 + .24 * Math.Cos(seconds * 4.2);
 
-    protected void SetDetails(View details) => Body.Add(details, 1);
+    private Grid? _detailsWithBadge;
+    private Image? _mixRhythmBadge;
+    protected void SetDetails(View details)
+    {
+        _detailsWithBadge = new Grid { ColumnDefinitions = [new(GridLength.Star), new(0)] };
+        _detailsWithBadge.Add(details);
+        Body.Add(_detailsWithBadge, 1);
+    }
+
+    protected void SetMixRhythm(bool available)
+    {
+        if (_detailsWithBadge is not { } details || (_mixRhythmBadge?.IsVisible ?? false) == available) return;
+        const string description = "Есть ритмика для интеллектуального сведения";
+        if (_mixRhythmBadge is null)
+        {
+            var badge = new Image
+            {
+                WidthRequest = 17, HeightRequest = 17, Margin = new Thickness(4, 0, 0, 0),
+                Aspect = Aspect.AspectFit, VerticalOptions = LayoutOptions.Center,
+                HorizontalOptions = LayoutOptions.Center, InputTransparent = true, IsVisible = false
+            };
+            MixerStyle.UseIcon(badge, Image.SourceProperty, "player_automix.png");
+            ToolTipProperties.SetText(badge, description);
+            SemanticProperties.SetDescription(badge, description);
+            _mixRhythmBadge = badge;
+            details.Add(badge, 1);
+        }
+        ToolTipProperties.SetText(details, available ? description : null);
+        details.ColumnDefinitions[1].Width = new GridLength(available ? 23 : 0);
+        _mixRhythmBadge.IsVisible = available;
+    }
     protected void SetActions(View actions) => _content.Add(actions, 1);
     protected void SetActionWidth(GridLength width)
     {
@@ -395,3 +425,4 @@ internal partial class TrackListRow : Border
             ? TrackCover.CreateGradient((PlayerColors)GetValue(ArtworkColorsProperty), file)
             : null;
 }
+

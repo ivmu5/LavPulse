@@ -31,6 +31,24 @@ internal sealed partial class CatalogBrowserView : Grid
     private CatalogTreeNode[] _roots = [];
     public bool IsBusy { get; private set; }
 
+    private Func<TrackFile, bool>? _readMixRhythm;
+    internal bool IsMixRhythmActive => !_token.IsCancellationRequested;
+
+    internal void ConfigureMixRhythm(Func<TrackFile, bool>? read)
+    {
+        _readMixRhythm = read;
+        RefreshMixRhythm();
+    }
+
+    internal void RefreshMixRhythm()
+    {
+        if (_token.IsCancellationRequested) return;
+        for (Element? element = this; element is VisualElement visual; element = visual.Parent)
+            if (!visual.IsVisible) return;
+        foreach (var row in _list.RealizedRows)
+            row.RefreshMixRhythm();
+    }
+
     private sealed record VisibleRow(CatalogTreeNode Node, int Depth, bool Expanded);
 
     public CatalogBrowserView(Func<CancellationToken, Task<CatalogTreeNode[]>> load,
@@ -236,9 +254,13 @@ internal sealed partial class CatalogBrowserView : Grid
                 await open(new(row.Node.Title, ArtistId: row.Node.Id));
         }
 
+        internal void RefreshMixRhythm() =>
+            SetMixRhythm(_row?.Node.File is { } file && _owner._readMixRhythm?.Invoke(file) == true);
+
         public void Bind(VisibleRow? row)
         {
             _row = row;
+            RefreshMixRhythm();
             if (row is null) return;
             var node = row.Node;
             Margin = new Thickness(Math.Min(row.Depth, MixerStyle.IsPhone ? 3 : 6) * 8, 0, 0, 0);
@@ -260,3 +282,4 @@ internal sealed partial class CatalogBrowserView : Grid
         }
     }
 }
+

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Laveyana.Audio.Playback;
 
 namespace Laveyana.LavPulse.Diagnostics;
 
@@ -144,7 +145,8 @@ internal sealed record DiagnosticEnvironment(string AppVersion, string? Commit, 
 internal sealed record DiagnosticCaptureInfo(Guid Session, Guid? Capture, DateTimeOffset StartedUtc,
     DateTimeOffset LastUtc, bool Ended);
 
-internal sealed record DiagnosticArchiveContext(DiagnosticEnvironment Environment, Dictionary<string, string> Configuration);
+internal sealed record DiagnosticArchiveContext(DiagnosticEnvironment Environment, Dictionary<string, string> Configuration,
+    IntelligentAutoMixDiagnostics? CurrentAutomix = null);
 
 internal sealed record DiagnosticArchiveEntry(string Path, int Records, long Bytes, string Sha256);
 
@@ -163,3 +165,4 @@ internal sealed record DiagnosticArchiveManifest(string Format, int SchemaVersio
 [JsonSerializable(typeof(DiagnosticEnvironment))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 internal sealed partial class DiagnosticJson : JsonSerializerContext;
+

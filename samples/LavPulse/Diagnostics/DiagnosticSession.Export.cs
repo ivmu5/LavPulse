@@ -147,6 +147,16 @@ internal sealed partial class DiagnosticSession
             .AppendLine($"Records: {records}. Warnings: {warnings}. Errors or critical failures: {errors}. Anomaly observations: {anomalies}.")
             .AppendLine($"Discarded records in the exporting session: {DroppedRecords}.")
             .AppendLine("Anomaly observations describe measured symptoms. The event journal gives their surrounding context.");
+        if (context?.CurrentAutomix is { RecentStarts.Length: > 0 } automix && IncludesCurrentAutomixTrace(selection))
+        {
+            entries.Add(await WriteSmallAsync(archive, IntelligentAutoMixTracePath, SerializeIntelligentAutoMixTrace(automix), token)
+                .ConfigureAwait(false));
+            int completed = automix.RecentStarts.Count(start => start.CompletionObserved);
+            int withGaps = automix.RecentStarts.Count(start => start.CompletedReplacedFrames > 0);
+            summary.AppendLine($"\nRecent intelligent automix starts from the exporting playback session: {automix.RecentStarts.Length}. " +
+                $"Observed queue promotions: {completed}; completed overlaps with substituted PCM: {withGaps}. " +
+                "(Bounded numeric snapshot, not journal records or a listening-quality measurement.)");
+        }
         foreach (var issue in recentIssues.UnorderedItems.Select(item => item.Element).OrderByDescending(item => item.Utc))
         {
             summary.AppendLine($"- {issue.Utc:O} · {issue.Severity} · {SafeCode(issue.Event)}");
@@ -299,3 +309,4 @@ internal sealed partial class DiagnosticSession
         }
     }
 }
+

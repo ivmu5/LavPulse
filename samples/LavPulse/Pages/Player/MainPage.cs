@@ -77,6 +77,8 @@ public sealed partial class MainPage : ContentPage
         _library = new PlayerLibrary(preparation, _trackStore, _lifetime.Token, _reports);
         InitializeDiagnostics();
         _trackStore.TrackStorageChanged += OnTrackStorageChanged;
+        _view.ConfigureMixRhythm(_library.ReadMixRhythm);
+        _library.MixRhythmChanged += OnMixRhythmChanged;
         if (AppLibraryStorage.StartupError is { } storageError)
         {
             _view.Status.Text = $"Хранилище: {storageError}";
@@ -167,4 +169,5 @@ public sealed partial class MainPage : ContentPage
     }
 
 }
+
 
