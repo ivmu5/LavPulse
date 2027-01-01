@@ -434,6 +434,7 @@ internal static partial class Program
                 "An explicit seek was misreported as successor readiness.");
         }
         CheckIntelligentTraceRetention(plan!);
+        CheckCenteredPhaseResearch();
         Console.WriteLine("OK: opt-in phase-aligned automix, default/manual/unsafe fallback, live edits and exact PCM continuity.");
     }
 
@@ -844,6 +845,7 @@ internal static partial class Program
         Console.WriteLine("OK: concurrent queue rendering and transport control.");
     }
 }
+
 
 
 

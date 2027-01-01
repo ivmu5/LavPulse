@@ -30,7 +30,18 @@ internal static class IntelligentAutoMixPlanner
         Plan(outgoing, incoming, outGrid, inGrid, maximumFadeFrames, out _);
 
     internal static IntelligentAutoMixPlan? Plan(CachedTrack outgoing, CachedTrack incoming,
-        TrackBeatGrid? outGrid, TrackBeatGrid? inGrid, int maximumFadeFrames, out IntelligentAutoMixStartReason rejection)
+        TrackBeatGrid? outGrid, TrackBeatGrid? inGrid, int maximumFadeFrames, out IntelligentAutoMixStartReason rejection) =>
+        PlanCore(outgoing, incoming, outGrid, inGrid, maximumFadeFrames, false, out rejection);
+
+    // Offline R16 ablation only. Playback must continue to call Plan; the
+    // centered alternative is not a user-facing option or an acceptance gate.
+    internal static IntelligentAutoMixPlan? PlanCenteredForResearch(CachedTrack outgoing, CachedTrack incoming,
+        TrackBeatGrid? outGrid, TrackBeatGrid? inGrid, int maximumFadeFrames, out IntelligentAutoMixStartReason rejection) =>
+        PlanCore(outgoing, incoming, outGrid, inGrid, maximumFadeFrames, true, out rejection);
+
+    private static IntelligentAutoMixPlan? PlanCore(CachedTrack outgoing, CachedTrack incoming,
+        TrackBeatGrid? outGrid, TrackBeatGrid? inGrid, int maximumFadeFrames, bool centerPhase,
+        out IntelligentAutoMixStartReason rejection)
     {
         long end = outgoing.Waveform.TotalFrames;
         long inEnd = incoming.Waveform.TotalFrames;
@@ -111,20 +122,25 @@ internal static class IntelligentAutoMixPlanner
                 continue;
 
             rejection = Furthest(rejection, IntelligentAutoMixStartReason.PhaseMismatch);
-            double meanError = 0;
-            long maxError = 0;
-            bool aligned = true;
             double tolerance = Math.Min(PhaseToleranceFrames, period * .10);
-            for (int i = 0; i < pairs; i++)
+            bool aligned = TryPhaseFit(outBeats, inBeats, anchor, pairs, start, tolerance,
+                out double meanError, out long maxError);
+            if (centerPhase && TryCenteredStart(outBeats, inBeats, anchor, pairs, inCount, start,
+                    nominal, lastStart, end, period, tolerance, out long centered) &&
+                TryPhaseFit(outBeats, inBeats, anchor, pairs, centered, tolerance,
+                    out double centeredMean, out long centeredMaximum) &&
+                (!aligned || PhaseCost(centeredMean, centered, tolerance, nominal, maximumShift) <
+                    PhaseCost(meanError, start, tolerance, nominal, maximumShift)))
             {
-                long error = Math.Abs(outBeats[anchor + i] - (start + inBeats[i]));
-                if (error > tolerance) { aligned = false; break; }
-                meanError += error;
-                maxError = Math.Max(maxError, error);
+                // Both candidates have identical beat membership and local
+                // feature probes; the normal ranking still chooses the best.
+                aligned = true;
+                start = centered;
+                fade = (int)(end - start);
+                meanError = centeredMean;
+                maxError = centeredMaximum;
             }
             if (!aligned) continue;
-            meanError /= pairs;
-            if (meanError > tolerance * .55) continue;
 
             // Check the whole shared span at three observed beats. A known
             // harmonic clash rejects a candidate; unknown features confer no
@@ -168,6 +184,67 @@ internal static class IntelligentAutoMixPlanner
 
         static IntelligentAutoMixStartReason Furthest(IntelligentAutoMixStartReason first,
             IntelligentAutoMixStartReason second) => (int)first >= (int)second ? first : second;
+    }
+
+    private static double PhaseCost(double meanError, long start, double tolerance, long nominal, int maximumShift) =>
+        meanError / tolerance + .15 * (start - nominal) / Math.Max(1, maximumShift);
+
+    private static bool TryPhaseFit(long[] outgoing, long[] incoming, int anchor, int pairs, long start,
+        double tolerance, out double meanError, out long maximumError)
+    {
+        meanError = 0;
+        maximumError = 0;
+        for (int i = 0; i < pairs; i++)
+        {
+            long error = Math.Abs(outgoing[anchor + i] - (start + incoming[i]));
+            if (error > tolerance) return false;
+            meanError += error;
+            maximumError = Math.Max(maximumError, error);
+        }
+        meanError /= pairs;
+        return meanError <= tolerance * .55;
+    }
+
+    /// <summary>
+    /// Research-only constrained L1 phase fit for the already admitted anchor
+    /// and exact paired beats. No new candidate region, skipped intro, stretched
+    /// PCM, wider error tolerance or changed overlap beat membership is allowed.
+    /// </summary>
+    private static bool TryCenteredStart(long[] outgoing, long[] incoming, int anchor, int pairs,
+        int incomingCount, long anchoredStart, long nominal, long lastStart, long end, double period,
+        double tolerance, out long centered)
+    {
+        centered = anchoredStart;
+        long minimum = nominal, maximum = Math.Min(lastStart, end - Rate);
+
+        // Keeping the same realized overlap beat membership is essential: a
+        // small displacement must not count an outgoing beat that already
+        // sounded or drop/add an incoming beat at the exclusive fade endpoint.
+        int outgoingFirst = LowerBound(outgoing, anchoredStart);
+        if (outgoingFirst > 0) minimum = Math.Max(minimum, outgoing[outgoingFirst - 1] + 1);
+        maximum = Math.Min(maximum, outgoing[outgoingFirst]);
+        if (incomingCount < incoming.Length) minimum = Math.Max(minimum, end - incoming[incomingCount]);
+        maximum = Math.Min(maximum, end - incoming[incomingCount - 1] - 1);
+        minimum = Math.Max(minimum, end - incoming[pairs - 1] - (long)Math.Floor(period * 1.25));
+
+        // For each pair, the desired start is outgoingBeat - incomingBeat.
+        // Intersect all per-beat maximum-error intervals before minimizing
+        // the sum of absolute errors. The lower median prefers the longer
+        // overlap among equally good integer-frame L1 fits.
+        Span<long> desired = stackalloc long[MaximumPairs];
+        long limit = (long)Math.Floor(tolerance);
+        for (int i = 0; i < pairs; i++)
+        {
+            long offset = outgoing[anchor + i] - incoming[i];
+            desired[i] = offset;
+            minimum = Math.Max(minimum, offset - limit);
+            maximum = Math.Min(maximum, offset + limit);
+        }
+        if (minimum > maximum) return false;
+        Span<long> offsets = desired[..pairs];
+        offsets.Sort();
+        centered = Math.Clamp(offsets[(pairs - 1) / 2], minimum, maximum);
+        return centered != anchoredStart;
     }
 
     private static int LowerBound(long[] frames, long value)
@@ -247,4 +324,5 @@ internal static class IntelligentAutoMixPlanner
             ? meter[lo] : null;
     }
 }
+
 
