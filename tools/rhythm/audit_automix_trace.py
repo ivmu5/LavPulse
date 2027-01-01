@@ -139,7 +139,7 @@ def check_row(row, rate, max_block_frames=None):
             require(speed == 1 and incoming_start == 0 and actual == fade and
                     (outgoing_start == planned_start and abs(applied - planned_rate) <= 1e-9 if enhanced
                      else outgoing_total - outgoing_start == fade),
-                    "aligned decision did not execute its exact planned geometry")
+                    "aligned decision did not execute its exact planned geometry" if enhanced else "aligned decision did not execute its exact planned tail")
         if reason in ("MissedBoundary", "SuccessorNotReadyAtBoundary"):
             require((outgoing_start > planned_start if enhanced else outgoing_total - outgoing_start < fade) and
                     waited == (reason == "SuccessorNotReadyAtBoundary"),
