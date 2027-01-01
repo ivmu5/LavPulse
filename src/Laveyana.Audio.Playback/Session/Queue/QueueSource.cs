@@ -206,6 +206,28 @@ internal sealed class QueueSource(bool pcmPrefetch, Func<CachedTrack, DeckCursor
         }
     }
 
+    /// <summary>Reads the current prepared preview without waiting for the render owner or replanning.</summary>
+    internal IntelligentAutoMixPreview? MixPreview
+    {
+        get
+        {
+            var publication = Volatile.Read(ref _published);
+            if (ReferenceEquals(publication, RenderLease)) publication = Volatile.Read(ref _renderSnapshot)!;
+            var state = publication.State;
+            if (state.Disposed || !state.AutoMix || !state.IntelligentAutoMix || !state.QueueEnabled ||
+                state.RepeatOne || state.Manual || state.FadeLength != 0 || state.Speed != 1 ||
+                state.Current is not { } current || state.Next is not { } next ||
+                state.TransitionPlan is not { Preview: { } preview } plan ||
+                !plan.IsCurrent(current.Track, next.Track) ||
+                !ReferenceEquals(preview.Outgoing, current.Track) || !ReferenceEquals(preview.Incoming, next.Track))
+                return null;
+            // An unstarted successor cannot be sought or advanced. Use the published
+            // outgoing position (including pending seeks), never a live source cursor.
+            return publication.Snapshot.Current is { } playing && playing.Position <= preview.SelectedStartFrame
+                ? preview : null;
+        }
+    }
+
     private Publication WaitForIdle()
     {
         var spin = new SpinWait();

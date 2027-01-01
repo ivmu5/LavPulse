@@ -50,6 +50,7 @@ public sealed partial class MainPage
                 _worker is not null && _stop?.IsCancellationRequested == false,
                 idle && !_recommendations && _selected is not null, idle && snapshot.Current.HasValue, _settings.AutoMix);
             _view.SetRepeatOne(_repeatOne);
+            UpdateMixPreview();
         }
         UpdateSystemPlayback(snapshot.Current, updateCommands: true);
     }

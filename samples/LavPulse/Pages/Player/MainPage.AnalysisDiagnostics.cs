@@ -229,6 +229,7 @@ public sealed partial class MainPage
             if (updated)
             {
                 _playback.RefreshIntelligentAutoMixPlan();
+                UpdateMixPreview();
                 _library.InvalidateMixRhythm(path);
             }
             var saved = await _reports.ReadTrackAsync(id, CancellationToken.None);
@@ -410,6 +411,7 @@ public sealed partial class MainPage
             if (!_closed)
             {
                 _playback.RefreshIntelligentAutoMixPlan();
+                UpdateMixPreview();
                 _library.InvalidateMixRhythm(null);
                 _view.CurrentDeck.ClearBassTaps();
                 _view.IncomingDeck.ClearBassTaps();

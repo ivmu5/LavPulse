@@ -37,6 +37,10 @@ public sealed class QueuePlaybackSession : IDisposable
 
     public QueueSnapshot Snapshot => _queue.Snapshot;
 
+    /// <summary>Current advisory overlap and eligible outgoing starts, or null if no aligned automatic start remains.
+    /// Real-time source readiness may still require an ordinary fallback.</summary>
+    public IntelligentAutoMixPreview? MixPreview => _queue.MixPreview;
+
     /// <summary>Closes retired readers on the control thread before evicting PCM files.</summary>
     public void ReleaseRetiredReaders() => _queue.DrainRetired();
     /// <summary>Presentation-time snapshot; use for drawing only, never for audio transport decisions.</summary>
