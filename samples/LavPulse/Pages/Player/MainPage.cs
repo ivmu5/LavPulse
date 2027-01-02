@@ -55,7 +55,7 @@ public sealed partial class MainPage : ContentPage
 
     private bool IsLoadingFirst => _firstLoad is not null;
     private bool IsStopping => _pausing || _stop?.IsCancellationRequested == true;
-    private bool IsPlayerVisible => _windowVisible && _view.Panel is null;
+    private bool IsPlayerVisible => _windowVisible && _view.Panel is null && !DjModeActive;
 #if ANDROID
     internal bool ShowOnLockScreen => _settings.ShowOnLockScreen;
 #endif
@@ -99,6 +99,9 @@ public sealed partial class MainPage : ContentPage
         _view.PreviousRequested += async () => await PreviousAsync();
         _view.RestartCurrentRequested += RestartCurrent;
         _view.AutoMixChanged += ToggleAutoMix;
+#if WINDOWS
+        _view.DjModeRequested += async () => await ToggleDjModeAsync();
+#endif
         _view.RepeatOneChanged += ToggleRepeatOne;
         _view.EqualizerRequested += () => OpenEqualizer();
         _view.EqualizerToggled += ToggleEqualizer;
@@ -165,10 +168,6 @@ public sealed partial class MainPage : ContentPage
             }
         };
         ApplyEqualizer(_equalizer);
-#if WINDOWS
-        // Start in the manual queue workflow; the existing AutoMix switch restores the old workflow.
-        _settings = _settings with { AutoMix = false };
-#endif
         ApplySettings(_settings, save: false);
         if (_experimentalComputePressure)
             _computePressureWorker = Task.Run(() => MonitorComputePressureAsync(_lifetime.Token));

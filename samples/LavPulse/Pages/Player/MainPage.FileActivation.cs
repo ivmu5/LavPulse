@@ -22,7 +22,7 @@ public sealed partial class MainPage
         else RestoreActivationFallback();
     }
 
-    private bool CanOpenSystemTracks => _canOpenSystemTracks && _localQueueReady && !_closed && _windowVisible &&
+    private bool CanOpenSystemTracks => _canOpenSystemTracks && _localQueueReady && !_closed && !DjModeActive && _windowVisible &&
         !IsLoadingFirst && !IsStopping && !IsTransitioning(_playback.Snapshot);
 
     private async Task OpenSystemTracksAsync()
@@ -80,3 +80,4 @@ public sealed partial class MainPage
             _ = LoadFirstAsync(fallback);
     }
 }
+

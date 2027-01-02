@@ -15,7 +15,6 @@ public readonly record struct QueueTrackItem(string Title, string? Artist, ReadO
     /// <summary>Whether the track has a rhythm region usable for beat-aware mixing.</summary>
     public bool HasMixRhythm { get; init; }
     public bool IsRecommendedSelection { get; init; }
-    public bool IsPreparedSelection { get; init; }
     public string? RecommendationInfo { get; init; }
 }
 
@@ -133,17 +132,16 @@ internal sealed class QueueTrackRow : TrackListRow
             QueuePlaybackState.Starting => "Воспроизводится · начало",
             QueuePlaybackState.Ending => "Воспроизводится · завершение",
             QueuePlaybackState.Playing => "Воспроизводится",
-            _ => current ? "Текущий трек" : item.IsPreparedSelection ?
-                (item.IsLoaded ? "Подготовительная дека" : "Подготовка деки") : item.RecommendationInfo
+            _ => current ? "Текущий трек" : item.RecommendationInfo
         };
         _text.StatusColor = accent;
-        Stroke = current || item.IsRecommendedSelection || item.IsPreparedSelection ? accent : Colors.Transparent;
-        BackgroundColor = current || item.IsRecommendedSelection || item.IsPreparedSelection ? theme[MixerColor.Selected] :
+        Stroke = current || item.IsRecommendedSelection ? accent : Colors.Transparent;
+        BackgroundColor = current || item.IsRecommendedSelection ? theme[MixerColor.Selected] :
             played ? Gray(theme[MixerColor.Surface]) : theme[MixerColor.Button];
         CoverOpacity = played ? .55 : 1;
         if (!_loading) Opacity = current || played || item.IsLoaded ? 1 : .56;
 
-        string status = current || item.IsPreparedSelection ? _text.Status ?? "Текущий трек" :
+        string status = current ? _text.Status ?? "Текущий трек" :
             played ? "Прослушан" :
             _loading ? "Подготовка" :
             item.IsLoaded ? "Готов" : "Не подготовлен";

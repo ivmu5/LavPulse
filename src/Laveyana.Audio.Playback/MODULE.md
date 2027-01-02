@@ -104,8 +104,7 @@ Device listening and real-time performance validation remain required.
 
 ## Manual deck preparation
 
-Windows starts in the manual queue workflow (the AutoMix switch restores the
-automatic workflow). The host enables this independently through
+The optional legacy two-deck queue preparation API is enabled independently through
 `QueuePlaybackSession.SetManualDeckMode`. `PreparedDeck` exposes the silent
 successor's cue and desired rate without making it part of the audible snapshot.
 Only an explicit mix request primes the reader and starts a transition, normally
@@ -114,3 +113,18 @@ missing or readiness is delayed this is not guaranteed beat alignment.
 The prepared position and tempo survive promotion; rates are bounded to 0.8–1.2.
 The current tempo goal uses the existing bounded stereo streaming WSOLA.
 No recommendation or automatic queue advancement is performed in this mode.
+
+
+## Independent DJ workspace (Windows experiment)
+
+`DjPlaybackSession` owns four independent physical transport slots, their PCM
+readers and bounded streaming tempo processors. All share one native output
+and a single render owner. Loading, seeking and setting a rate on a stopped
+deck do not produce sound. Starting a deck is explicit, and every deck has
+independent gain, position and rate. A prepared deck can match the local
+tempo of an already-playing reference, subject to valid beat evidence and
+the existing 0.8–1.2 stretch limits; this is not a phase-alignment guarantee.
+The audible snapshot uses the presentation delay and the source clock remains
+nominal under WSOLA. The ordinary queue session is separate and never runs a
+second audio output concurrently. The host retains loaded and pending cached
+tracks until their readers are released. See [Windows DJ workflow](../../docs/windows-manual-dj-workflow.md).

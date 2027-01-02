@@ -7,23 +7,12 @@ public sealed partial class MainPage
     /// <summary>Requests the pending mix and starts the output if the player was paused.</summary>
     private async Task StartMixAsync(bool waitForPlayback = true)
     {
-        if (_closed || IsTransitioning(_playback.Snapshot) || IsStopping ||
+        if (_closed || DjModeActive || IsTransitioning(_playback.Snapshot) || IsStopping ||
             _selected is not { } file || !await ArmAsync(file) || _closed || IsStopping ||
-            !ReferenceEquals(_selected, file) || IsTransitioning(_playback.Snapshot))
+            !ReferenceEquals(_selected, file) || IsTransitioning(_playback.Snapshot) || !_playback.RequestMix())
         {
             return;
         }
-        var prepared = _playback.PreparedDeck;
-        if (!_playback.RequestMix()) return;
-        if (_manualDeckMode && prepared is { } deck)
-            _diagnostics.Record(Diagnostics.DiagnosticCategory.Audio, "manual-deck.mix-request",
-                track: DiagnosticTrackKey(file), value: deck.Position, secondary: deck.Speed,
-                deck: "prepared", metrics: new Dictionary<string, double>
-                {
-                    ["crossfadeMs"] = _settings.CrossfadeMilliseconds,
-                    ["masterBpm"] = _playback.MasterTempo.TargetBpm ?? 0,
-                    ["sampleRateHz"] = PlaybackFormat.SampleRate
-                });
         UpdatePositions();
         UpdateTransport();
         if (_worker is null)
@@ -37,7 +26,7 @@ public sealed partial class MainPage
     private async Task PreviousAsync()
     {
         var snapshot = _playback.Snapshot;
-        if (_closed || IsStopping || IsTransitioning(snapshot) || snapshot.Current is not { } current)
+        if (_closed || DjModeActive || IsStopping || IsTransitioning(snapshot) || snapshot.Current is not { } current)
         {
             return;
         }

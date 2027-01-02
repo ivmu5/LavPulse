@@ -56,6 +56,7 @@ internal static partial class Program
             AutomixStudyChecks.Run(directory);
             CheckAutomixRenderAcceptance(directory);
             CheckManualDeckPreparation(directory);
+            CheckFourDeckDj(directory);
             CheckAdaptiveMixAudio(directory);
             CheckEnhancedAutomix(directory);
             await CheckAutomixReadinessAsync(directory);
@@ -152,6 +153,7 @@ internal static partial class Program
         }
     }
 }
+
 
 
 

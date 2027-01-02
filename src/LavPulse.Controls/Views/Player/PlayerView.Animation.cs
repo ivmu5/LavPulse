@@ -17,7 +17,7 @@ public sealed partial class PlayerView
     private bool _uiClockActive;
     private bool _uiFramesSuspended;
     private PlayingTrack? _latestCurrent;
-    private PlayingTrack? _latestIncoming, _latestPrepared;
+    private PlayingTrack? _latestIncoming;
     private bool _latestCanSeek;
     private bool _latestOverview;
 
@@ -37,7 +37,7 @@ public sealed partial class PlayerView
     private void SetPlayheadAnimation(bool enabled)
     {
         CurrentDeck.SetPlayheadAnimation(enabled);
-        IncomingDeck.SetPlayheadAnimation(enabled && !_latestPrepared.HasValue);
+        IncomingDeck.SetPlayheadAnimation(enabled);
         _playheadsAnimating = enabled;
         SyncUiFrames();
     }
@@ -196,14 +196,10 @@ public sealed partial class PlayerView
     }
 
     /// <summary>Moves physical deck views without replacing the outgoing waveform during its exit.</summary>
-    public void ShowDecks(QueueSnapshot snapshot, bool canSeek, bool showOverview) =>
-        ShowDecks(snapshot, canSeek, showOverview, null);
-
-    public void ShowDecks(QueueSnapshot snapshot, bool canSeek, bool showOverview, PlayingTrack? prepared)
+    public void ShowDecks(QueueSnapshot snapshot, bool canSeek, bool showOverview)
     {
-        _latestPrepared = snapshot.Incoming is null ? prepared : null;
         RememberDecks(snapshot, canSeek, showOverview);
-        if (snapshot.Incoming is null && prepared is null) _queue.ClearPreparedCover();
+        if (snapshot.Incoming is null) _queue.ClearPreparedCover();
         if (_queue.IsEditing) return;
         if (snapshot.Current is { } current && CurrentDeck.DisplayedTrack is { } previous && !ReferenceEquals(previous, current.Track))
         {
@@ -221,8 +217,6 @@ public sealed partial class PlayerView
             SyncUiFrames();
         }
 
-        CurrentDeck.SetPlayheadAnimation(_playheadsAnimating);
-        IncomingDeck.SetPlayheadAnimation(_playheadsAnimating && !_latestPrepared.HasValue);
         CurrentDeck.Show(snapshot.Current, canSeek && _leavingDeck is null, showOverview && _leavingDeck is null,
             animateOverview: true);
         if (snapshot.Incoming is { } incoming)
@@ -249,8 +243,7 @@ public sealed partial class PlayerView
                 if (ReferenceEquals(_deckEntrance?.Deck, IncomingDeck)) _deckEntrance = null;
                 IncomingDeck.TranslationY = 0;
                 IncomingDeck.Opacity = IncomingDeck.Scale = 1;
-                IncomingDeck.Show(_latestPrepared, canSeek && _latestPrepared.HasValue,
-                    showOverview: _latestPrepared.HasValue);
+                IncomingDeck.Show(null, false, showOverview: false);
             }
         }
         SyncDeckSpacing();
@@ -421,15 +414,13 @@ public sealed partial class PlayerView
     {
         _waitingForOverviewCollapse = null;
         CurrentDeck.Show(_latestCurrent, _latestCanSeek, _latestOverview);
-        IncomingDeck.Show(_latestIncoming ?? _latestPrepared, _latestIncoming is null && _latestPrepared.HasValue && _latestCanSeek,
-            showOverview: _latestIncoming is null && _latestPrepared.HasValue);
+        IncomingDeck.Show(_latestIncoming, false, showOverview: false);
         SyncDeckSpacing();
     }
 
     /// <summary>Restores the visible player straight to the mixer's latest position.</summary>
     public void ResumeAnimations(QueueSnapshot snapshot, bool canSeek, bool showOverview, bool animatePlayheads = false)
     {
-        _latestPrepared = null;
         RememberDecks(snapshot, canSeek, showOverview);
         ShowDecksAtRest();
         _queue.ShowCurrent(snapshot.Current?.Track);

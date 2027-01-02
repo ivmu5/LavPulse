@@ -41,7 +41,7 @@ public sealed partial class MainPage
             _playback.ReleaseRetiredReaders();
             var presented = _playback.PresentedSnapshot;
             _library.Trim(snapshot.Current?.Track, snapshot.Incoming?.Track, _selected, _armed,
-                upcoming.Take(pcmLookahead).ToArray(),
+                upcoming.Take(pcmLookahead).Concat(DjPinnedFiles()).Distinct().ToArray(),
                 presented.Current?.Track, presented.Incoming?.Track, _shownCurrent, _shownIncoming);
         }
         if (!_queueAnalysis.IsRunning) return;
@@ -176,3 +176,4 @@ public sealed partial class MainPage
         });
     }
 }
+
