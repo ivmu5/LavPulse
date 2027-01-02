@@ -24,6 +24,11 @@ public sealed partial class MainPage
 
     private void SelectRecommendations(bool enabled)
     {
+        if (_manualDeckMode && enabled)
+        {
+            _view.ShowQueueFeed();
+            return;
+        }
         if (_closed || _recommendations == enabled) return;
         _recommendations = enabled;
         CancelRecommendationSearch();
@@ -279,3 +284,4 @@ public sealed partial class MainPage
         }
     }
 }
+

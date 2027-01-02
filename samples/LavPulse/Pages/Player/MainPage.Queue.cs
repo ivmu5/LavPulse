@@ -41,7 +41,8 @@ public sealed partial class MainPage
         if (!TrySetSelection(file, byUser: true))
             return;
         UpdateQueue();
-        await StartMixAsync();
+        if (_manualDeckMode) await ArmAsync(file);
+        else await StartMixAsync();
     }
 
     private bool TrySetSelection(TrackFile? file, bool byUser = false)
@@ -157,7 +158,8 @@ public sealed partial class MainPage
             return;
         }
         UpdateQueue();
-        await StartMixAsync();
+        if (_manualDeckMode) await ArmAsync(file);
+        else await StartMixAsync();
     }
 
     /// <summary>Preloads a candidate and ignores earlier selections that finish out of order.</summary>
@@ -250,3 +252,4 @@ public sealed partial class MainPage
         }
     }
 }
+

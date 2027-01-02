@@ -56,6 +56,49 @@ public sealed class App : Application
         window.Destroying += (_, _) => RequestedThemeChanged -= OnThemeChanged;
         window.Created += (_, _) => page.RefreshAppearance();
 #if WINDOWS
+        Microsoft.UI.Xaml.UIElement? manualKeyRoot = null;
+        Microsoft.UI.Xaml.Input.KeyEventHandler manualKeyHandler = async (_, args) =>
+        {
+            if (args.Handled || !page.CanHandleManualDeckKeys) return;
+            var key = args.Key;
+            if (key is not (global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.Down or
+                global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Right or
+                global::Windows.System.VirtualKey.W or global::Windows.System.VirtualKey.A or
+                global::Windows.System.VirtualKey.S or global::Windows.System.VirtualKey.D or
+                global::Windows.System.VirtualKey.Q or global::Windows.System.VirtualKey.E or
+                global::Windows.System.VirtualKey.Z or global::Windows.System.VirtualKey.X or
+                global::Windows.System.VirtualKey.C or global::Windows.System.VirtualKey.V or
+                global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter)) return;
+            for (var element = args.OriginalSource as Microsoft.UI.Xaml.DependencyObject; element is not null;
+                element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element))
+            {
+                if (element is Microsoft.UI.Xaml.Controls.TextBox or Microsoft.UI.Xaml.Controls.PasswordBox or
+                    Microsoft.UI.Xaml.Controls.RichEditBox or Microsoft.UI.Xaml.Controls.ComboBox or
+                    Microsoft.UI.Xaml.Controls.AutoSuggestBox) return;
+            }
+            args.Handled = true;
+            if (args.KeyStatus.WasKeyDown && key is (global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter))
+                return;
+            try { await page.HandleManualDeckKeyAsync(key); }
+            catch (Exception failure) { page.ReportManualDeckKeyFailure(failure); }
+        };
+        void EnsureManualKeys(object? sender, EventArgs args)
+        {
+            var root = (window.Handler?.PlatformView as Microsoft.UI.Xaml.Window)?.Content as Microsoft.UI.Xaml.UIElement;
+            if (ReferenceEquals(root, manualKeyRoot)) return;
+            if (manualKeyRoot is { } previous) previous.PreviewKeyDown -= manualKeyHandler;
+            manualKeyRoot = root;
+            if (root is not null) root.PreviewKeyDown += manualKeyHandler;
+        }
+        window.Created += EnsureManualKeys;
+        window.Activated += EnsureManualKeys;
+        window.Destroying += (_, _) =>
+        {
+            window.Created -= EnsureManualKeys;
+            window.Activated -= EnsureManualKeys;
+            if (manualKeyRoot is { } root) root.PreviewKeyDown -= manualKeyHandler;
+            manualKeyRoot = null;
+        };
 #if LAVPULSE_OWNED_WORKSPACE
         WindowsWindowChrome.Configure(window, page.RefreshAppearance, page.PlayerSurface, page.NavigationRouter);
         UiWindowsInputAdapter? nativeInput = null;
@@ -290,3 +333,4 @@ public sealed class App : Application
     }
 #endif
 }
+

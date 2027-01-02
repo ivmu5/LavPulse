@@ -283,6 +283,8 @@ public sealed partial class DeckView : Border
         if (_markRhythm.IsEnabled != active) _markRhythm.IsEnabled = active;
     }
 
+    public void TapBassBeat() => TapBeatNow();
+
     private void TapBeatNow()
     {
         if (!_canTapBeats || _track is not { } track) return;
@@ -685,6 +687,7 @@ public sealed partial class DeckView : Border
         return $"{seconds / 60}:{seconds % 60:00}";
     }
 }
+
 
 
 

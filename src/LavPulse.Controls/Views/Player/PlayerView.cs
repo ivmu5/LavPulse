@@ -128,7 +128,7 @@ public sealed partial class PlayerView : Grid
         player.Add(deckScroll, row: 1);
         _masterTempoLabel.HorizontalTextAlignment = TextAlignment.Center;
         _masterTempoLabel.IsVisible = false;
-        var transport = new VerticalStackLayout { Spacing = 5, Children = { Status, _masterTempoLabel, CreateTransport() } };
+        var transport = new VerticalStackLayout { Spacing = 5, Children = { Status, _masterTempoLabel, _manualDeckHelp, CreateTransport() } };
         player.Add(transport, row: 2);
         bool split = false;
         void UpdatePlayerLayout()
@@ -173,6 +173,7 @@ public sealed partial class PlayerView : Grid
             SyncUiFrames();
         };
         Status.IsVisible = false;
+        _manualDeckHelp.IsVisible = false;
         Status.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(Label.Text))
@@ -197,6 +198,15 @@ public sealed partial class PlayerView : Grid
     public DeckView CurrentDeck { get; private set; } = new();
     public DeckView IncomingDeck { get; private set; } = new();
     public Label Status { get; } = MixerStyle.Label("", 12, MixerColor.Muted);
+    private readonly Label _manualDeckHelp = MixerStyle.Label("", 12, MixerColor.Muted);
+
+    public void SetManualDeckHelp(bool enabled)
+    {
+        _manualDeckHelp.IsVisible = enabled;
+        _manualDeckHelp.Text = enabled
+            ? "Подготовительная дека без звука · ↑↓ / W/S — очередь · ←→ / A/D — позиция · Q/E — фаза · Z/X — BPM второй · C/V — BPM первой · Пробел — ритм · Enter — сведение"
+            : "";
+    }
     internal MixerTheme Theme { get; private set; } = MixerTheme.Default;
     internal event Action<MixerTheme>? ThemeChanged;
     public bool IsLightAppearance => Theme.IsLight;
@@ -557,5 +567,6 @@ public sealed partial class PlayerView : Grid
 #endif
     }
 }
+
 
 

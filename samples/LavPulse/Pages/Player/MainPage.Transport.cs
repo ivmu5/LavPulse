@@ -9,10 +9,21 @@ public sealed partial class MainPage
     {
         if (_closed || IsTransitioning(_playback.Snapshot) || IsStopping ||
             _selected is not { } file || !await ArmAsync(file) || _closed || IsStopping ||
-            !ReferenceEquals(_selected, file) || IsTransitioning(_playback.Snapshot) || !_playback.RequestMix())
+            !ReferenceEquals(_selected, file) || IsTransitioning(_playback.Snapshot))
         {
             return;
         }
+        var prepared = _playback.PreparedDeck;
+        if (!_playback.RequestMix()) return;
+        if (_manualDeckMode && prepared is { } deck)
+            _diagnostics.Record(Diagnostics.DiagnosticCategory.Audio, "manual-deck.mix-request",
+                track: DiagnosticTrackKey(file), value: deck.Position, secondary: deck.Speed,
+                deck: "prepared", metrics: new Dictionary<string, double>
+                {
+                    ["crossfadeMs"] = _settings.CrossfadeMilliseconds,
+                    ["masterBpm"] = _playback.MasterTempo.TargetBpm ?? 0,
+                    ["sampleRateHz"] = PlaybackFormat.SampleRate
+                });
         UpdatePositions();
         UpdateTransport();
         if (_worker is null)
@@ -70,3 +81,4 @@ public sealed partial class MainPage
         await PlayAsync();
     }
 }
+
