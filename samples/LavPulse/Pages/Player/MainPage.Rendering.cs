@@ -9,7 +9,7 @@ public sealed partial class MainPage
     /// <summary>Keeps the cursor and pending transition when playback is paused and resumed.</summary>
     private async Task PlayAsync(bool restartAtEnd = true, CachedTrack? resumedAfterEnd = null)
     {
-        if (_closed || _worker is not null || _playback.Snapshot.Current is not { } current)
+        if (_closed || DjModeActive || _worker is not null || _playback.Snapshot.Current is not { } current)
         {
             return;
         }
@@ -100,7 +100,7 @@ public sealed partial class MainPage
     // the same queue, not the exhausted track, only if no intervening user action won.
     private async Task ContinueAfterNaturalEndAsync(CachedTrack ended)
     {
-        bool StillEnded() => !_closed && !_pausing && _worker is null && _settings.AutoMix &&
+        bool StillEnded() => !_closed && !DjModeActive && !_pausing && _worker is null && _settings.AutoMix &&
             !_repeatOne && !_playback.Snapshot.IsMixing &&
             _playback.Snapshot.Current is { } current && ReferenceEquals(current.Track, ended) &&
             current.Position >= ended.Waveform.TotalFrames;
@@ -126,6 +126,7 @@ public sealed partial class MainPage
         // Reconcile the queue before redrawing, so a track change in the background never replays its animation.
         if (visible) UpdatePositions(snapshot);
         _windowVisible = visible;
+        if (!visible) CancelDjGestures();
         _diagnostics.Record(DiagnosticCategory.System, visible ? "window.foreground" : "window.background");
         RecordDiagnosticState(visible ? "foreground" : "background");
         PublishActiveOperations(visible);
@@ -160,7 +161,6 @@ public sealed partial class MainPage
         bool transitioning = IsTransitioning(snapshot);
         _view.ResumeAnimations(snapshot, !IsStopping && !transitioning, showOverview: !transitioning,
             animatePlayheads: _worker is not null);
-        if (_manualDeckMode) UpdateDecks(snapshot);
         UpdateQueue();
     }
 
@@ -190,7 +190,6 @@ public sealed partial class MainPage
                 DiagnosticTrackKey(_library.Find(preview.Track)), preview.Position, PlaybackFormat.SampleRate, deck: "incoming");
         }
 
-        ConfigureManualDeckMode();
         UpdateDecks(snapshot);
         UpdateMasterTempo();
         UpdateSystemPlayback(snapshot.Current);
@@ -263,10 +262,9 @@ public sealed partial class MainPage
         if (!IsPlayerVisible) return;
         bool allowTaps = !_closed && _worker is not null && !IsStopping;
         _view.CurrentDeck.SetBassTapEnabled(allowTaps);
-        _view.IncomingDeck.SetBassTapEnabled(allowTaps && !_manualDeckMode);
-        bool transitioning = IsTransitioning(snapshot) || (_manualDeckMode && _playback.Snapshot.IsMixing);
-        _view.ShowDecks(snapshot, !_closed && !IsStopping && !transitioning, showOverview: !transitioning,
-            prepared: _manualDeckMode ? _playback.PreparedDeck : null);
+        _view.IncomingDeck.SetBassTapEnabled(allowTaps);
+        bool transitioning = IsTransitioning(snapshot);
+        _view.ShowDecks(snapshot, !_closed && !IsStopping && !transitioning, showOverview: !transitioning);
         UpdateMixPreview();
     }
 
@@ -276,7 +274,7 @@ public sealed partial class MainPage
         var snapshot = _playback.PresentedSnapshot;
         bool available = !_closed && !IsStopping && !IsTransitioning(snapshot);
         _view.CurrentDeck.SetMixPreview(available ? _playback.MixPreview : null);
-        _view.CurrentDeck.SetMixStatus(available && !_manualDeckMode ? _playback.MixStatus : null);
+        _view.CurrentDeck.SetMixStatus(available ? _playback.MixStatus : null);
         _view.IncomingDeck.SetMixPreview(null);
         _view.IncomingDeck.SetMixStatus(null);
     }

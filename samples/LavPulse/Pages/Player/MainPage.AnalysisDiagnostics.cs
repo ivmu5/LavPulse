@@ -49,9 +49,14 @@ public sealed partial class MainPage
         {
             return;
         }
+        QueueBeatTap(track, frame, passId, _playback.EffectiveVisualDelayMilliseconds);
+    }
+
+    private void QueueBeatTap(CachedTrack track, long frame, Guid passId, int visualDelayMilliseconds)
+    {
         // Capture the timestamp and calibration before any asynchronous work or queueing.
         var tap = ManualBeatTap.Capture(frame, DateTimeOffset.UtcNow,
-            _playback.EffectiveVisualDelayMilliseconds, track.Waveform with { Rhythm = track.EffectiveRhythm },
+            visualDelayMilliseconds, track.Waveform with { Rhythm = track.EffectiveRhythm },
             DiagnosticAppVersion) with { PassId = passId };
         _pendingBeatWrites = SaveBassTapAsync(_pendingBeatWrites, track, frame, tap);
     }
@@ -429,6 +434,7 @@ public sealed partial class MainPage
         }
     }
 }
+
 
 
 

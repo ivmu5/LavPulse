@@ -10,7 +10,7 @@ public sealed partial class MainPage
 
     private async Task ExecuteSystemPlaybackCommandAsync(SystemPlaybackCommand command)
     {
-        if (_closed) return;
+        if (_closed || DjModeActive) return;
         if (command == SystemPlaybackCommand.Interrupted)
         {
             StopPlayback();
@@ -79,3 +79,4 @@ public sealed partial class MainPage
         }
     }
 }
+

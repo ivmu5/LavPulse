@@ -17,6 +17,10 @@ public sealed partial class PlayerView : Grid
     private readonly Label _masterTempoLabel = MixerStyle.Label("", 12, MixerColor.Accent);
     private (double? Effective, double? Target, bool PitchPreserved)? _shownMasterTempo;
     private readonly Button _automix = MixerStyle.Button("Автомикс", icon: "player_automix.png", stacked: true);
+#if WINDOWS
+    private readonly Button _djToggle = MixerStyle.Button("DJ", stacked: true);
+#endif
+    private View? _djWorkspace = null;
     private readonly ImageButton _repeatOne = MixerStyle.IconButton("player_repeat_one.png", 44);
     private readonly ImageButton _equalizer = MixerStyle.IconButton("player_equalizer.png", 44);
     private readonly Switch _equalizerToggle = new()
@@ -69,7 +73,8 @@ public sealed partial class PlayerView : Grid
         {
             IsClippedToBounds = true,
             Children = { _body, _panelHost, _informationHost }
-        }, () => !IsInformationPageOpen && (_queue.IsEditing || _panelHost.Content is TrackLibraryPanel or PlayerSettingsPanel));
+        }, () => !IsInformationPageOpen && (_queue.IsEditing || _panelHost.Content is TrackLibraryPanel or PlayerSettingsPanel ||
+            (_djWorkspace is not null && _panelHost.Content is null)));
         this.Add(_workspace);
 #if LAVPULSE_OWNED_WORKSPACE
         SectionTitleChanged += () => _workspace.RefreshGeometry(Panel ?? (_queue.IsEditing ? _queue : null));
@@ -128,7 +133,7 @@ public sealed partial class PlayerView : Grid
         player.Add(deckScroll, row: 1);
         _masterTempoLabel.HorizontalTextAlignment = TextAlignment.Center;
         _masterTempoLabel.IsVisible = false;
-        var transport = new VerticalStackLayout { Spacing = 5, Children = { Status, _masterTempoLabel, _manualDeckHelp, CreateTransport() } };
+        var transport = new VerticalStackLayout { Spacing = 5, Children = { Status, _masterTempoLabel, CreateTransport() } };
         player.Add(transport, row: 2);
         bool split = false;
         void UpdatePlayerLayout()
@@ -173,7 +178,6 @@ public sealed partial class PlayerView : Grid
             SyncUiFrames();
         };
         Status.IsVisible = false;
-        _manualDeckHelp.IsVisible = false;
         Status.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(Label.Text))
@@ -198,20 +202,11 @@ public sealed partial class PlayerView : Grid
     public DeckView CurrentDeck { get; private set; } = new();
     public DeckView IncomingDeck { get; private set; } = new();
     public Label Status { get; } = MixerStyle.Label("", 12, MixerColor.Muted);
-    private readonly Label _manualDeckHelp = MixerStyle.Label("", 12, MixerColor.Muted);
-
-    public void SetManualDeckHelp(bool enabled)
-    {
-        _manualDeckHelp.IsVisible = enabled;
-        _manualDeckHelp.Text = enabled
-            ? "Подготовительная дека без звука · ↑↓ / W/S — очередь · ←→ / A/D — позиция · Q/E — фаза · Z/X — BPM второй · C/V — BPM первой · Пробел — ритм · Enter — сведение"
-            : "";
-    }
     internal MixerTheme Theme { get; private set; } = MixerTheme.Default;
     internal event Action<MixerTheme>? ThemeChanged;
     public bool IsLightAppearance => Theme.IsLight;
     public View? Panel => CurrentInformationPage ?? _panelHost.Content;
-    internal string SectionTitle => Panel switch
+    internal string SectionTitle => _djWorkspace is not null && Panel is null ? "DJ" : Panel switch
     {
         InformationPage page => page.Title,
         TrackLibraryPanel => "Медиатека",
@@ -228,6 +223,30 @@ public sealed partial class PlayerView : Grid
     public event Action? RestartCurrentRequested;
     public event Action? NextRequested;
     public event Action? AutoMixChanged;
+#if WINDOWS
+    public event Action? DjModeRequested;
+
+    /// <summary>Uses the shared combined content-and-rails frame; notifications and page routes stay owned by the shell.</summary>
+    public void ShowDjWorkspace(DjWorkspaceView? view)
+    {
+        if (ReferenceEquals(_djWorkspace, view)) return;
+        if (_djWorkspace is DjWorkspaceView old)
+        {
+            ThemeChanged -= old.SetTheme;
+            _body.Children.Remove(old);
+        }
+        _djWorkspace = view;
+        foreach (var child in _body.Children)
+            if (child is View item) item.IsVisible = view is null;
+        if (view is not null)
+        {
+            view.SetTheme(Theme);
+            ThemeChanged += view.SetTheme;
+            _body.Add(view);
+        }
+        SectionTitleChanged?.Invoke();
+    }
+#endif
     public event Action? RepeatOneChanged;
     public event Action? EqualizerRequested;
     public event Action<bool>? EqualizerToggled;
@@ -329,6 +348,10 @@ public sealed partial class PlayerView : Grid
         _equalizerToggle.WidthRequest = 52;
 #endif
         _automix.Clicked += (_, _) => AutoMixChanged?.Invoke();
+#if WINDOWS
+        _djToggle.Clicked += (_, _) => DjModeRequested?.Invoke();
+        SemanticProperties.SetDescription(_djToggle, "Открыть DJ-режим");
+#endif
         _repeatOne.Clicked += (_, _) => RepeatOneChanged?.Invoke();
         _equalizer.Clicked += (_, _) => EqualizerRequested?.Invoke();
         _equalizerToggle.Toggled += (_, args) =>
@@ -368,7 +391,11 @@ public sealed partial class PlayerView : Grid
             HorizontalOptions = LayoutOptions.Start,
             VerticalOptions = LayoutOptions.Center,
             Spacing = 4,
-            Children = { _automix, _repeatOne }
+            Children = { _automix,
+#if WINDOWS
+                _djToggle,
+#endif
+                _repeatOne }
         };
         var right = new HorizontalStackLayout
         {
