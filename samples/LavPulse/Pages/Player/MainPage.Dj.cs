@@ -65,6 +65,8 @@ public sealed partial class MainPage
             _djTimer.Interval = TimeSpan.FromMilliseconds(33);
             _djTimer.Tick += (_, _) => { if (_windowVisible && _view.Panel is null) RefreshDjDecks(); };
             _djTimer.Start();
+            var remoteToken = _djStop.Token;
+            _djRemote = Task.Run(() => RunDjRemoteAsync(session, remoteToken), remoteToken);
             _diagnostics.Record(Diagnostics.DiagnosticCategory.Audio, "dj.enter");
         }
         catch (Exception ex)
@@ -96,6 +98,9 @@ public sealed partial class MainPage
         foreach (var request in _djLoads) request?.Cancel();
         try
         {
+            if (_djRemote is { } remote)
+                try { await remote; }
+                catch (OperationCanceledException) when (stop?.IsCancellationRequested == true) { }
             if (_djOutput is { } output)
                 try { await output; }
                 catch (OperationCanceledException) when (stop?.IsCancellationRequested == true) { }
@@ -105,6 +110,7 @@ public sealed partial class MainPage
             // Invalidate all late load completions before releasing readers.
             _djSession = null;
             _djOutput = null;
+            _djRemote = null;
             _djView = null;
             Array.Clear(_djFiles);
             Array.Clear(_djPending);

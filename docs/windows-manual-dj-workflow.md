@@ -66,3 +66,23 @@ are reclaimed only for the DJ workspace, and outer notification rails
 remain usable. Validate real listening, phase alignment, latency, CPU/GPU
 and memory with Windows diagnostic captures before extending to Android.
 The synthetic playback checks do not prove perceptual alignment.
+
+## Remote control from LavOSC
+
+Windows DJ mode also exposes the current-user-only
+`Laveyana.LavPulse.Dj.v1` local named pipe. It opens on entering DJ and is
+cancelled and joined on exit. The separate LavPulse DJ module in
+[LavOSC](https://github.com/ivmu5/LavOSC) owns the LAN OSC receiver,
+client access policy and feedback delivery. The host validates each command,
+rejects stale input and dispatches to the same deck actions used by the
+keyboard and mouse. All pipe and JSON I/O stays off the render thread.
+The normal player never accepts these commands.
+
+Use the six-page TouchOSC Mk1 layout in the LavOSC module documentation.
+Enable the module in LavOSC, open DJ mode, allow the phone in LavOSC and set
+its feedback port. A missing or disconnected LavOSC has no effect on local
+playback. Titles, BPM, selected/playing flags, gain, rate and position are
+returned only for the DJ workspace, at the caller's snapshot cadence.
+Remote rhythm taps have unmeasured phone-to-PC transport delay; the host
+records observed local processing delay for diagnostics. Do not treat
+remote taps as calibrated timing evidence without real device validation.
